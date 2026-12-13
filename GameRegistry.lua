@@ -1,6 +1,11 @@
 -- Register supported Roblox places here. Keys are numeric PlaceIds.
 -- Multiple places may point to the same script when their UI is compatible.
 return {
+    [127888232241302] = {
+        name = "Anime Pixel Legends",
+        script = "Games/AnimePixelLegends.lua",
+        uiName = "AnimePixelLegendsHub",
+    },
     [115068315659966] = {
         name = "Roll A Stickman",
         script = "Games/RollStickman_Combined_V1_2.lua",
