@@ -1,4 +1,4 @@
--- My Roblox Hub | Anime Pixel Legends Summon UI diagnostics
+-- My Roblox Hub | Anime Pixel Legends Summon results and budget
 local player = game:GetService("Players").LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local uiName = "AnimePixelLegendsHub"
@@ -12,7 +12,7 @@ gui.DisplayOrder = 1000
 
 local panel = Instance.new("Frame")
 panel.Position = UDim2.fromOffset(12, 265)
-panel.Size = UDim2.fromOffset(208, 116)
+panel.Size = UDim2.fromOffset(248, 400)
 panel.BackgroundColor3 = Color3.fromRGB(32, 27, 54)
 panel.Parent = gui
 
@@ -29,7 +29,7 @@ local function textControl(className, y, height, value)
     return control
 end
 
-textControl("TextLabel", 5, 22, "Summon Recorder V2")
+textControl("TextLabel", 5, 22, "Summon Assistant")
 local record = textControl("TextButton", 31, 24, "RECORD SUMMON UI")
 local copy = textControl("TextButton", 59, 24, "COPY SUMMON REPORT")
 local status = textControl("TextLabel", 87, 22, "Open Summon to begin")
@@ -146,6 +146,110 @@ copy.Activated:Connect(function()
     reportBox.CursorPosition = #report + 1
     reportBox.SelectionStart = 1
     status.Text = "Press Ctrl+C to copy"
+end)
+
+
+local target = textControl("TextBox", 116, 24, "")
+target.PlaceholderText = "Target hero (optional)"
+target.ClearTextOnFocus = false
+local reserve = textControl("TextBox", 144, 24, "0")
+reserve.PlaceholderText = "Minimum blue gems"
+reserve.ClearTextOnFocus = false
+textControl("TextLabel", 172, 17, "Minimum blue gems to keep")
+local budget = textControl("TextLabel", 193, 34, "Open Standard Summon")
+local result = textControl("TextLabel", 231, 164, "Results appear after a complete x10")
+result.TextYAlignment = Enum.TextYAlignment.Top
+budget.TextWrapped = true
+result.TextWrapped = true
+reportBox.Position = UDim2.fromOffset(6, 404)
+
+local function at(parent, ...)
+    for _, name in ipairs({...}) do
+        parent = parent and parent:FindFirstChild(name)
+    end
+    return parent
+end
+
+local function visibleText(object)
+    if object and (object:IsA("TextLabel") or object:IsA("TextButton"))
+        and isVisible(object)
+    then
+        return object.Text
+    end
+end
+
+local function numberFrom(text)
+    local digits = text and text:match("^%s*([%d,]+)%s*$")
+    return digits and tonumber((digits:gsub(",", "")))
+end
+
+local lastGrid
+local lastNames
+local completed = 0
+
+local function readResults(hud)
+    for _, child in ipairs(hud:GetChildren()) do
+        local grid = at(child, "PullGrid")
+        local closeText = grid and visibleText(at(child, "Label"))
+        if closeText and closeText:upper():match("^%s*TAP TO CLOSE%s*$") then
+            local names = {}
+            for index = 1, 10 do
+                local name = visibleText(at(grid, "Pull_" .. index, "PullName"))
+                if not name or not name:match("%S") then return end
+                names[index] = name:match("^%s*(.-)%s*$")
+            end
+            if at(grid, "Pull_11") then return end
+            return grid, names
+        end
+    end
+end
+
+local function refresh()
+    local hud = at(playerGui, "RollBrawl", "HUD")
+    if not hud then return end
+
+    local roll = at(hud, "Roll", "panel")
+    local priceLabel = visibleText(at(roll, "FeaturedPage", "Pull10", "Label"))
+    local price = numberFrom(priceLabel and priceLabel:match("^%s*[xX]10%s+(.+)$"))
+    local balance = numberFrom(visibleText(at(hud, "Gems", "BlueGems", "Label")))
+    local minimum = numberFrom(reserve.Text)
+    if minimum == nil then
+        budget.Text = "Enter a valid blue gem minimum"
+    elseif price and price > 0 and balance then
+        local affordable = math.max(0, math.floor((balance - minimum) / price))
+        if affordable == 0 then
+            budget.Text = "STOP: x10 would go below your minimum"
+        else
+            budget.Text = string.format("x10 costs %d | After x10: %d", price, balance - price)
+        end
+    else
+        budget.Text = "Open Standard Summon to check budget"
+    end
+
+    local grid, names = readResults(hud)
+    if grid and grid ~= lastGrid then
+        completed = completed + 1
+        lastNames = names
+    end
+    lastGrid = grid
+    if not lastNames then return end
+
+    local wanted = target.Text:match("^%s*(.-)%s*$"):lower()
+    local heading = string.format("Last x10 | Sets seen: %d", completed)
+    for _, name in ipairs(lastNames) do
+        if wanted ~= "" and name:lower() == wanted then
+            heading = "TARGET FOUND: " .. name
+            break
+        end
+    end
+    result.Text = heading .. "\n" .. table.concat(lastNames, "\n")
+end
+
+task.defer(function()
+    while gui.Parent do
+        refresh()
+        task.wait(0.1)
+    end
 end)
 
 gui:SetAttribute("StartupReady", true)
