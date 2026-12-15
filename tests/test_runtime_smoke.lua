@@ -306,6 +306,38 @@ check('one-line auto keeps the original entry point for games without auto start
     assert(calledWith == 0 and f.pg:FindFirstChild('EggDiagnostics'))
     f:button('Collect: OFF')
 end)
+check('Summon opener handles a renamed caption, a wrapped button and a moved HUD control',function()
+    for _, variant in ipairs({'caption', 'wrapper', 'moved'}) do
+        local f = summonFixture()
+        local hud = f.summon.Parent
+        f.summon.caption.Name = 'Title'
+        f.summon.caption.Text = '<b>SUMMON</b>'
+        f.summon.caption.ContentText = 'Summon'
+        if variant == 'wrapper' then
+            local frame = f.env.Instance.new('Frame')
+            frame.Name, frame.Parent = 'Summon', hud
+            f.summon.Name, f.summon.Parent = 'HitArea', frame
+        elseif variant == 'moved' then
+            f.summon.Name = 'OpenMenu'
+        end
+        f:boot(oneLineAuto)
+        f:advance(18)
+        assert(table.concat(f.clicks, ',') == f.summon.Name .. ',AutoSummon,Pull10', variant)
+    end
+end)
+check('opener search excludes paid controls and ambiguous menu captions',function()
+    local f = summonFixture()
+    f.summon.Name = 'OpenMenu'
+    local other = f.env.Instance.new('TextButton')
+    other.Text, other.Parent = 'SUMMON', f.summon.Parent
+    f:boot(oneLineAuto)
+    f:advance(8)
+    assert(#f.clicks == 0 and f.message.Text:find('Multiple'))
+    f.summon.Visible = false
+    other.Name = 'PaidRoll'
+    f:advance(8)
+    assert(#f.clicks == 0 and f.message.Text:find('No Summon'))
+end)
 check('ordinary Loader leaves Summon idle and keeps scanner accessible',function()
     local f = summonFixture()
     f:boot()

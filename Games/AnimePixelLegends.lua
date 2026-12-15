@@ -41,7 +41,7 @@ local function textControl(className, y, height, value, parent)
     return control
 end
 
-local title = textControl("TextLabel", 5, 22, "AUTO SUMMON    /    STANDARD x10", launcher)
+local title = textControl("TextLabel", 5, 22, "AUTO SUMMON   /   x10   /   V2", launcher)
 title.Font = Enum.Font.GothamBold
 title.TextColor3 = Color3.fromRGB(143, 214, 255)
 local notice = textControl("TextLabel", 28, 34, "Uses blue gems until stopped in game", launcher)
@@ -209,6 +209,8 @@ local function visibleText(object)
     if object and (object:IsA("TextLabel") or object:IsA("TextButton"))
         and isVisible(object)
     then
+        local rendered = object.ContentText
+        if rendered and rendered ~= "" then return rendered end
         return object.Text
     end
 end
@@ -235,9 +237,59 @@ local function summonButtons(hud)
     return roll, at(hud, "Summon"), at(roll, "FeaturedPage", "Pull10"), at(roll, "AutoSummon")
 end
 
+-- A caption may be a sibling of a transparent button or a nested label.
+-- Search only for the menu opener, never for a purchase by its caption.
+local function isMenuButton(button, hud)
+    local node = button
+    while node and node ~= hud do
+        if node.Name == "Roll" or node.Name == "PaidRoll" or node.Name:match("^Pull") then
+            return false
+        end
+        node = node.Parent
+    end
+    return node == hud
+end
+
+local function openerInside(root)
+    if root:IsA("GuiButton") then return root end
+    local found
+    for _, child in ipairs(root:GetDescendants()) do
+        if child:IsA("GuiButton") and isVisible(child) then
+            if found then return nil end
+            found = child
+        end
+    end
+    return found
+end
+
+local function findOpener(hud, direct)
+    if direct and isVisible(direct) then
+        local button = openerInside(direct)
+        if button and isMenuButton(button, hud) then return button end
+    end
+    local found
+    for _, item in ipairs(hud:GetDescendants()) do
+        local caption = visibleText(item)
+        if caption and caption:upper():gsub("%s+", "") == "SUMMON" then
+            local parent = item
+            while parent and parent ~= hud and not parent:IsA("GuiButton") do
+                parent = parent.Parent
+            end
+            if parent and parent ~= hud and isMenuButton(parent, hud) then
+                if found and found ~= parent then return nil, "Multiple Summon buttons" end
+                found = parent
+            end
+        end
+    end
+    if found then return found end
+    if direct then return nil, "Summon hidden or missing a button" end
+    return nil, "No Summon button in HUD"
+end
+
 scan.Activated:Connect(function()
     local hud = at(playerGui, "RollBrawl", "HUD")
     local _, summon, pull10, autoSummon = summonButtons(hud)
+    if hud then summon = findOpener(hud, summon) or summon end
     scanResult.Text = table.concat({
         "Summon: " .. describeButton(summon),
         "Standard x10: " .. describeButton(pull10),
@@ -348,10 +400,9 @@ end
 local function nextButton(hud)
     local roll, summon, pull, auto = summonButtons(hud)
     if not roll or not isVisible(roll) then
-        if textOf(summon) == "SUMMON" then
-            return "open", summon, "Opening Summon"
-        end
-        return nil, nil, "Waiting for Summon"
+        local opener, reason = findOpener(hud, summon)
+        if opener then return "open", opener, "Opening Summon" end
+        return nil, nil, reason
     end
 
     if not pull or not isVisible(pull) then
@@ -468,6 +519,7 @@ local function launchTick(hud)
     if sent and steps[step] <= steps[sent] then
         notice.Text = "Waiting for the game to confirm: " .. sent
         if os.clock() - launch.sentAt > 12 then
+            gui:SetAttribute("SummonStep", nil)
             finishLaunch("Game did not confirm step: " .. sent)
         end
         return
