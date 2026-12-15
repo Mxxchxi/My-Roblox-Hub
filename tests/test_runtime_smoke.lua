@@ -18,10 +18,15 @@ local function fixture(options)
         return s
     end
     local function object(class,name)
-        local props={ClassName=class,Name=name or class,Visible=true,Enabled=true,Active=true,Text='',children={},signals={},attrs={}}
+        local props={ClassName=class,Name=name or class,Visible=true,Enabled=true,Active=true,Interactable=true,Text='',children={},signals={},attrs={}}
         local obj={}
         local methods={}
-        function methods:IsA(kind) return kind==props.ClassName or kind=='GuiObject' and (class=='Frame' or class=='TextLabel' or class=='TextButton' or class=='TextBox') or kind=='LayerCollector' and class=='ScreenGui' end
+        function methods:IsA(kind)
+            local button = class == 'TextButton' or class == 'ImageButton'
+            return kind == props.ClassName or kind == 'GuiButton' and button
+                or kind == 'GuiObject' and (button or class == 'Frame' or class == 'TextLabel' or class == 'TextBox')
+                or kind == 'LayerCollector' and class == 'ScreenGui'
+        end
         function methods:GetChildren() local r={};for _,c in ipairs(props.children) do r[#r+1]=c end;return r end
         function methods:GetDescendants() local r={};local function visit(n) for _,c in ipairs(n:GetChildren()) do r[#r+1]=c;visit(c) end end;visit(self);return r end
         function methods:FindFirstChild(n) for _,c in ipairs(props.children) do if c.Name==n then return c end end end
@@ -29,6 +34,7 @@ local function fixture(options)
         function methods:FindFirstChildOfClass(n) if props.failClassLookup then error('mock character lookup fault') end;for _,c in ipairs(props.children) do if c:IsA(n) then return c end end end
         function methods:GetAttributes() return props.attrs end
         function methods:GetAttribute(n) return props.attrs[n] end
+        function methods:SetAttribute(n, value) props.attrs[n] = value end
         function methods:GetFullName() return props.Parent and props.Parent:GetFullName()..'.'..props.Name or props.Name end
         function methods:IsDescendantOf(n) local p=props.Parent;while p do if p==n then return true end;p=p.Parent end;return false end
         function methods:GetPropertyChangedSignal(n) props.signals[n]=props.signals[n] or signal();return props.signals[n] end
@@ -68,6 +74,7 @@ local function fixture(options)
     function game:HttpGet(url)
         if url:find('api.github.com',1,true) then if options.apiError then error('lookup unavailable') end;return 'head' end
         if url:find('GameRegistry.lua',1,true) then return registry end
+        if url:find('Games/AnimePixelLegends.lua',1,true) then return read('Games/AnimePixelLegends.lua') end
         if url:find('Games/StealAnEgg_Diagnostics.lua',1,true) then return options.badSource and 'local =' or source end
         error('unexpected download '..url)
     end
@@ -78,9 +85,17 @@ local function fixture(options)
         Vector2={new=function(x,y) return {X=x,Y=y} end},Enum=setmetatable({},{__index=function(t,k) local v=setmetatable({},{__index=function(_,n) return k..'.'..n end});rawset(t,k,v);return v end}),
         print=function() end,warn=function() end},{__index=_G})
     env._G=env;env.getgenv=function() return env end;env.loadstring=function(s,n) return load(s,n,'t',env) end
-    local f={env=env,pg=pg,ui=ui,tasks=tasks,objects=objects,player=player,http=http}
+    local f={env=env,pg=pg,ui=ui,tasks=tasks,objects=objects,player=player,http=http,services=services}
     function f:run(s)
-        if s then assert(load(s,'@Loader.lua','t',env))()
+        if s then
+            -- V4 waits for each spawned HTTP request. Leave earlier game workers queued.
+            local nextRequest, oldWait = #tasks + 1, env.task.wait
+            env.task.wait = function()
+                local request = assert(table.remove(tasks, nextRequest), 'No pending Loader request')
+                request.fn(table.unpack(request.args))
+            end
+            assert(load(s,'@Loader.lua','t',env))()
+            env.task.wait = oldWait
         else self.probe=assert(load(source..'\nreturn {snapshot=collectSnapshot,logReport=eggLogic.logReport,log=eggLogic.log,bootstrap=eggLogic.bootstrapField}', '@Games/StealAnEgg_Diagnostics.lua','t',env))() end
     end
     function f:button(text) for _,obj in ipairs(pg:GetDescendants()) do if obj.ClassName=='TextButton' and obj.Text==text then return obj end end;error('Button missing: '..text) end
@@ -164,6 +179,191 @@ end)
 check('unsupported place never starts egg UI',function()
     local f=fixture({placeId=1});f:run(loader);assert(not f.pg:FindFirstChild('EggDiagnostics') and f:loaderStatus():find('Unsupported game',1,true))
 end)
+
+-- Replay the Standard menu and foreground mouse, including the post-toggle
+-- "PICK A SUMMON" prompt. Drive the real Loader and its queued GUI worker.
+local function summonFixture()
+    local f = fixture({placeId = 127888232241302})
+    local function make(kind, name, parent, text)
+        local obj = f.env.Instance.new(kind)
+        obj.Name, obj.Parent, obj.Text = name, parent, text or ''
+        return obj
+    end
+    local buttons = {}
+    local function button(parent, name, text, x, y)
+        local obj = make('ImageButton', name, parent)
+        obj.AbsolutePosition = {X = x - 40, Y = y - 10}
+        obj.AbsoluteSize = {X = 80, Y = 20}
+        obj.Interactable = true
+        obj.caption = make('TextLabel', 'Label', obj, text)
+        buttons[x] = obj
+        return obj
+    end
+    local hud = make('Frame', 'HUD', make('ScreenGui', 'RollBrawl', f.pg))
+    f.summon = button(hud, 'Summon', 'SUMMON', 1750, 880)
+    local currency = make('Frame', 'BlueGems', make('Frame', 'Gems', hud))
+    f.balance = make('TextLabel', 'Label', currency, '3,102,164')
+    f.roll = make('Frame', 'panel', make('Frame', 'Roll', hud))
+    f.roll.Visible = false
+    f.page = make('Frame', 'FeaturedPage', f.roll)
+    f.standard = button(make('Frame', 'Frame', f.roll), 'tab_off', 'STANDARD', 500, 120)
+    f.auto = button(f.roll, 'AutoSummon', 'AUTO SUMMON: OFF', 990, 845)
+    f.pull = button(f.page, 'Pull10', 'x10   1,000', 680, 765)
+    f.paid = button(f.page, 'PaidRoll', 'PAID x10  800', 1300, 765)
+    f.stop = make('TextLabel', 'Label', hud, 'STOP AUTO SUMMON (1)')
+    f.stop.Visible = false
+    f.clicks, f.focused = {}, true
+    local now, pointer = 0, {X = 0, Y = 0}
+    f.env.os = {clock = function() return now end}
+    f.services.GuiService = {GetGuiInset = function() return {X = 0, Y = 58} end}
+    function f.ui:IsMouseButtonPressed() return false end
+    function f.ui:GetMouseLocation() return pointer end
+    function f.pg:GetGuiObjectsAtPosition(x, y)
+        local obj = buttons[x]
+        if not obj or obj.AbsolutePosition.Y + 10 ~= y then return {} end
+        if f.blocked == obj then return {f.paid, obj} end
+        return {obj.caption, obj}
+    end
+    f.env.isrbxactive = function() return f.focused end
+    f.env.mousemoverel = function(dx, dy)
+        if not f.locked then pointer.X, pointer.Y = pointer.X + dx, pointer.Y + dy end
+    end
+    f.env.mouse1click = function()
+        local obj = buttons[pointer.X]
+        table.insert(f.clicks, obj and obj.Name or 'miss')
+        assert(f.focused and obj and obj ~= f.blocked and pointer.Y == obj.AbsolutePosition.Y + 68)
+        if obj == f.summon then f.roll.Visible = true
+        elseif obj == f.standard then f.page.Visible = true
+        elseif obj == f.auto and not f.lag then f.auto.caption.Text = 'AUTO: PICK A SUMMON'
+        elseif obj == f.pull and not f.lag then f.stop.Visible = true end
+    end
+    function f:boot()
+        local first = #self.tasks + 1
+        self:run(loader)
+        assert(self:loaderStatus():find('Started Anime Pixel Legends', 1, true), self:loaderStatus())
+        self.hub = self.pg:FindFirstChild('AnimePixelLegendsHub')
+        self.message = self.hub:FindFirstChild('AutoSummon'):FindFirstChild('Status')
+        self.env.task.wait = coroutine.yield
+        for index = first, #self.tasks do
+            local worker = self.tasks[index].fn
+            if debug.getinfo(worker, 'S').source == '@Games/AnimePixelLegends.lua' then
+                self.worker = coroutine.create(worker)
+            end
+        end
+        assert(self.worker)
+    end
+    function f:advance(count)
+        for _ = 1, count do
+            local ok, wait = coroutine.resume(self.worker)
+            assert(ok, wait)
+            assert(not self.message.Text:find('Input failed', 1, true))
+            now = now + wait
+        end
+    end
+    return f
+end
+
+check('ordinary Loader leaves Summon idle and keeps scanner accessible',function()
+    local f = summonFixture()
+    f:boot()
+    f:advance(8)
+    f:button('TOOLS').Activated:Fire()
+    f:button('SCAN SUMMON BUTTONS').Activated:Fire()
+    assert(#f.clicks == 0)
+    f:button('START AUTO x10').Activated:Fire()
+    f:advance(14)
+    assert(table.concat(f.clicks, ',') == 'Summon,AutoSummon,Pull10')
+end)
+check('opt-in arms native auto before x10 and never repeats a purchase on reload',function()
+    local f = summonFixture()
+    f.env.MyRobloxHubAutoSummon = true
+    f:boot()
+    f:advance(22)
+    assert(table.concat(f.clicks, ',') == 'Summon,AutoSummon,Pull10')
+    assert(f.hub:GetAttribute('SummonStep') == 'active')
+    local oldWorker = f.worker
+    f.stop.Visible = false
+    f:boot()
+    assert(coroutine.resume(oldWorker) and coroutine.status(oldWorker) == 'dead')
+    f:advance(10)
+    assert(#f.clicks == 3)
+end)
+check('auto waits for focus, Standard tab, valid quote, sufficient blue gems and clear hit test',function()
+    local f = summonFixture()
+    f.env.MyRobloxHubAutoSummon = true
+    f.roll.Visible, f.page.Visible, f.focused = true, false, false
+    f:boot()
+    f:advance(6)
+    assert(#f.clicks == 0)
+    f.focused = true
+    f.pull.caption.Text = 'PAID x10  800'
+    f:advance(10)
+    assert(table.concat(f.clicks, ',') == 'tab_off')
+    f.pull.caption.Text, f.balance.Text = 'x10   15,000', '14,999'
+    f:advance(90)
+    assert(#f.clicks == 1)
+    f.balance.Text, f.blocked = '15,000', f.pull
+    f:advance(10)
+    assert(table.concat(f.clicks, ',') == 'tab_off,AutoSummon')
+    f.blocked = nil
+    f:advance(6)
+    assert(table.concat(f.clicks, ',') == 'tab_off,AutoSummon,Pull10')
+end)
+check('slow auto toggle and late x10 responses cannot cause a duplicate click',function()
+    local f = summonFixture()
+    f.env.MyRobloxHubAutoSummon, f.roll.Visible, f.lag = true, true, true
+    f:boot()
+    f:advance(12)
+    assert(table.concat(f.clicks, ',') == 'AutoSummon')
+    f.auto.caption.Text = 'AUTO: PICK A SUMMON'
+    f:advance(10)
+    f:boot()
+    f:advance(100)
+    assert(table.concat(f.clicks, ',') == 'AutoSummon,Pull10')
+    assert(f.message.Text:find('unconfirmed',1,true))
+end)
+check('existing native auto, cancellation and unavailable input never click',function()
+    local f = summonFixture()
+    f.env.MyRobloxHubAutoSummon, f.stop.Visible = true, true
+    f:boot()
+    f:advance(10)
+    assert(#f.clicks == 0)
+    f.roll.Visible, f.stop.Visible = true, false
+    f:advance(14)
+    f:button('START AUTO x10').Activated:Fire()
+    f:advance(2)
+    f:button('CANCEL START').Activated:Fire()
+    f:advance(10)
+    assert(#f.clicks == 0)
+    f = summonFixture()
+    f.env.MyRobloxHubAutoSummon, f.env.mouse1click = true, nil
+    f:boot()
+    f:advance(8)
+    assert(#f.clicks == 0 and f.message.Text:find('unavailable'))
+end)
+check('a locked cursor or lost focus cannot commit the blue gem purchase',function()
+    local f = summonFixture()
+    f.env.MyRobloxHubAutoSummon, f.roll.Visible = true, true
+    f.auto.caption.Text = 'AUTO: PICK A SUMMON'
+    f:boot()
+    f:advance(2)
+    f.focused = false
+    f:advance(4)
+    assert(#f.clicks == 0)
+    f.focused = true
+    f.pull.Interactable = false
+    f:advance(6)
+    assert(#f.clicks == 0)
+    f.pull.Interactable = true
+    f:advance(5)
+    assert(table.concat(f.clicks, ',') == 'Pull10')
+    f = summonFixture()
+    f.env.MyRobloxHubAutoSummon, f.locked = true, true
+    f:boot()
+    f:advance(20)
+    assert(#f.clicks == 0 and f.message.Text:find('could not reach'))
+end)
+
 check('unexpected Hatch faults disable automation instead of retrying',function()
     local f=fixture();f:run();f:button('Auto Hatch: OFF').Activated:Fire()
     f.player.Character.failClassLookup=true;f:button('Test Hatch once').Activated:Fire()
