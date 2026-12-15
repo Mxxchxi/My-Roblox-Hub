@@ -5,6 +5,7 @@ return {
         name = "Anime Pixel Legends",
         script = "Games/AnimePixelLegends.lua",
         uiName = "AnimePixelLegendsHub",
+        supportsAutoStart = true,
     },
     [115068315659966] = {
         name = "Roll A Stickman",

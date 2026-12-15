@@ -2,6 +2,8 @@
 -- The registry and selected script are fetched from the same Git commit.
 -- Show startup status before waiting on game or network readiness.
 
+-- Calling the loader with "auto" starts a supported game on main for this run.
+local autoStart = (...) == "auto"
 local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
 local player = Players.LocalPlayer
@@ -22,7 +24,7 @@ if type(getgenv) == "function" then
     if envOk and type(env) == "table" then environment = env end
 end
 local requestedRef = type(environment) == "table" and environment.MyRobloxHubRef or nil
-if type(requestedRef) ~= "string" or not requestedRef:match("^[%w_%-/]+$") or requestedRef:find("..", 1, true) then
+if autoStart or type(requestedRef) ~= "string" or not requestedRef:match("^[%w_%-/]+$") or requestedRef:find("..", 1, true) then
     requestedRef = "main"
 end
 local gui, label, copyButton
@@ -162,7 +164,11 @@ local ok, err = xpcall(function()
             status("Still waiting for game script UI. COPY LOADER REPORT if this persists.")
         end
     end)
-    run()
+    if autoStart and entry.supportsAutoStart then
+        run("auto")
+    else
+        run()
+    end
     runFinished = true
     stage = "UI_VERIFY"
     if entry.uiName then

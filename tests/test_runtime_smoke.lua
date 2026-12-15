@@ -72,6 +72,7 @@ local function fixture(options)
     local services={Players={LocalPlayer=player},HttpService=http,UserInputService=ui,TweenService={},PathfindingService={},ProximityPromptService=object('ProximityPromptService'),ReplicatedStorage=storage}
     local game={PlaceId=options.placeId or 107778070777162,IsLoaded=function() return true end,GetService=function(_,n) return assert(services[n],n) end}
     function game:HttpGet(url)
+        if url == 'https://raw.githubusercontent.com/Mxxchxi/My-Roblox-Hub/main/Loader.lua' then return loader end
         if url:find('api.github.com',1,true) then if options.apiError then error('lookup unavailable') end;return 'head' end
         if url:find('GameRegistry.lua',1,true) then return registry end
         if url:find('Games/AnimePixelLegends.lua',1,true) then return read('Games/AnimePixelLegends.lua') end
@@ -237,9 +238,9 @@ local function summonFixture()
         elseif obj == f.auto and not f.lag then f.auto.caption.Text = 'AUTO: PICK A SUMMON'
         elseif obj == f.pull and not f.lag then f.stop.Visible = true end
     end
-    function f:boot()
+    function f:boot(bootstrap)
         local first = #self.tasks + 1
-        self:run(loader)
+        self:run(bootstrap or loader)
         assert(self:loaderStatus():find('Started Anime Pixel Legends', 1, true), self:loaderStatus())
         self.hub = self.pg:FindFirstChild('AnimePixelLegendsHub')
         self.message = self.hub:FindFirstChild('AutoSummon'):FindFirstChild('Status')
@@ -263,6 +264,48 @@ local function summonFixture()
     return f
 end
 
+local oneLineAuto = [[loadstring(game:HttpGet("https://raw.githubusercontent.com/Mxxchxi/My-Roblox-Hub/main/Loader.lua"))("auto")]]
+check('one-line auto chooses main despite a stale test ref, without changing shared settings',function()
+    for _, offlineLookup in ipairs({false, true}) do
+        local f = summonFixture()
+        f.env.MyRobloxHubRef = 'feature/anime-pixel-legends'
+        f.env.MyRobloxHubAutoSummon = false
+        local requested, fetch = {}, f.env.game.HttpGet
+        function f.env.game:HttpGet(url)
+            table.insert(requested, url)
+            if offlineLookup and url:find('api.github.com', 1, true) then error('offline lookup') end
+            return fetch(self, url)
+        end
+        f:boot(oneLineAuto)
+        f:advance(15)
+        assert(requested[2]:find('/git/ref/heads/main?', 1, true))
+        local ref = offlineLookup and 'main' or string.rep('a', 40)
+        assert(requested[3]:find('/' .. ref .. '/GameRegistry.lua?', 1, true))
+        assert(requested[4]:find('/' .. ref .. '/Games/AnimePixelLegends.lua?', 1, true))
+        assert(f.hub:GetAttribute('SummonStep') == 'active')
+        assert(f.env.MyRobloxHubRef == 'feature/anime-pixel-legends')
+        assert(f.env.MyRobloxHubAutoSummon == false)
+        f:boot(oneLineAuto)
+        f:advance(12)
+        assert(table.concat(f.clicks, ',') == 'Summon,AutoSummon,Pull10')
+    end
+end)
+check('one-line auto keeps the original entry point for games without auto startup',function()
+    local f = fixture()
+    local compile = f.env.loadstring
+    local calledWith
+    f.env.loadstring = function(code, name)
+        local fn, err = compile(code, name)
+        if name ~= '@Games/StealAnEgg_Diagnostics.lua' then return fn, err end
+        return function(...)
+            calledWith = select('#', ...)
+            return fn(...)
+        end
+    end
+    f:run(oneLineAuto)
+    assert(calledWith == 0 and f.pg:FindFirstChild('EggDiagnostics'))
+    f:button('Collect: OFF')
+end)
 check('ordinary Loader leaves Summon idle and keeps scanner accessible',function()
     local f = summonFixture()
     f:boot()

@@ -552,7 +552,7 @@ gui:SetAttribute("StartupReady", true)
 gui.Parent = playerGui
 gui:SetAttribute("SummonStep", previousStep)
 local settings = type(getgenv) == "function" and getgenv() or _G
-if type(settings) == "table" and settings.MyRobloxHubAutoSummon == true then
+if (...) == "auto" or (type(settings) == "table" and settings.MyRobloxHubAutoSummon == true) then
     if previousStep == "active" then
         showActive()
     elseif previousStep == "cancelled" then
