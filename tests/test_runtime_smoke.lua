@@ -219,20 +219,29 @@ local function summonFixture()
     f.services.GuiService = {GetGuiInset = function() return {X = 0, Y = 58} end}
     function f.ui:IsMouseButtonPressed() return false end
     function f.ui:GetMouseLocation() return pointer end
+    local function buttonAt(x, y)
+        for center, obj in pairs(buttons) do
+            if math.abs(x - center) < 40 and math.abs(y - obj.AbsolutePosition.Y - 10) < 10 then
+                return obj
+            end
+        end
+    end
     function f.pg:GetGuiObjectsAtPosition(x, y)
-        local obj = buttons[x]
-        if not obj or obj.AbsolutePosition.Y + 10 ~= y then return {} end
+        local obj = buttonAt(x, y)
+        if not obj then return {} end
         if f.blocked == obj then return {f.paid, obj} end
         return {obj.caption, obj}
     end
     f.env.isrbxactive = function() return f.focused end
     f.env.mousemoverel = function(dx, dy)
-        if not f.locked then pointer.X, pointer.Y = pointer.X + dx, pointer.Y + dy end
+        if f.locked then return end
+        pointer.X = pointer.X + math.floor(dx * (f.scaleX or 1)) + (f.drift or 0)
+        pointer.Y = pointer.Y + math.floor(dy * (f.scaleY or 1))
     end
     f.env.mouse1click = function()
-        local obj = buttons[pointer.X]
+        local obj = buttonAt(pointer.X, pointer.Y - 58)
         table.insert(f.clicks, obj and obj.Name or 'miss')
-        assert(f.focused and obj and obj ~= f.blocked and pointer.Y == obj.AbsolutePosition.Y + 68)
+        assert(f.focused and obj and obj ~= f.blocked)
         if obj == f.summon then f.roll.Visible = true
         elseif obj == f.standard then f.page.Visible = true
         elseif obj == f.auto and not f.lag then f.auto.caption.Text = 'AUTO: PICK A SUMMON'
@@ -416,6 +425,15 @@ check('existing native auto, cancellation and unavailable input never click',fun
     f:advance(8)
     assert(#f.clicks == 0 and f.message.Text:find('unavailable'))
 end)
+check('scaled and off-center pointers start exactly one standard x10',function()
+    for _, movement in ipairs({{2, 0.6, 0}, {1, 1, 16}, {0.5, 1.25, 0}}) do
+        local f = summonFixture()
+        f.scaleX, f.scaleY, f.drift = table.unpack(movement)
+        f:boot(oneLineAuto)
+        f:advance(40)
+        assert(table.concat(f.clicks, ',') == 'Summon,AutoSummon,Pull10', f.message.Text)
+    end
+end)
 check('a locked cursor or lost focus cannot commit the blue gem purchase',function()
     local f = summonFixture()
     f.env.MyRobloxHubAutoSummon, f.roll.Visible = true, true
@@ -436,7 +454,7 @@ check('a locked cursor or lost focus cannot commit the blue gem purchase',functi
     f.env.MyRobloxHubAutoSummon, f.locked = true, true
     f:boot()
     f:advance(20)
-    assert(#f.clicks == 0 and f.message.Text:find('could not reach'))
+    assert(#f.clicks == 0 and f.message.Text:find('Pointer stationary'))
 end)
 
 check('unexpected Hatch faults disable automation instead of retrying',function()

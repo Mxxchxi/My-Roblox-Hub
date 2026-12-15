@@ -41,7 +41,7 @@ local function textControl(className, y, height, value, parent)
     return control
 end
 
-local title = textControl("TextLabel", 5, 22, "AUTO SUMMON   /   x10   /   V2", launcher)
+local title = textControl("TextLabel", 5, 22, "AUTO SUMMON   /   x10   /   V3", launcher)
 title.Font = Enum.Font.GothamBold
 title.TextColor3 = Color3.fromRGB(143, 214, 255)
 local notice = textControl("TextLabel", 28, 34, "Uses blue gems until stopped in game", launcher)
@@ -487,6 +487,16 @@ local function setStep(step)
     launch.moves = 0
 end
 
+-- Approximate the movement scale from the last observed cursor displacement.
+-- A remote desktop can scale each axis differently or clip at a window edge.
+local function correction(errorPixels, moved, requested)
+    local scale = 1
+    if requested and math.abs(requested) >= 4 and moved * requested > 0 then
+        scale = math.max(0.35, math.min(3, moved / requested))
+    end
+    return math.floor(errorPixels / scale + 0.5)
+end
+
 local function launchTick(hud)
     if not hud then
         notice.Text = "Waiting for the game HUD"
@@ -545,6 +555,7 @@ local function launchTick(hud)
     if launch.candidate ~= button or launch.x ~= x or launch.y ~= y or launch.quote ~= message then
         launch.candidate, launch.x, launch.y, launch.quote = button, x, y, message
         launch.moves = 0
+        launch.previousMove = nil
         return
     end
 
@@ -552,16 +563,31 @@ local function launchTick(hud)
     local mouse = input:GetMouseLocation()
     local mx, my = math.floor(mouse.X - inset.X), math.floor(mouse.Y - inset.Y)
     local dx, dy = x - mx, y - my
-    if math.abs(dx) > 3 or math.abs(dy) > 3 then
-        if launch.moves >= 8 then
-            finishLaunch("Pointer could not reach " .. button.Name)
+    local size = button.AbsoluteSize
+    local inside = math.abs(dx) <= size.X * 0.35 and math.abs(dy) <= size.Y * 0.35
+    if not inside then
+        local last = launch.previousMove
+        local movedX, movedY = 0, 0
+        if last then
+            movedX, movedY = mx - last.x, my - last.y
+        end
+        if launch.moves >= 12 then
+            local reason = movedX == 0 and movedY == 0 and "Pointer stationary" or "Pointer offset"
+            finishLaunch(string.format("%s: %s (%d, %d)", reason, button.Name, dx, dy))
             return
         end
+        local moveX = correction(dx, movedX, last and last.dx)
+        local moveY = correction(dy, movedY, last and last.dy)
+        launch.previousMove = {x = mx, y = my, dx = moveX, dy = moveY}
         launch.moves = launch.moves + 1
-        mousemoverel(dx, dy)
+        mousemoverel(moveX, moveY)
         return
     end
-    if not overButton(button, mx, my) or not focused() or not gui.Parent then return end
+    if not overButton(button, mx, my) then
+        notice.Text = "Pointer blocked on " .. button.Name
+        return
+    end
+    if not focused() or not gui.Parent then return end
     setStep(step)
     if step == "pull" then
         notice.Text = "Waiting for STOP AUTO SUMMON"
