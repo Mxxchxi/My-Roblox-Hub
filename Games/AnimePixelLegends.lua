@@ -178,6 +178,36 @@ local function visibleText(object)
     end
 end
 
+local scan = textControl("TextButton", 400, 24, "SCAN SUMMON BUTTONS")
+local scanResult = textControl("TextLabel", 428, 72, "")
+scanResult.TextWrapped = true
+scanResult.Visible = false
+panel.Size = UDim2.fromOffset(248, 430)
+reportBox.Position = UDim2.fromOffset(6, 506)
+
+local function describeButton(label)
+    local button = label and label:FindFirstAncestorWhichIsA("GuiButton")
+    if not button then return "not found" end
+    if not isVisible(button) then return "hidden" end
+    local center = button.AbsolutePosition + button.AbsoluteSize / 2
+    return string.format("visible at %d, %d", math.floor(center.X), math.floor(center.Y))
+end
+
+scan.Activated:Connect(function()
+    local hud = at(playerGui, "RollBrawl", "HUD")
+    local summonPanel = at(hud, "Roll", "panel")
+    local summon = at(hud, "Summon", "Label")
+    local pull10 = at(summonPanel, "FeaturedPage", "Pull10", "Label")
+    local autoSummon = at(summonPanel, "AutoSummon", "Label")
+    scanResult.Text = table.concat({
+        "Summon: " .. describeButton(summon),
+        "Standard x10: " .. describeButton(pull10),
+        "Auto Summon: " .. describeButton(autoSummon),
+    }, "\n")
+    scanResult.Visible = true
+    panel.Size = UDim2.fromOffset(248, 502)
+end)
+
 local function numberFrom(text)
     local digits = text and text:match("^%s*([%d,]+)%s*$")
     return digits and tonumber((digits:gsub(",", "")))
