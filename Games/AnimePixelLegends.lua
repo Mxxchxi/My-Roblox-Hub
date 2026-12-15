@@ -63,10 +63,19 @@ local function collectText()
         then
             local value = object.Text:gsub("[%c]+", " "):match("^%s*(.-)%s*$")
             if value ~= "" then
-                local position = object.AbsolutePosition
-                local key = string.format("%s (%d,%d) = %s", object:GetFullName(),
-                    math.floor(position.X), math.floor(position.Y), value:sub(1, 180))
-                state[key] = true
+                local path = object:GetFullName()
+                local summonPanel = path:find(".RollBrawl.HUD.Roll.", 1, true)
+                local blueGems = path:find(".RollBrawl.HUD.Gems.BlueGems.", 1, true)
+                local combatHud = path:find(".RollBrawl.HUD.Cards.", 1, true)
+                    or path:find(".RollBrawl.HUD.BattleStats", 1, true)
+                local progress = value:match("^%d+%s*/%s*%d+")
+                local numericOnly = value:match("^[%d%s,%.:%+%%%-]+$")
+                if summonPanel or blueGems or
+                    (not combatHud and (progress or not numericOnly))
+                then
+                    local key = path .. " = " .. value:sub(1, 180)
+                    state[key] = true
+                end
             end
         end
     end
@@ -125,7 +134,7 @@ copy.Activated:Connect(function()
         return
     end
     if recording then finish() end
-    local report = "ANIME PIXEL LEGENDS | SUMMON UI\nPlaceId=" .. tostring(game.PlaceId)
+    local report = "ANIME PIXEL LEGENDS | SUMMON UI V2\nPlaceId=" .. tostring(game.PlaceId)
         .. "\n" .. table.concat(samples, "\n")
     if type(setclipboard) == "function" and pcall(setclipboard, report) then
         status.Text = "Report copied"
