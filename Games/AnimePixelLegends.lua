@@ -87,14 +87,31 @@ local choices = {}
 for _, size in ipairs({1,10,50}) do
     choices[size] = make("TextButton", "Size" .. size, launcher, "x" .. size)
 end
+local summonTab = make("TextButton", "SummonTab", launcher, "SUMMON")
+local playTab = make("TextButton", "PlayTab", launcher, "PLAY")
+local minimize = make("TextButton", "Minimize", launcher, "-")
+local restore = make("TextButton", "Restore", gui, "APL  +")
+local playPage = make("Frame", "PlayPage", launcher)
+local stage = make("TextLabel", "Stage", playPage, "Waiting for HUD")
+local level = make("TextLabel", "Level", playPage, "")
+local battle = make("TextLabel", "Mode", playPage, "")
+local raid = make("TextLabel", "Raid", playPage, "")
+local page, compact, logOpen = "Summon", false, false
 local readyColor
 local function layout()
     local skin = styles[styleIndex]
     local w = skin[2]
     local tall = styleIndex == 5
-    local h = ({110,128,120,106,152})[styleIndex] + 34
+    local isPlay = page == "Play"
+    local h = isPlay and 196 or ({110,128,120,106,152})[styleIndex] + 68
+    launcher.Visible, restore.Visible = not compact, compact
+    panel.Visible = logOpen and not isPlay
+    playPage.Visible = isPlay
+    action.Visible, toggle.Visible, notice.Visible = not isPlay, not isPlay, not isPlay
+    gui:SetAttribute("Page", page)
+    gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
-    title.Text = "SUMMON  /  " .. batch .. "  V5.6"
+    title.Text = "APL   /   V5.7"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -112,20 +129,36 @@ local function layout()
     local height = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize.Y or 1080
     place(launcher, 12, math.max(4, math.min(240, height-h-(panel.Visible and 315 or 50))), w, h)
     place(panel, 0, h+6, 300, 260)
-    place(title, 12, 7, w-112, 24)
-    place(style, w-96, 7, 86, 24)
-    local y = tall and 114 or h-39
+    place(title, 12, 7, w-142, 24)
+    place(style, w-128, 7, 86, 24)
+    place(minimize, w-36, 7, 26, 24)
+    minimize.TextSize = 19
+    place(restore, 12, math.max(4, math.min(240, height-82)), 78, 32)
+    restore.BackgroundColor3, restore.TextColor3 = readyColor, rgb(17,24,35)
+    local half = math.floor((w-26)/2)
+    place(summonTab, 10, 37, half, 27)
+    place(playTab, 16+half, 37, half, 27)
+    local activeTab = isPlay and playTab or summonTab
+    activeTab.BackgroundColor3, activeTab.TextColor3 = readyColor, rgb(17,24,35)
+    place(playPage, 10, 72, w-20, 114)
+    playPage.BackgroundColor3 = skin[4]
+    stage.TextColor3 = title.TextColor3
+    for i, row in ipairs({stage, level, battle, raid}) do
+        place(row, 4, 4+(i-1)*27, w-28, 25)
+    end
+    local y = tall and 148 or h-39
     local width = math.floor((w-32)/3)
     for i, size in ipairs({1,10,50}) do
         local choice = choices[size]
+        choice.Visible = not isPlay
         place(choice, 10 + (i-1)*(width+6), y-34, width, 27)
         if size == quantity then
             choice.BackgroundColor3, choice.TextColor3 = readyColor, rgb(17,24,35)
         end
     end
-    place(notice, 10, 32, w-20, y-67)
+    place(notice, 10, 66, w-20, y-101)
     place(action, 10, y, tall and w-20 or w-90, 30)
-    place(toggle, tall and 10 or w-74, tall and 149 or y, tall and w-20 or 64, 28)
+    place(toggle, tall and 10 or w-74, tall and 183 or y, tall and w-20 or 64, 28)
     if styleIndex == 3 then
         place(action, 78, y, w-88, 30)
         place(toggle, 10, y, 62, 30)
@@ -160,8 +193,8 @@ style.Activated:Connect(function()
     layout()
 end)
 toggle.Activated:Connect(function()
-    panel.Visible = not panel.Visible
-    toggle.Text = panel.Visible and "CLOSE" or "LOG"
+    logOpen = not logOpen
+    toggle.Text = logOpen and "CLOSE" or "LOG"
     offset = 0
     layout()
     renderLog()
@@ -184,7 +217,7 @@ clear.Activated:Connect(function()
     renderLog()
 end)
 layout()
-log("V5.6 ready  /  Standard " .. batch .. "  /  Blue gems")
+log("V5.7 ready  /  Standard " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -726,8 +759,42 @@ action.Activated:Connect(function()
     end
 end)
 
+-- UI navigation never sends game input or changes the summon state.
+local function refreshPlay()
+    if compact or page ~= "Play" then return end
+    local hud = at(playerGui, "RollBrawl", "HUD")
+    local function field(...)
+        local text = visibleText(at(hud, ...))
+        return text and text ~= "" and text or "--"
+    end
+    stage.Text = field("panel", "Label")
+    level.Text = "LV " .. field("PlayerLevel", "LevelNum") .. "   /   " .. field("PlayerLevel", "bar", "Label")
+    battle.Text = "MODE  " .. field("AutoMode", "Label") .. "   /   SPEED  " .. field("Speed", "Label")
+    local raidState = field("RaidAutoFight", "Label")
+    raid.Text = raidState == "--" and "AUTO RAID  --" or raidState
+end
+local function navigate(target, minimized)
+    page, compact = target, minimized
+    layout()
+    refreshPlay()
+    if panel.Visible then renderLog() end
+end
+summonTab.Activated:Connect(function() navigate("Summon", false) end)
+playTab.Activated:Connect(function() navigate("Play", false) end)
+minimize.Activated:Connect(function() navigate(page, true) end)
+restore.Activated:Connect(function() navigate(page, false) end)
+
 gui:SetAttribute("StartupReady", true)
 gui.Parent = playerGui
+local hotkey = input.InputBegan:Connect(function(key, processed)
+    if processed or key.KeyCode ~= Enum.KeyCode.LeftAlt or not gui.Parent then return end
+    if input:GetFocusedTextBox() or guiService.MenuIsOpen then return end
+    navigate(page, not compact)
+end)
+gui.Destroying:Connect(function() hotkey:Disconnect() end)
+gui.AncestryChanged:Connect(function()
+    if not gui.Parent then hotkey:Disconnect() end
+end)
 gui:SetAttribute("SummonStep", previousStep)
 local settings = type(getgenv) == "function" and getgenv() or _G
 if mode == "auto" or (type(settings) == "table" and settings.MyRobloxHubAutoSummon == true) then
@@ -748,8 +815,12 @@ end
 
 task.defer(function()
     local lastPanel, scanAt, scanMode
-    local nextObservation = 0
+    local nextObservation, nextPlay = 0, 0
     while gui.Parent do
+        if page == "Play" and not compact and os.clock() >= nextPlay then
+            nextPlay = os.clock() + 0.5
+            refreshPlay()
+        end
         local hud = at(playerGui, "RollBrawl", "HUD")
         if launch then
             local ok, failure = pcall(launchTick, hud)

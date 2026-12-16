@@ -40,13 +40,14 @@ local function fixture(options)
         function methods:GetPropertyChangedSignal(n) props.signals[n]=props.signals[n] or signal();return props.signals[n] end
         function methods:CaptureFocus() end
         function methods:Destroy()
+            if props.signals.Destroying then props.signals.Destroying:Fire() end
             for _,c in ipairs(self:GetChildren()) do c:Destroy() end
             self.Parent=nil;props.destroyed=true
             for _,s in pairs(props.signals) do for _,c in ipairs(s.handlers) do c:Disconnect() end end
         end
         setmetatable(obj,{__index=function(_,k)
             if methods[k] then return methods[k] end
-            if k=='Focused' or k=='FocusLost' or k=='Activated' or k=='MouseButton1Click' or k=='InputBegan' or k=='InputChanged' or k=='InputEnded' or k=='AncestryChanged' or k=='CharacterAdded' or k=='DescendantAdded' or k=='DescendantRemoving' or k=='PromptShown' then props.signals[k]=props.signals[k] or signal();return props.signals[k] end
+            if k=='Focused' or k=='FocusLost' or k=='Activated' or k=='MouseButton1Click' or k=='InputBegan' or k=='InputChanged' or k=='InputEnded' or k=='Destroying' or k=='AncestryChanged' or k=='CharacterAdded' or k=='DescendantAdded' or k=='DescendantRemoving' or k=='PromptShown' then props.signals[k]=props.signals[k] or signal();return props.signals[k] end
             return props[k]
         end,__newindex=function(_,k,v)
             if k=='Text' and props.failWrite then error('mock UI write fault') end
@@ -400,7 +401,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V5.6 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V5.7 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -449,7 +450,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V5.6 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V5.7 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -540,6 +541,52 @@ local function repeatFixture(n)
     assert(table.concat(f.clicks) == 'Pull' .. n)
     return f, child
 end
+check('Play dashboard, left Alt and restore retain tab and log state without game input',function()
+    local f = summonFixture()
+    local speed = f.env.Instance.new('Frame')
+    speed.Name, speed.Parent = 'Speed', f.summon.Parent
+    local label = f.env.Instance.new('TextLabel')
+    label.Name, label.Text, label.Parent = 'Label', '2x', speed
+    f:boot()
+    local main = f.hub:FindFirstChild('AutoSummon')
+    local play = main:FindFirstChild('PlayPage')
+    local restore = f.hub:FindFirstChild('Restore')
+    local alt = {KeyCode=f.env.Enum.KeyCode.LeftAlt}
+    f:button('LOG').Activated:Fire()
+    f:button('PLAY').Activated:Fire()
+    assert(play.Visible and play:FindFirstChild('Mode').Text:find('2x'))
+    assert(not main:FindFirstChild('Log').Visible and not main:FindFirstChild('Launch').Visible)
+    f.ui.InputBegan:Fire(alt,true)
+    f.ui.InputBegan:Fire({KeyCode=f.env.Enum.KeyCode.RightAlt},false)
+    function f.ui:GetFocusedTextBox() return true end
+    f.ui.InputBegan:Fire(alt,false)
+    assert(main.Visible)
+    function f.ui:GetFocusedTextBox() return nil end
+    f.ui.InputBegan:Fire(alt,false)
+    assert(not main.Visible and restore.Visible)
+    restore.Activated:Fire()
+    assert(main.Visible and play.Visible)
+    f:button('SUMMON').Activated:Fire()
+    assert(main:FindFirstChild('Log').Visible)
+    main:FindFirstChild('Minimize').Activated:Fire()
+    assert(restore.Visible and not main.Visible)
+    f.ui.InputBegan:Fire(alt,false)
+    assert(main.Visible and not restore.Visible and #f.clicks == 0)
+    f:boot()
+    local live = 0
+    for _, handler in ipairs(f.ui.InputBegan.handlers) do
+        if handler.Connected then live = live + 1 end
+    end
+    assert(live == 1)
+end)
+check('minimized UI leaves the current repeat worker intact',function()
+    local f = repeatFixture(1)
+    f:button('PLAY').Activated:Fire()
+    f.ui.InputBegan:Fire({KeyCode=f.env.Enum.KeyCode.LeftAlt},false)
+    f.pity.Text = '1,181 / 5,000'
+    f:advance(22)
+    assert(f.hub:GetAttribute('Minimized') and #f.clicks == 2)
+end)
 check('Pity confirms repeated batches without animation, partial refunds and stop',function()
     for _, n in ipairs({1,10,50}) do
         local f = repeatFixture(n)
