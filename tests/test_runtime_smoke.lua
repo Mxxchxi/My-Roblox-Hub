@@ -287,6 +287,66 @@ local function summonFixture()
 end
 
 local oneLineAuto = [[loadstring(game:HttpGet("https://raw.githubusercontent.com/Mxxchxi/My-Roblox-Hub/main/Loader.lua"))("auto")]]
+local function preferencesFixture(files, user)
+    local f = summonFixture()
+    f.player.UserId = user or 42
+    f.env.readfile = function(path) return assert(files[path], 'missing file') end
+    f.env.writefile = function(path, value) files[path] = value end
+    return f
+end
+check('APL file preferences restore across clients without storing auto actions',function()
+    local files = {}
+    local f = preferencesFixture(files)
+    f:boot()
+    f:button('LIMITED').Activated:Fire()
+    f:button('x50').Activated:Fire()
+    f:button('LOG').Activated:Fire()
+    f.hub:FindFirstChild('AutoSummon'):FindFirstChild('Style').Activated:Fire()
+    f:button('PLAY').Activated:Fire()
+    f:button('-').Activated:Fire()
+    local g = preferencesFixture(files)
+    g:boot()
+    g:advance(10)
+    assert(g.hub:GetAttribute('Page') == 'Play' and g.hub:GetAttribute('Minimized'))
+    assert(g.hub:GetAttribute('Style') == 2 and #g.clicks == 0)
+    g:button('APL  +').Activated:Fire()
+    g:button('SUMMON').Activated:Fire()
+    assert(g.hub:FindFirstChild('AutoSummon'):FindFirstChild('Log').Visible)
+    local h = preferencesFixture(files)
+    h:boot(oneLineAuto)
+    h:advance(25)
+    assert(h.selected == h.limitedPull[50])
+    local other = preferencesFixture(files, 43)
+    other:boot()
+    assert(other.hub:GetAttribute('Banner') == 'Standard' and other.hub:GetAttribute('Quantity') == 10)
+end)
+check('explicit options replace saved preferences while an ordinary reload stays idle',function()
+    local files = {['AnimePixelLegends_42_settings_v1.txt']='v1 Limited 50 3 Play 1 0'}
+    local f = preferencesFixture(files)
+    f:boot((oneLineAuto:gsub('%("auto"%)','("auto",1,"standard")')))
+    f:advance(22)
+    assert(table.concat(f.clicks, ',') == 'Summon,AutoSummon,Pull1')
+    local g = preferencesFixture(files)
+    g:boot()
+    g:advance(22)
+    assert(#g.clicks == 0 and g.hub:GetAttribute('Quantity') == 1 and g.hub:GetAttribute('Banner') == 'Standard')
+end)
+check('malformed and stale preferences never override newer session selections',function()
+    local files = {['AnimePixelLegends_42_settings_v1.txt']='v1 Limited 500 9 Play 1 0'}
+    local f = preferencesFixture(files)
+    f:boot()
+    assert(f.hub:GetAttribute('Quantity') == 10 and f.hub:GetAttribute('Style') == 1)
+    f.env.writefile = function() return true end
+    f:button('x1').Activated:Fire()
+    f:button('LIMITED').Activated:Fire()
+    f:boot()
+    assert(f.hub:GetAttribute('Quantity') == 1 and f.hub:GetAttribute('Banner') == 'Limited')
+    local copied
+    f.env.setclipboard = function(v) copied = v end
+    f:button('LOG').Activated:Fire()
+    f:button('COPY').Activated:Fire()
+    assert(copied:find('SESSION ONLY',1,true))
+end)
 check('Limited supports all sizes and never falls through to Standard on reload',function()
     for _, n in ipairs({1,10,50}) do
         local f = summonFixture()
@@ -455,7 +515,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V5.8 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V5.9 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -504,7 +564,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V5.8 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V5.9 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)

@@ -14,11 +14,45 @@ local allowed = {[1]=true, [10]=true, [50]=true}
 if requested ~= nil and not allowed[requested] then
     error("Summon quantity must be 1, 10 or 50")
 end
+-- Only preferences go to disk. Never persist permission to spend, actions or log contents.
+local settings = type(getgenv) == "function" and getgenv() or _G
+if type(settings) ~= "table" then settings = {} end
+local key = "AnimePixelLegends_" .. tostring(player.UserId or 0) .. "_settings_v1"
+local path = key .. ".txt"
+local read = type(readfile) == "function" and readfile or settings.readfile
+local write = type(writefile) == "function" and writefile or settings.writefile
+local function decode(raw)
+    if type(raw) ~= "string" or #raw > 64 then return end
+    local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
+    if not name or not pages[name] or not allowed[tonumber(size)] then return end
+    if tab ~= "Play" and tab ~= "Summon" then return end
+    return {name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+        mini=mini=="1", opened=opened=="1"}
+end
+local verified, saved, source
+if type(read) == "function" then
+    local ok, raw = pcall(read, path)
+    if ok and decode(raw) then verified = raw end
+end
+local cached = decode(settings[key])
+if cached and settings[key .. "_pending"] then
+    saved, source = cached, "SESSION ONLY"
+elseif verified then
+    saved, source = decode(verified), "LOADED FROM FILE"
+else
+    saved, source = cached or {}, cached and "SESSION ONLY" or "DEFAULTS"
+end
+-- Import an existing panel only when upgrading from a version without preferences.
+if previous and not saved.name then
+    saved.name, saved.size = previous:GetAttribute("Banner"), previous:GetAttribute("Quantity")
+    saved.tab, saved.mini = previous:GetAttribute("Page"), previous:GetAttribute("Minimized")
+end
+if requestedBanner == nil and pages[saved.name] then banner = saved.name end
 -- A reload must never relabel a pending or running purchase.
 local prior = previous and previous:GetAttribute("Quantity") or 10
 local pending = previousStep == "pull" or previousStep == "active"
 if pending then banner = previous:GetAttribute("Banner") or "Standard" end
-local quantity = pending and prior or requested or 10
+local quantity = pending and prior or requested or (allowed[saved.size] and saved.size) or 10
 local batch = "x" .. quantity
 if previous then previous:Destroy() end
 
@@ -36,7 +70,7 @@ local styles = {
     {"Console", 300, rgb(12,17,15), rgb(30,43,37), rgb(167,238,118), rgb(213,241,218), 3},
     {"Rose", 246, rgb(44,22,38), rgb(81,40,65), rgb(255,159,195), rgb(255,235,246), 16},
 }
-local styleIndex = previousStyle or 1
+local styleIndex = saved.skin or previousStyle or 1
 local corners, controls = {}, {}
 local function make(kind, name, parent, caption)
     local view = Instance.new(kind)
@@ -105,7 +139,8 @@ local stage = make("TextLabel", "Stage", playPage, "Waiting for HUD")
 local level = make("TextLabel", "Level", playPage, "")
 local battle = make("TextLabel", "Mode", playPage, "")
 local raid = make("TextLabel", "Raid", playPage, "")
-local page, compact, logOpen = "Summon", false, false
+local page, compact, logOpen = saved.tab or "Summon", saved.mini or false, saved.opened or false
+toggle.Text = logOpen and "CLOSE" or "LOG"
 local readyColor
 local function layout()
     local skin = styles[styleIndex]
@@ -121,7 +156,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V5.8"
+    title.Text = "APL   /   V5.9"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -205,15 +240,43 @@ local function status(message)
     notice.Text = message
     log(message)
 end
+local storageState = verified and "FILE VERIFIED" or nil
+local function savePreferences()
+    local data = string.format("v1 %s %d %d %s %d %d", banner, quantity, styleIndex, page,
+        compact and 1 or 0, logOpen and 1 or 0)
+    settings[key] = data
+    if data == verified then
+        settings[key .. "_pending"] = nil
+        return
+    end
+    verified = nil
+    settings[key .. "_pending"] = true
+    if type(write) == "function" and type(read) == "function" then
+        local ok, result = pcall(write, path, data)
+        if ok and result ~= false then
+            local checked, raw = pcall(read, path)
+            if checked and raw == data then
+                verified, settings[key .. "_pending"] = data, nil
+            end
+        end
+    end
+    local nextState = verified and "FILE VERIFIED" or "SESSION ONLY"
+    if nextState ~= storageState then
+        storageState = nextState
+        log("Settings | " .. storageState)
+    end
+end
 style.Activated:Connect(function()
     styleIndex = styleIndex % #styles + 1
     layout()
+    savePreferences()
 end)
 toggle.Activated:Connect(function()
     logOpen = not logOpen
     toggle.Text = logOpen and "CLOSE" or "LOG"
     offset = 0
     layout()
+    savePreferences()
     renderLog()
 end)
 older.Activated:Connect(function()
@@ -234,7 +297,9 @@ clear.Activated:Connect(function()
     renderLog()
 end)
 layout()
-log("V5.8 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("Settings | " .. source)
+savePreferences()
+log("V5.9 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -777,6 +842,7 @@ local function selectSummon(name, size)
     end
     banner, quantity, batch = name, size, "x" .. size
     layout()
+    savePreferences()
     action.Text = "START AUTO " .. batch
     status(banner .. " " .. batch .. " selected / blue gems")
 end
@@ -817,6 +883,7 @@ end
 local function navigate(target, minimized)
     page, compact = target, minimized
     layout()
+    savePreferences()
     refreshPlay()
     if panel.Visible then renderLog() end
 end
@@ -837,7 +904,6 @@ gui.AncestryChanged:Connect(function()
     if not gui.Parent then hotkey:Disconnect() end
 end)
 gui:SetAttribute("SummonStep", previousStep)
-local settings = type(getgenv) == "function" and getgenv() or _G
 if mode == "auto" or (type(settings) == "table" and settings.MyRobloxHubAutoSummon == true) then
     if previousStep == "active" then
         status("Checking previous Auto state")
