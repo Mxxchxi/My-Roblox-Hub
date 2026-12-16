@@ -15,7 +15,7 @@ local allowed = {[1]=true, [10]=true, [50]=true}
 if requested ~= nil and not allowed[requested] then
     error("Summon quantity must be 1, 10 or 50")
 end
--- Only preferences go to disk. Never persist permission to spend, actions or log contents.
+-- Save the user-selected Auto state per account. Never replay a pending request or save log contents.
 local settings = type(getgenv) == "function" and getgenv() or _G
 if type(settings) ~= "table" then settings = {} end
 local key = "AnimePixelLegends_" .. tostring(player.UserId or 0) .. "_settings_v1"
@@ -24,7 +24,9 @@ local read = type(readfile) == "function" and readfile or settings.readfile
 local write = type(writefile) == "function" and writefile or settings.writefile
 local function decode(raw)
     if type(raw) ~= "string" or #raw > 64 then return end
-    local base, threshold, enabled = raw:match("^(v1 .+) (%d+) ([01])$")
+    local resume, flag = raw:match("^(v1 .+) resume=([01])$")
+    if resume then raw = resume end
+    local base, threshold, enabled = raw:match("^(v1 %a+ %d+ %d %a+ [01] [01]) (%d+) ([01])$")
     if base then
         threshold = tonumber(threshold)
         if threshold < 1 or threshold > 5000 then return end
@@ -33,7 +35,7 @@ local function decode(raw)
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
     if tab ~= "Play" and tab ~= "Summon" then return end
-    return {threshold=threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+    return {restart=flag, threshold=threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
 local verified, saved, source
@@ -175,7 +177,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V6.1"
+    title.Text = "APL   /   V6.2"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -270,9 +272,11 @@ local function status(message)
     log(message)
 end
 local storageState = verified and "FILE VERIFIED" or nil
+local restart = (player.UserId or 0) > 0 and saved.restart or nil
 local function savePreferences()
     local data = string.format("v1 %s %d %d %s %d %d %d %d", sourceBanner, sourceSize, styleIndex, page,
         compact and 1 or 0, logOpen and 1 or 0, threshold, switchOn and 1 or 0)
+    if restart then data = data .. " resume=" .. restart end
     settings[key] = data
     if data == verified then
         settings[key .. "_pending"] = nil
@@ -328,7 +332,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V6.1 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V6.2 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -756,6 +760,13 @@ scan.Activated:Connect(function()
     renderLog()
 end)
 
+local function rememberStart(value)
+    if (player.UserId or 0) <= 0 then return end
+    restart = value and "1" or "0"
+    savePreferences()
+    log("Auto resume | " .. (value and "ON" or "OFF") .. " / " .. (verified and "FILE VERIFIED" or "SESSION ONLY"))
+end
+
 local function finishLaunch(message)
     status(message)
     launch = nil
@@ -797,7 +808,10 @@ local function checkActive(hud)
     end
     local off = autoState(at(hud, "Roll", "panel", "AutoSummon")) == "AUTO SUMMON: OFF"
     if off or now - lastActive >= 5 then
-        if off then gui:SetAttribute("SummonStep", "stopped") end
+        if off then
+            gui:SetAttribute("SummonStep", "stopped")
+            rememberStart(false)
+        end
         action.Interactable = true
         action.BackgroundColor3 = readyColor
         finishLaunch(off and "Auto Summon is off" or "Auto Summon indicator no longer visible")
@@ -919,6 +933,7 @@ local function launchTick(hud)
         local price = blueGemQuote(hud, pull)
         if price and price * launch.lastSize ~= launch.price * quantity then
             gui:SetAttribute("SummonStep", "stopped")
+            rememberStart(false)
             finishLaunch("Price changed. Repeat stopped.")
             return
         end
@@ -1103,11 +1118,14 @@ action.Activated:Connect(function()
     if not launch then
         if switchOn and not editPity() then return end
         startLaunch(nil)
+        if launch then rememberStart(true) end
     elseif action.Text == "STOP REPEAT" then
         gui:SetAttribute("SummonStep", "stopped")
+        rememberStart(false)
         finishLaunch("Repeat stopped. Check native Auto in game.")
     elseif gui:GetAttribute("SummonStep") ~= "pull" then
         gui:SetAttribute("SummonStep", "cancelled")
+        rememberStart(false)
         finishLaunch("Launch cancelled. Check Auto in game.")
     end
 end)
@@ -1150,7 +1168,9 @@ gui.AncestryChanged:Connect(function()
     if not gui.Parent then hotkey:Disconnect() end
 end)
 gui:SetAttribute("SummonStep", previousStep)
-if mode == "auto" or (type(settings) == "table" and settings.MyRobloxHubAutoSummon == true) then
+if restart then log("Auto resume | " .. (restart == "1" and "ON" or "OFF") .. " / " .. source) end
+local autoDefault = mode == "auto" or settings.MyRobloxHubAutoSummon == true
+if restart == "1" or (restart == nil and autoDefault) then
     if previousStep == "active" then
         status("Checking previous Auto state")
         action.Interactable = false
@@ -1163,6 +1183,9 @@ if mode == "auto" or (type(settings) == "table" and settings.MyRobloxHubAutoSumm
         status("Launch cancelled for this session")
     else
         startLaunch(previousStep)
+        if launch and restart == nil and mode == "auto" and not requested and not requestedBanner then
+            rememberStart(true)
+        end
     end
 end
 

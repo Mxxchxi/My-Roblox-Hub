@@ -351,6 +351,54 @@ local function preferencesFixture(files, user)
     f.env.writefile = function(path, value) files[path] = value end
     return f
 end
+check('Start Auto persists across fresh clients and waits for Collect',function()
+    local files = {}
+    local f = preferencesFixture(files)
+    f:boot()
+    f:button('x1').Activated:Fire()
+    f:button('START AUTO x1').Activated:Fire()
+    f:button('PLAY').Activated:Fire()
+    f:button('-').Activated:Fire()
+    local g = preferencesFixture(files)
+    g:welcomeDialog()
+    g:boot()
+    g:advance(30)
+    assert(g.hub:GetAttribute('Page') == 'Play' and g.hub:GetAttribute('Minimized'))
+    assert(table.concat(g.clicks, ',') == 'Collect,Summon,AutoSummon,Pull1',g.message.Text)
+    local other = preferencesFixture(files,43)
+    other:boot()
+    other:advance(30)
+    assert(#other.clicks == 0)
+end)
+check('cancelling or stopping clears the saved start on fresh clients',function()
+    for _, button in ipairs({'CANCEL START','STOP REPEAT'}) do
+        local files = {}
+        local f = preferencesFixture(files)
+        f:boot()
+        f:button('START AUTO x10').Activated:Fire()
+        if button == 'STOP REPEAT' then
+            f.lag, f.roll.Visible, f.auto.caption.Text = true, true, 'AUTO: PICK A SUMMON'
+            f:advance(25)
+        end
+        f:button(button).Activated:Fire()
+        local g = preferencesFixture(files)
+        g:boot(oneLineAuto)
+        g:advance(30)
+        assert(#g.clicks == 0)
+    end
+end)
+check('native stop overrides auto bootstrap on next join',function()
+    local files = {}
+    local f = preferencesFixture(files)
+    f:boot(oneLineAuto)
+    f:advance(30)
+    f.stop.Visible, f.auto.caption.Text = false, 'AUTO SUMMON: OFF'
+    f:advance(20)
+    local g = preferencesFixture(files)
+    g:boot(oneLineAuto)
+    g:advance(30)
+    assert(#g.clicks == 0)
+end)
 check('APL file preferences restore across clients without storing auto actions',function()
     local files = {}
     local f = preferencesFixture(files)
@@ -572,7 +620,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V6.1 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V6.2 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -621,7 +669,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V6.1 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V6.2 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
