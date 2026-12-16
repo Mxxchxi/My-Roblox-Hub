@@ -4,6 +4,7 @@ local playerGui = player:WaitForChild("PlayerGui")
 local uiName = "AnimePixelLegendsHub"
 local previous = playerGui:FindFirstChild(uiName)
 local previousStep = previous and previous:GetAttribute("SummonStep")
+local previousStyle = previous and previous:GetAttribute("Style")
 if previous then previous:Destroy() end
 
 local gui = Instance.new("ScreenGui")
@@ -11,73 +12,154 @@ gui.Name = uiName
 gui.ResetOnSpawn = false
 gui.DisplayOrder = 1000
 
-local launcher = Instance.new("Frame")
-launcher.Name = "AutoSummon"
-launcher.Position = UDim2.fromOffset(12, 240)
-launcher.Size = UDim2.fromOffset(248, 101)
-launcher.BackgroundColor3 = Color3.fromRGB(32, 27, 54)
-launcher.BorderSizePixel = 0
-launcher.Parent = gui
-
-local panel = Instance.new("Frame")
-panel.Name = "Tools"
-panel.Position = UDim2.fromOffset(0, 105)
-panel.Size = UDim2.fromOffset(248, 430)
-panel.BackgroundColor3 = launcher.BackgroundColor3
+local rgb = Color3.fromRGB
+-- Name, width, background, secondary surface, highlight, text, corner radius
+local styles = {
+    {"Mint", 268, rgb(14,25,32), rgb(32,50,60), rgb(97,231,197), rgb(232,248,247), 10},
+    {"Pixel", 280, rgb(37,25,70), rgb(70,47,112), rgb(255,203,84), rgb(255,244,220), 0},
+    {"Frost", 290, rgb(239,245,255), rgb(212,226,248), rgb(135,191,255), rgb(19,44,78), 14},
+    {"Console", 300, rgb(12,17,15), rgb(30,43,37), rgb(167,238,118), rgb(213,241,218), 3},
+    {"Rose", 246, rgb(44,22,38), rgb(81,40,65), rgb(255,159,195), rgb(255,235,246), 16},
+}
+local styleIndex = previousStyle or 1
+local corners, controls = {}, {}
+local function make(kind, name, parent, caption)
+    local view = Instance.new(kind)
+    view.Name = name
+    view.BorderSizePixel = 0
+    if caption then
+        view.Text = caption
+        view.TextSize = 12
+        view.TextWrapped = true
+        view.BackgroundTransparency = kind == "TextLabel" and 1 or 0
+        table.insert(controls, view)
+    end
+    if kind ~= "TextLabel" then
+        local corner = Instance.new("UICorner")
+        corner.Parent = view
+        table.insert(corners, corner)
+    end
+    view.Parent = parent
+    return view
+end
+local function place(view, x, y, w, h)
+    view.Position = UDim2.fromOffset(x, y)
+    view.Size = UDim2.fromOffset(w, h)
+end
+local launcher = make("Frame", "AutoSummon", gui)
+local title = make("TextLabel", "Title", launcher, "SUMMON  /  x10   V5")
+title.TextXAlignment = Enum.TextXAlignment.Left
+local style = make("TextButton", "Style", launcher, "")
+local notice = make("TextLabel", "Status", launcher, "Uses blue gems until stopped in game")
+local action = make("TextButton", "Launch", launcher, "START AUTO x10")
+local toggle = make("TextButton", "ShowLog", launcher, "LOG")
+local panel = make("Frame", "Log", launcher)
 panel.Visible = false
-panel.Parent = launcher
-
-local function textControl(className, y, height, value, parent)
-    local control = Instance.new(className)
-    control.Position = UDim2.fromOffset(6, y)
-    control.Size = UDim2.new(1, -12, 0, height)
-    control.BackgroundColor3 = Color3.fromRGB(55, 45, 86)
-    control.TextColor3 = Color3.fromRGB(248, 245, 255)
-    control.Font = Enum.Font.Gotham
-    control.TextSize = 12
-    control.Text = value
-    control.BorderSizePixel = 0
-    control.Parent = parent or panel
-    return control
+local heading = make("TextLabel", "History", panel, "")
+local rows = {}
+for i = 1, 5 do
+    local row = make("TextLabel", "Entry" .. i, panel, "")
+    row.TextXAlignment = Enum.TextXAlignment.Left
+    place(row, 12, 32 + (i-1)*37, 276, 36)
+    rows[i] = row
+end
+local older = make("TextButton", "Older", panel, "OLDER")
+local newer = make("TextButton", "Newer", panel, "NEWER")
+local copy = make("TextButton", "Copy", panel, "COPY")
+local clear = make("TextButton", "Clear", panel, "CLEAR")
+place(heading, 10, 4, 280, 26)
+for i, button in ipairs({older, newer, copy, clear}) do
+    place(button, 10 + (i-1)*71, 222, 67, 28)
 end
 
-local title = textControl("TextLabel", 5, 22, "AUTO SUMMON   /   x10   /   V4", launcher)
-title.Font = Enum.Font.GothamBold
-title.TextColor3 = Color3.fromRGB(143, 214, 255)
-local notice = textControl("TextLabel", 28, 34, "Uses blue gems until stopped in game", launcher)
-notice.Name = "Status"
-notice.TextWrapped = true
-notice.BackgroundTransparency = 1
-local action = textControl("TextButton", 66, 29, "START AUTO x10", launcher)
-action.Name = "Launch"
-action.Font = Enum.Font.GothamBold
-action.Size = UDim2.fromOffset(158, 29)
-local readyColor = Color3.fromRGB(72, 70, 187)
-action.BackgroundColor3 = readyColor
-local tools = textControl("TextButton", 66, 29, "TOOLS", launcher)
-tools.Position = UDim2.fromOffset(170, 66)
-tools.Size = UDim2.fromOffset(72, 29)
-tools.Activated:Connect(function()
-    panel.Visible = not panel.Visible
-    tools.Text = panel.Visible and "HIDE" or "TOOLS"
+local readyColor
+local function layout()
+    local skin = styles[styleIndex]
+    local w = skin[2]
+    local tall = styleIndex == 5
+    local h = ({110,128,120,106,152})[styleIndex]
+    gui:SetAttribute("Style", styleIndex)
+    style.Text = styleIndex .. "/5  " .. skin[1]
+    launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
+    for _, corner in ipairs(corners) do corner.CornerRadius = UDim.new(0, skin[7]) end
+    for _, item in ipairs(controls) do
+        item.BackgroundColor3, item.TextColor3 = skin[4], skin[6]
+        item.Font = (styleIndex == 4 and Enum.Font.Code)
+            or (styleIndex == 2 and Enum.Font.Arcade)
+            or (item:IsA("TextButton") or item == title) and Enum.Font.GothamBold or Enum.Font.Gotham
+    end
+    readyColor = skin[5]
+    title.TextColor3 = styleIndex == 3 and skin[6] or readyColor
+    title.TextSize = styleIndex == 2 and 12 or 14
+    action.BackgroundColor3, action.TextColor3 = readyColor, rgb(17,24,35)
     local height = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize.Y or 1080
-    local top = panel.Visible and math.max(6, math.min(240, height - 785)) or 240
-    launcher.Position = UDim2.fromOffset(12, top)
+    place(launcher, 12, math.max(4, math.min(240, height-h-(panel.Visible and 315 or 50))), w, h)
+    place(panel, 0, h+6, 300, 260)
+    place(title, 12, 7, w-112, 24)
+    place(style, w-96, 7, 86, 24)
+    local y = tall and 80 or h-39
+    place(notice, 10, 32, w-20, y-33)
+    place(action, 10, y, tall and w-20 or w-90, 30)
+    place(toggle, tall and 10 or w-74, tall and 115 or y, tall and w-20 or 64, 28)
+    if styleIndex == 3 then
+        place(action, 78, y, w-88, 30)
+        place(toggle, 10, y, 62, 30)
+    elseif styleIndex == 4 then
+        notice.TextXAlignment = Enum.TextXAlignment.Left
+    end
+    if styleIndex ~= 4 then notice.TextXAlignment = Enum.TextXAlignment.Center end
+end
+local history, offset, started = {}, 0, os.clock()
+local function renderLog()
+    heading.Text = string.format("SESSION LOG   /   %d events   /   %d of %d",
+        #history, 1 + offset/5, math.max(1, math.ceil(#history/5)))
+    for i, row in ipairs(rows) do
+        row.Text = history[#history-offset-i+1] or (#history == 0 and i == 1 and "No events yet" or "")
+    end
+    older.Interactable = offset+5 < #history
+    newer.Interactable = offset > 0
+end
+local function log(message)
+    local t = math.floor(os.clock()-started)
+    if #history == 100 then table.remove(history, 1) end
+    table.insert(history, string.format("%02d:%02d   %s", math.floor(t/60), t%60, message))
+    if panel.Visible and offset == 0 then renderLog() end
+end
+local function status(message)
+    if notice.Text == message then return end
+    notice.Text = message
+    log(message)
+end
+style.Activated:Connect(function()
+    styleIndex = styleIndex % #styles + 1
+    layout()
 end)
-
-textControl("TextLabel", 5, 22, "Summon Assistant")
-local record = textControl("TextButton", 31, 24, "RECORD SUMMON UI")
-local copy = textControl("TextButton", 59, 24, "COPY SUMMON REPORT")
-local status = textControl("TextLabel", 87, 22, "Open Summon to begin")
-local reportBox = textControl("TextBox", 506, 100, "")
-reportBox.MultiLine = true
-reportBox.ClearTextOnFocus = false
-reportBox.TextWrapped = true
-reportBox.Visible = false
-
-local recording = false
-local samples = {}
-local previousState = {}
+toggle.Activated:Connect(function()
+    panel.Visible = not panel.Visible
+    toggle.Text = panel.Visible and "CLOSE" or "LOG"
+    offset = 0
+    layout()
+    renderLog()
+end)
+older.Activated:Connect(function()
+    if offset+5 < #history then offset = offset+5 end
+    renderLog()
+end)
+newer.Activated:Connect(function()
+    offset = math.max(0, offset-5)
+    renderLog()
+end)
+copy.Activated:Connect(function()
+    if #history == 0 then return end
+    local ok = type(setclipboard) == "function" and pcall(setclipboard, table.concat(history, "\n"))
+    heading.Text = ok and "Log copied" or "Clipboard unavailable"
+end)
+clear.Activated:Connect(function()
+    history, offset = {}, 0
+    renderLog()
+end)
+layout()
+log("V5 ready  /  Standard x10  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -88,115 +170,6 @@ local function isVisible(object)
     end
     return current == playerGui
 end
-
-local function collectText()
-    local state = {}
-    for _, object in ipairs(playerGui:GetDescendants()) do
-        if (object:IsA("TextLabel") or object:IsA("TextButton"))
-            and not object:IsDescendantOf(gui)
-            and not object:FindFirstAncestor("MyRobloxHub_LoaderStatus")
-            and isVisible(object)
-        then
-            local value = object.Text:gsub("[%c]+", " "):match("^%s*(.-)%s*$")
-            if value ~= "" then
-                local path = object:GetFullName()
-                local summonPanel = path:find(".RollBrawl.HUD.Roll.", 1, true)
-                local blueGems = path:find(".RollBrawl.HUD.Gems.BlueGems.", 1, true)
-                local combatHud = path:find(".RollBrawl.HUD.Cards.", 1, true)
-                    or path:find(".RollBrawl.HUD.BattleStats", 1, true)
-                local progress = value:match("^%d+%s*/%s*%d+")
-                local numericOnly = value:match("^[%d%s,%.:%+%%%-]+$")
-                if summonPanel or blueGems or
-                    (not combatHud and (progress or not numericOnly))
-                then
-                    local key = path .. " = " .. value:sub(1, 180)
-                    state[key] = true
-                end
-            end
-        end
-    end
-    return state
-end
-
-local function sample(elapsed)
-    local state = collectText()
-    local added = {}
-    for key in pairs(state) do
-        if not previousState[key] then table.insert(added, key) end
-    end
-    table.sort(added)
-    for _, key in ipairs(added) do
-        if #samples >= 750 then break end
-        table.insert(samples, string.format("%.2fs | %s", elapsed, key))
-    end
-    previousState = state
-end
-
-local function finish()
-    recording = false
-    record.Text = "RECORD SUMMON UI"
-    status.Text = string.format("%d text changes captured", #samples)
-end
-
-record.Activated:Connect(function()
-    if recording then
-        finish()
-        return
-    end
-    recording = true
-    samples = {}
-    previousState = {}
-    reportBox.Visible = false
-    local currentSamples = samples
-    record.Text = "STOP RECORDING"
-    status.Text = "Recording for up to 90s"
-    task.spawn(function()
-        local start = os.clock()
-        while gui.Parent and recording and samples == currentSamples do
-            local elapsed = os.clock() - start
-            sample(elapsed)
-            if elapsed >= 90 or #samples >= 750 then
-                finish()
-                break
-            end
-            task.wait(0.15)
-        end
-    end)
-end)
-
-copy.Activated:Connect(function()
-    if #samples == 0 then
-        status.Text = "Record the Summon UI first"
-        return
-    end
-    if recording then finish() end
-    local report = "ANIME PIXEL LEGENDS | SUMMON UI V2\nPlaceId=" .. tostring(game.PlaceId)
-        .. "\n" .. table.concat(samples, "\n")
-    if type(setclipboard) == "function" and pcall(setclipboard, report) then
-        status.Text = "Report copied"
-        return
-    end
-    reportBox.Text = report
-    reportBox.Visible = true
-    reportBox:CaptureFocus()
-    reportBox.CursorPosition = #report + 1
-    reportBox.SelectionStart = 1
-    status.Text = "Press Ctrl+C to copy"
-end)
-
-
-local target = textControl("TextBox", 116, 24, "")
-target.PlaceholderText = "Target hero (optional)"
-target.ClearTextOnFocus = false
-local reserve = textControl("TextBox", 144, 24, "0")
-reserve.PlaceholderText = "Minimum blue gems"
-reserve.ClearTextOnFocus = false
-textControl("TextLabel", 172, 17, "Reserve estimate (display only)")
-local budget = textControl("TextLabel", 193, 34, "Open Standard Summon")
-local result = textControl("TextLabel", 231, 164, "Results appear after a complete x10")
-result.TextYAlignment = Enum.TextYAlignment.Top
-budget.TextWrapped = true
-result.TextWrapped = true
 
 local function at(parent, ...)
     for _, name in ipairs({...}) do
@@ -215,21 +188,9 @@ local function visibleText(object)
     end
 end
 
-local scan = textControl("TextButton", 400, 24, "SCAN SUMMON BUTTONS")
-local scanResult = textControl("TextLabel", 428, 72, "")
-scanResult.TextWrapped = true
-scanResult.Visible = false
-
 local function buttonCenter(button)
     local pos, size = button.AbsolutePosition, button.AbsoluteSize
     return math.floor(pos.X + size.X / 2), math.floor(pos.Y + size.Y / 2)
-end
-
-local function describeButton(button)
-    if not button then return "not found" end
-    if not button:IsA("GuiButton") then return "not a button" end
-    if not isVisible(button) then return "hidden" end
-    return string.format("visible at %d, %d", buttonCenter(button))
 end
 
 local function summonButtons(hud)
@@ -286,19 +247,6 @@ local function findOpener(hud, direct)
     return nil, "No Summon button in HUD"
 end
 
-scan.Activated:Connect(function()
-    local hud = at(playerGui, "RollBrawl", "HUD")
-    local _, summon, pull10, autoSummon = summonButtons(hud)
-    if hud then summon = findOpener(hud, summon) or summon end
-    scanResult.Text = table.concat({
-        "Summon: " .. describeButton(summon),
-        "Standard x10: " .. describeButton(pull10),
-        "Auto Summon: " .. describeButton(autoSummon),
-    }, "\n")
-    scanResult.Visible = true
-    panel.Size = UDim2.fromOffset(248, 502)
-end)
-
 local function numberFrom(text)
     local value = text and text:match("^%s*([%d,]+)%s*$")
     if not value then return end
@@ -316,9 +264,6 @@ local function blueGemQuote(hud, pull10)
 end
 
 local lastGrid
-local lastNames
-local completed = 0
-
 local function readResults(hud)
     for _, child in ipairs(hud:GetChildren()) do
         local grid = at(child, "PullGrid")
@@ -338,40 +283,12 @@ end
 
 local function refresh(hud)
     if not hud then return end
-
-    local _, _, pull10 = summonButtons(hud)
-    local price, balance = blueGemQuote(hud, pull10)
-    local minimum = numberFrom(reserve.Text)
-    if minimum == nil then
-        budget.Text = "Enter a valid blue gem minimum"
-    elseif price and price > 0 and balance then
-        local affordable = math.max(0, math.floor((balance - minimum) / price))
-        if affordable == 0 then
-            budget.Text = "One x10 would go below the reserve"
-        else
-            budget.Text = string.format("x10 costs %d | After x10: %d", price, balance - price)
-        end
-    else
-        budget.Text = "Open Standard Summon to check budget"
-    end
-
     local grid, names = readResults(hud)
     if grid and grid ~= lastGrid then
-        completed = completed + 1
-        lastNames = names
+        log("x10 results received")
+        for _, name in ipairs(names) do log(name) end
     end
     lastGrid = grid
-    if not lastNames then return end
-
-    local wanted = target.Text:match("^%s*(.-)%s*$"):lower()
-    local heading = string.format("Last x10 | Sets seen: %d", completed)
-    for _, name in ipairs(lastNames) do
-        if wanted ~= "" and name:lower() == wanted then
-            heading = "TARGET FOUND: " .. name
-            break
-        end
-    end
-    result.Text = heading .. "\n" .. table.concat(lastNames, "\n")
 end
 
 -- Only start the game's own repeat mode. Once Pull10 has been clicked,
@@ -449,7 +366,7 @@ local function overButton(button, x, y)
 end
 
 local function finishLaunch(message)
-    notice.Text = message
+    status(message)
     launch = nil
     action.Text = "START AUTO x10"
 end
@@ -459,7 +376,7 @@ local function showActive()
     finishLaunch("Use STOP AUTO SUMMON in game to stop.")
     action.Text = "AUTO RUNNING"
     action.Interactable = false
-    action.BackgroundColor3 = Color3.fromRGB(24, 114, 91)
+    log("Auto Summon confirmed by game")
     lastActive = os.clock()
     nextStatusCheck = lastActive + 1
 end
@@ -488,7 +405,7 @@ end
 
 local function launchTick(hud)
     if not hud then
-        notice.Text = "Waiting for the game HUD"
+        status("Waiting for the game HUD")
         return
     end
     if running(hud) then
@@ -504,19 +421,19 @@ local function launchTick(hud)
     end
     if not focused() or guiService.MenuIsOpen or input:GetFocusedTextBox()
         or input:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
-        notice.Text = "Waiting for game focus and a free pointer"
+        status("Waiting for game focus and a free pointer")
         launch.candidate = nil
         return
     end
 
     local step, button, message = nextButton(hud)
     if not step then
-        notice.Text = message
+        status(message)
         launch.candidate = nil
         return
     end
     if sent and steps[step] <= steps[sent] then
-        notice.Text = "Waiting for the game to confirm: " .. sent
+        status("Waiting for the game to confirm: " .. sent)
         if os.clock() - launch.sentAt > 12 then
             gui:SetAttribute("SummonStep", nil)
             finishLaunch("Game did not confirm step: " .. sent)
@@ -528,15 +445,15 @@ local function launchTick(hud)
         return
     end
     if not isVisible(button) or not button.Active or not button.Interactable or button.AbsoluteSize.X < 8 or button.AbsoluteSize.Y < 8 then
-        notice.Text = "Waiting for " .. button.Name .. " to be enabled"
+        status("Waiting for " .. button.Name .. " to be enabled")
         launch.candidate = nil
         return
     end
 
-    notice.Text = message
+    status(message)
     local x, y = buttonCenter(button)
     if not overButton(button, x, y) then
-        notice.Text = "Waiting for an unobstructed " .. button.Name
+        status("Waiting for an unobstructed " .. button.Name)
         launch.candidate = nil
         return
     end
@@ -548,7 +465,7 @@ local function launchTick(hud)
     if not focused() or not gui.Parent then return end
     setStep(step)
     if step == "pull" then
-        notice.Text = "Waiting for STOP AUTO SUMMON"
+        status("Waiting for STOP AUTO SUMMON")
         action.Text = "CHECKING GAME"
     end
     -- Use the same local UI event as Roll A Stickman. A successful
@@ -573,10 +490,10 @@ local function startLaunch(resume)
     setStep(resume)
     if resume == "pull" then
         action.Text = "CHECKING GAME"
-        notice.Text = "Checking previous x10"
+        status("Checking previous x10")
     else
         action.Text = "CANCEL START"
-        notice.Text = "Waiting for Summon"
+        status("Waiting for Summon")
     end
 end
 
@@ -598,7 +515,7 @@ if (...) == "auto" or (type(settings) == "table" and settings.MyRobloxHubAutoSum
     if previousStep == "active" then
         showActive()
     elseif previousStep == "cancelled" then
-        notice.Text = "Launch cancelled for this session"
+        status("Launch cancelled for this session")
     else
         startLaunch(previousStep)
     end
