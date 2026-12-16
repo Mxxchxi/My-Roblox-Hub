@@ -41,7 +41,7 @@ local function textControl(className, y, height, value, parent)
     return control
 end
 
-local title = textControl("TextLabel", 5, 22, "AUTO SUMMON   /   x10   /   V3", launcher)
+local title = textControl("TextLabel", 5, 22, "AUTO SUMMON   /   x10   /   V4", launcher)
 title.Font = Enum.Font.GothamBold
 title.TextColor3 = Color3.fromRGB(143, 214, 255)
 local notice = textControl("TextLabel", 28, 34, "Uses blue gems until stopped in game", launcher)
@@ -484,17 +484,6 @@ local function setStep(step)
     gui:SetAttribute("SummonStep", step)
     launch.sentAt = os.clock()
     launch.candidate = nil
-    launch.moves = 0
-end
-
--- Approximate the movement scale from the last observed cursor displacement.
--- A remote desktop can scale each axis differently or clip at a window edge.
-local function correction(errorPixels, moved, requested)
-    local scale = 1
-    if requested and math.abs(requested) >= 4 and moved * requested > 0 then
-        scale = math.max(0.35, math.min(3, moved / requested))
-    end
-    return math.floor(errorPixels / scale + 0.5)
 end
 
 local function launchTick(hud)
@@ -538,7 +527,7 @@ local function launchTick(hud)
         finishLaunch("Expected a button at " .. button.Name)
         return
     end
-    if not button.Active or not button.Interactable or button.AbsoluteSize.X < 8 or button.AbsoluteSize.Y < 8 then
+    if not isVisible(button) or not button.Active or not button.Interactable or button.AbsoluteSize.X < 8 or button.AbsoluteSize.Y < 8 then
         notice.Text = "Waiting for " .. button.Name .. " to be enabled"
         launch.candidate = nil
         return
@@ -551,40 +540,9 @@ local function launchTick(hud)
         launch.candidate = nil
         return
     end
-    -- Let the panel finish animating before moving the foreground cursor.
+    -- Let the panel finish animating before activating its visible control.
     if launch.candidate ~= button or launch.x ~= x or launch.y ~= y or launch.quote ~= message then
         launch.candidate, launch.x, launch.y, launch.quote = button, x, y, message
-        launch.moves = 0
-        launch.previousMove = nil
-        return
-    end
-
-    local inset = guiService:GetGuiInset()
-    local mouse = input:GetMouseLocation()
-    local mx, my = math.floor(mouse.X - inset.X), math.floor(mouse.Y - inset.Y)
-    local dx, dy = x - mx, y - my
-    local size = button.AbsoluteSize
-    local inside = math.abs(dx) <= size.X * 0.35 and math.abs(dy) <= size.Y * 0.35
-    if not inside then
-        local last = launch.previousMove
-        local movedX, movedY = 0, 0
-        if last then
-            movedX, movedY = mx - last.x, my - last.y
-        end
-        if launch.moves >= 12 then
-            local reason = movedX == 0 and movedY == 0 and "Pointer stationary" or "Pointer offset"
-            finishLaunch(string.format("%s: %s (%d, %d)", reason, button.Name, dx, dy))
-            return
-        end
-        local moveX = correction(dx, movedX, last and last.dx)
-        local moveY = correction(dy, movedY, last and last.dy)
-        launch.previousMove = {x = mx, y = my, dx = moveX, dy = moveY}
-        launch.moves = launch.moves + 1
-        mousemoverel(moveX, moveY)
-        return
-    end
-    if not overButton(button, mx, my) then
-        notice.Text = "Pointer blocked on " .. button.Name
         return
     end
     if not focused() or not gui.Parent then return end
@@ -593,7 +551,13 @@ local function launchTick(hud)
         notice.Text = "Waiting for STOP AUTO SUMMON"
         action.Text = "CHECKING GAME"
     end
-    mouse1click()
+    -- Use the same local UI event as Roll A Stickman. A successful
+    -- dispatch still requires confirmation from the game's visible UI.
+    local ok, err = pcall(firesignal, button.Activated, nil, 1)
+    if not ok then
+        warn("[Summon] " .. tostring(err))
+        finishLaunch("Activation failed on " .. button.Name)
+    end
 end
 
 local function startLaunch(resume)
@@ -601,8 +565,8 @@ local function startLaunch(resume)
         finishLaunch("Window focus check unavailable")
         return
     end
-    if type(mousemoverel) ~= "function" or type(mouse1click) ~= "function" then
-        finishLaunch("Mouse controls unavailable")
+    if type(firesignal) ~= "function" then
+        finishLaunch("Button activation unavailable")
         return
     end
     launch = {}

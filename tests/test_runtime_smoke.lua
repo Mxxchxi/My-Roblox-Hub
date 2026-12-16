@@ -181,7 +181,7 @@ check('unsupported place never starts egg UI',function()
     local f=fixture({placeId=1});f:run(loader);assert(not f.pg:FindFirstChild('EggDiagnostics') and f:loaderStatus():find('Unsupported game',1,true))
 end)
 
--- Replay the Standard menu and foreground mouse, including the post-toggle
+-- Replay the Standard menu and visible button events, including the post-toggle
 -- "PICK A SUMMON" prompt. Drive the real Loader and its queued GUI worker.
 local function summonFixture()
     local f = fixture({placeId = 127888232241302})
@@ -214,11 +214,10 @@ local function summonFixture()
     f.stop = make('TextLabel', 'Label', hud, 'STOP AUTO SUMMON (1)')
     f.stop.Visible = false
     f.clicks, f.focused = {}, true
-    local now, pointer = 0, {X = 0, Y = 0}
+    local now = 0
     f.env.os = {clock = function() return now end}
     f.services.GuiService = {GetGuiInset = function() return {X = 0, Y = 58} end}
     function f.ui:IsMouseButtonPressed() return false end
-    function f.ui:GetMouseLocation() return pointer end
     local function buttonAt(x, y)
         for center, obj in pairs(buttons) do
             if math.abs(x - center) < 40 and math.abs(y - obj.AbsolutePosition.Y - 10) < 10 then
@@ -233,13 +232,13 @@ local function summonFixture()
         return {obj.caption, obj}
     end
     f.env.isrbxactive = function() return f.focused end
-    f.env.mousemoverel = function(dx, dy)
-        if f.locked then return end
-        pointer.X = pointer.X + math.floor(dx * (f.scaleX or 1)) + (f.drift or 0)
-        pointer.Y = pointer.Y + math.floor(dy * (f.scaleY or 1))
-    end
-    f.env.mouse1click = function()
-        local obj = buttonAt(pointer.X, pointer.Y - 58)
+    f.env.firesignal = function(event, input, count)
+        assert(input == nil and count == 1)
+        local obj
+        for _, candidate in pairs(buttons) do
+            if event == candidate.Activated then obj = candidate end
+        end
+        if f.failure then error("event unavailable") end
         table.insert(f.clicks, obj and obj.Name or 'miss')
         assert(f.focused and obj and obj ~= f.blocked)
         if obj == f.summon then f.roll.Visible = true
@@ -415,31 +414,28 @@ check('existing native auto, cancellation and unavailable input never click',fun
     f.roll.Visible, f.stop.Visible = true, false
     f:advance(14)
     f:button('START AUTO x10').Activated:Fire()
-    f:advance(2)
+    f:advance(1)
     f:button('CANCEL START').Activated:Fire()
     f:advance(10)
     assert(#f.clicks == 0)
     f = summonFixture()
-    f.env.MyRobloxHubAutoSummon, f.env.mouse1click = true, nil
+    f.env.MyRobloxHubAutoSummon, f.env.firesignal = true, nil
     f:boot()
     f:advance(8)
     assert(#f.clicks == 0 and f.message.Text:find('unavailable'))
 end)
-check('scaled and off-center pointers start exactly one standard x10',function()
-    for _, movement in ipairs({{2, 0.6, 0}, {1, 1, 16}, {0.5, 1.25, 0}}) do
-        local f = summonFixture()
-        f.scaleX, f.scaleY, f.drift = table.unpack(movement)
-        f:boot(oneLineAuto)
-        f:advance(40)
-        assert(table.concat(f.clicks, ',') == 'Summon,AutoSummon,Pull10', f.message.Text)
-    end
+check('visible events start x10 without cursor APIs',function()
+    local f = summonFixture()
+    f:boot(oneLineAuto)
+    f:advance(40)
+    assert(table.concat(f.clicks, ',') == 'Summon,AutoSummon,Pull10', f.message.Text)
 end)
-check('a locked cursor or lost focus cannot commit the blue gem purchase',function()
+check('lost focus or disabled controls cannot commit the blue gem purchase',function()
     local f = summonFixture()
     f.env.MyRobloxHubAutoSummon, f.roll.Visible = true, true
     f.auto.caption.Text = 'AUTO: PICK A SUMMON'
     f:boot()
-    f:advance(2)
+    f:advance(1)
     f.focused = false
     f:advance(4)
     assert(#f.clicks == 0)
@@ -450,11 +446,13 @@ check('a locked cursor or lost focus cannot commit the blue gem purchase',functi
     f.pull.Interactable = true
     f:advance(5)
     assert(table.concat(f.clicks, ',') == 'Pull10')
-    f = summonFixture()
-    f.env.MyRobloxHubAutoSummon, f.locked = true, true
-    f:boot()
+end)
+check('failed activation stops before spending',function()
+    local f = summonFixture()
+    f.failure = true
+    f:boot(oneLineAuto)
     f:advance(20)
-    assert(#f.clicks == 0 and f.message.Text:find('Pointer stationary'))
+    assert(#f.clicks == 0 and f.message.Text:find('Activation failed'))
 end)
 
 check('unexpected Hatch faults disable automation instead of retrying',function()
