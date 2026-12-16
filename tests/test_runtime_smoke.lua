@@ -474,6 +474,49 @@ check('Food never toggles Heroes closed while waiting for an unblocked navigatio
     f:advance(70)
     assert(table.concat(f.clicks,',')=='Tab_heroes,UpgradeTab')
 end)
+check('Thai Heroes uses Gear-Upgrade-Index row, never the yellow Upgrade next to Delete',function()
+    for _,covered in ipairs({true,false}) do
+        local f=kitchenFixture()
+        local hud=f.kitchen.Parent
+        local hero=f.foodButton(hud,'Tab_heroes','ฮีโร่',90,350)
+        local pane=f.makeFood('Frame','Heroes',hud)
+        f.foodButton(pane,'Blue','ทีม',430,155)
+        f.foodButton(pane,'Blue','เกียร์',700,155)
+        local tab=f.foodButton(pane,'Blue','อัพเกรด',970,155)
+        f.foodButton(pane,'Blue','ดัชนี',1240,155)
+        f.foodButton(pane,'Remove','ลบ',1300,550)
+        f.foodButton(pane,'Upgrade','อัพเกรด',1500,550)
+        local popup=f.makeFood('Frame','UpgradePanel',hud)
+        local tile=f.makeFood('Frame','Card',popup)
+        local open=f.foodButton(tile,'Hit','ห้องครัว',1260,530)
+        open.caption.Parent=tile
+        open.caption.Active=false
+        open.caption.BackgroundTransparency=1
+        f.makeFood('TextLabel','Title',popup,'อัพเกรด')
+        f.makeFood('TextLabel','Title',popup,'การตื่นรู้')
+        f.makeFood('TextLabel','Title',popup,'ตราสัญลักษณ์')
+        f.kitchen.Visible,pane.Visible,popup.Visible=false,false,false
+        local orig=f.env.firesignal
+        f.env.firesignal=function(ev,...)
+            orig(ev,...)
+            if ev==hero.Activated then pane.Visible=true
+            elseif ev==tab.Activated then popup.Visible=true; pane.Visible=false
+            elseif ev==open.Activated then f.kitchen.Visible=true; popup.Visible=false end
+        end
+        f:boot()
+        f:button('FOOD').Activated:Fire()
+        f:button('AUTO CRAFT   OFF').Activated:Fire()
+        f:button('AUTO EAT   OFF').Activated:Fire()
+        if covered then
+            f.blocked=tab
+            f:advance(40)
+            assert(table.concat(f.clicks,',')=='Tab_heroes',table.concat(f.clicks,','))
+            f.blocked=nil
+        end
+        f:advance(130)
+        assert(table.concat(f.clicks,',')=='Tab_heroes,Blue,Hit,Fish,Cook,Bag,EatFish',table.concat(f.clicks,','))
+    end
+end)
 check('Kitchen cooks one then eats only selected food and persists both flags',function()
     local files={}
     local f=kitchenFixture(files)
@@ -823,7 +866,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V6.6 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V6.7 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -872,7 +915,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V6.6 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V6.7 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)

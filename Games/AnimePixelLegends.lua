@@ -194,7 +194,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V6.6"
+    title.Text = "APL   /   V6.7"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -369,7 +369,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V6.6 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V6.7 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1402,6 +1402,10 @@ do
         local list={}
         for _,v in ipairs(root:GetDescendants()) do
             local t=rewardText(v)
+            -- Roblox may translate the rendered caption but preserve its source.
+            if t:find("[^%w%s%p]") and v.Text and v.Text:match("^[%w%s%p]+$") and v.Text:find("%a") then
+                t=v.Text:upper():gsub("%s+"," "):match("^%s*(.-)%s*$")
+            end
             if v:IsA("TextBox") and isVisible(v) then t=v.Text end
             if t~="" then list[#list+1]={v=v,t=t} end
         end
@@ -1429,7 +1433,7 @@ do
     end
     local function kitchen(list,hud)
         for _,r in ipairs(list) do
-            if r.t=="KITCHEN" then
+            if r.t=="KITCHEN" or r.t=="ห้องครัว" or r.t=="ครัว" then
                 local p=r.v.Parent
                 while p and p~=hud do
                     local sub=scanText(p)
@@ -1551,6 +1555,36 @@ do
     local function navigateFood(root,all,hud)
         local step=food.step or 1
         local choices,score,ambiguous,blocked={},{},{},{}
+        -- Localized Heroes has two Upgrade buttons. Identify the navigation
+        -- row by adjacent tabs, never by a fixed screen coordinate.
+        local peers,upgradeLabels={},0
+        local marks={TEAM=1,["ทีม"]=1,GEAR=2,["เกียร์"]=2,INDEX=3,["ดัชนี"]=3,
+            DELETE=4,["ลบ"]=4}
+        for _,r in ipairs(all) do
+            local caption=navKey(r.t)
+            if aliases[caption]==2 then upgradeLabels=upgradeLabels+1 end
+            local mark=marks[caption]
+            if mark then
+                local ref=owner(r.v,root) or r.v
+                if ref.AbsolutePosition and ref.AbsoluteSize then
+                    local x,y=buttonCenter(ref)
+                    peers[#peers+1]={mark=mark,x=x,y=y}
+                end
+            end
+        end
+        local function upgradeRow(obj)
+            local x,y=buttonCenter(obj)
+            local aligned={}
+            for _,p in ipairs(peers) do
+                if math.abs(p.y-y)<=math.max(8,obj.AbsoluteSize.Y*0.55) then
+                    if p.mark==4 then return false end
+                    if (p.mark<3 and p.x<x) or (p.mark==3 and p.x>x) then aligned[p.mark]=true end
+                end
+            end
+            if aligned[2] and (aligned[1] or aligned[3]) then return true end
+            if aligned[1] and aligned[3] then return true end
+            if #peers>=2 then return false end
+        end
         local function offer(obj,n,weight)
             if not n or n<step or not obj or not obj:IsA("GuiButton") or not isVisible(obj)
                 or not obj.Active or not obj.Interactable or obj.AbsoluteSize.X<8 or obj.AbsoluteSize.Y<8 then return end
@@ -1560,6 +1594,9 @@ do
                 -- Prefer navigation tabs over upgrade actions on individual hero cards.
                 local tab=key:find("TAB",1,true) or parent:find("TAB",1,true)
                     or key:find("MENU",1,true) or parent:find("MENU",1,true)
+                local row=upgradeRow(obj)
+                if row==false or (not row and not tab and upgradeLabels>1) then return end
+                if row then tab=true; weight=weight+10 end
                 local group=obj.Parent
                 local heroPanel=false
                 while group and group~=root and group~=hud do
@@ -1590,7 +1627,9 @@ do
                 elseif r.v.Parent~=hud and r.v.Parent~=root then
                     local wrap=r.v.Parent
                     local inner=openerInside(wrap)
-                    if inner and (inner:IsDescendantOf(r.v) or navKey(wrap.Name):find("TAB",1,true)
+                    if inner and ((n==3 and (step==3 or has(all,"การตื่นรู้") or has(all,"AWAKENING"))
+                        and inner.Parent==wrap and (textOf(inner)=="" or aliases[navKey(textOf(inner))]==3))
+                        or inner:IsDescendantOf(r.v) or navKey(wrap.Name):find("TAB",1,true)
                         or navKey(wrap.Name):find(navKey(r.t),1,true)) then
                         offer(inner,n,2)
                     end
