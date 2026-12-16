@@ -209,6 +209,14 @@ local function summonFixture()
     f.roll.Visible = false
     f.page = make('Frame', 'FeaturedPage', f.roll)
     f.standard = button(make('Frame', 'Frame', f.roll), 'tab_off', 'STANDARD', 500, 120)
+    f.limited = make('Frame','LimitedPage',f.roll)
+    f.limited.Visible = false
+    f.limitedTab = button(f.standard.Parent,'LimitedTab',"LIMITED: THE QUEEN'S HOUNDS",300,120)
+    f.limitedPull = {
+        [1]=button(f.limited,'Pull1','x1 1,000',220,765),
+        [10]=button(f.limited,'Pull10','x10 10,000',540,765),
+        [50]=button(f.limited,'Pull50','x50 50,000',1060,765),
+    }
     f.auto = button(f.roll, 'AutoSummon', 'AUTO SUMMON: OFF', 990, 845)
     f.single = button(f.page, 'Pull1', 'x1   100', 410, 765)
     f.large = button(f.page, 'Pull50', 'x50   5,000', 900, 765)
@@ -246,7 +254,9 @@ local function summonFixture()
         table.insert(f.clicks, obj and obj.Name or 'miss')
         assert(f.focused and obj and obj ~= f.blocked)
         if obj == f.summon then f.roll.Visible = true
-        elseif obj == f.standard then f.page.Visible = true
+        elseif obj == f.standard then f.page.Visible, f.limited.Visible = true, false
+        elseif obj == f.limitedTab then f.page.Visible, f.limited.Visible = false, true
+        elseif obj.Parent == f.limited then f.selected = obj; if not f.lag then f.stop.Visible = true end
         elseif obj == f.auto and not f.lag then f.auto.caption.Text = 'AUTO: PICK A SUMMON'
         elseif (obj == f.pull or obj == f.single or obj == f.large) and not f.lag then f.stop.Visible = true end
     end
@@ -277,6 +287,50 @@ local function summonFixture()
 end
 
 local oneLineAuto = [[loadstring(game:HttpGet("https://raw.githubusercontent.com/Mxxchxi/My-Roblox-Hub/main/Loader.lua"))("auto")]]
+check('Limited supports all sizes and never falls through to Standard on reload',function()
+    for _, n in ipairs({1,10,50}) do
+        local f = summonFixture()
+        f:boot((oneLineAuto:gsub('%("auto"%)','("auto",' .. n .. ',"limited")')))
+        f:advance(25)
+        assert(f.selected == f.limitedPull[n])
+        assert(table.concat(f.clicks, ',') == 'Summon,LimitedTab,AutoSummon,Pull' .. n)
+        f:boot(oneLineAuto)
+        f:advance(20)
+        assert(f.hub:GetAttribute('Banner') == 'Limited' and #f.clicks == 4)
+    end
+end)
+check('Thai UI, Limited balance and locked banner while in progress',function()
+    local f = summonFixture()
+    f.roll.Visible, f.page.Visible, f.limited.Visible = true,false,true
+    f.auto.caption.Text = 'อัตโนมัติ: เลือกการอัญเชิญ'
+    f.balance.Text = '16,003'
+    f:boot()
+    f:button('LIMITED').Activated:Fire()
+    f:button('x50').Activated:Fire()
+    assert(#f.clicks == 0)
+    f:button('START AUTO x50').Activated:Fire()
+    f:advance(18)
+    assert(#f.clicks == 0 and f.message.Text:find('50000'))
+    f:button('STANDARD').Activated:Fire()
+    f.balance.Text = '50,000'
+    f:advance(18)
+    assert(f.selected == f.limitedPull[50] and #f.clicks == 1)
+end)
+check('Standard switches from Limited using Thai tab and unavailable Limited stays idle',function()
+    local f = summonFixture()
+    f.roll.Visible, f.page.Visible, f.limited.Visible = true,false,true
+    f.standard.caption.Text = 'มาตรฐาน'
+    f:boot(oneLineAuto)
+    f:advance(20)
+    assert(not f.selected and table.concat(f.clicks, ',') == 'tab_off,AutoSummon,Pull10')
+    f = summonFixture()
+    f.limitedTab.Visible, f.roll.Visible = false,true
+    f:boot()
+    f:button('LIMITED').Activated:Fire()
+    f:button('START AUTO x10').Activated:Fire()
+    f:advance(30)
+    assert(#f.clicks == 0)
+end)
 check('explicit auto quantity selects exactly the matching standard button',function()
     for _, n in ipairs({1,10,50}) do
         local f = summonFixture()
@@ -401,7 +455,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V5.7 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V5.8 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -450,7 +504,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V5.7 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V5.8 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -627,6 +681,33 @@ check('complete visible results allow another round only after closing',function
     root.Visible = false
     f:advance(12)
     assert(#f.clicks == 2)
+end)
+check('Limited repeat reads only the selected banner pity and price',function()
+    local f = summonFixture()
+    f.roll.Visible, f.page.Visible, f.limited.Visible, f.lag = true,false,true,true
+    f.auto.caption.Text = 'AUTO: PICK A SUMMON'
+    local function pity(page)
+        for _, key in ipairs({'Pity','bar','Label'}) do
+            local obj = f.env.Instance.new(key == 'Label' and 'TextLabel' or 'Frame')
+            obj.Parent, obj.Name = page, key
+            page = obj
+        end
+        page.Text = '4,964 / 5,000'
+        return page
+    end
+    local standard, limited = pity(f.page), pity(f.limited)
+    f:boot((oneLineAuto:gsub('%("auto"%)','("auto",10,"Limited")')))
+    f:advance(9)
+    standard.Text = '4,974 / 5,000'
+    f:advance(23)
+    assert(#f.clicks == 1 and f.selected == f.limitedPull[10])
+    limited.Text = '4,974 / 5,000'
+    f:advance(23)
+    assert(#f.clicks == 2)
+    limited.Text = '4,984 / 5,000'
+    f.limitedPull[10].caption.Text = 'x10 20,000'
+    f:advance(23)
+    assert(#f.clicks == 2 and f.message.Text:find('Price changed'))
 end)
 check('late STOP AUTO counters after timeout are observed without reissuing x10',function()
     local f = summonFixture()

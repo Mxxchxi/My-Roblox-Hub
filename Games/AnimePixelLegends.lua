@@ -1,18 +1,23 @@
--- My Roblox Hub | Anime Pixel Legends - Standard blue gems
+-- My Roblox Hub | Anime Pixel Legends - Standard and Limited blue gems
 local player = game:GetService("Players").LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local uiName = "AnimePixelLegendsHub"
 local previous = playerGui:FindFirstChild(uiName)
 local previousStep = previous and previous:GetAttribute("SummonStep")
 local previousStyle = previous and previous:GetAttribute("Style")
-local mode, requested = ...
+local mode, requested, requestedBanner = ...
+local pages = {Standard = "FeaturedPage", Limited = "LimitedPage"}
+local bannerNames = {standard = "Standard", limited = "Limited"}
+local banner = requestedBanner == nil and "Standard" or bannerNames[tostring(requestedBanner):lower()]
+if not banner then error("Choose Standard or Limited") end
 local allowed = {[1]=true, [10]=true, [50]=true}
 if requested ~= nil and not allowed[requested] then
-    error("Standard quantity must be 1, 10 or 50")
+    error("Summon quantity must be 1, 10 or 50")
 end
 -- A reload must never relabel a pending or running purchase.
 local prior = previous and previous:GetAttribute("Quantity") or 10
 local pending = previousStep == "pull" or previousStep == "active"
+if pending then banner = previous:GetAttribute("Banner") or "Standard" end
 local quantity = pending and prior or requested or 10
 local batch = "x" .. quantity
 if previous then previous:Destroy() end
@@ -87,6 +92,10 @@ local choices = {}
 for _, size in ipairs({1,10,50}) do
     choices[size] = make("TextButton", "Size" .. size, launcher, "x" .. size)
 end
+local banners = {
+    Standard = make("TextButton", "StandardBanner", launcher, "STANDARD"),
+    Limited = make("TextButton", "LimitedBanner", launcher, "LIMITED"),
+}
 local summonTab = make("TextButton", "SummonTab", launcher, "SUMMON")
 local playTab = make("TextButton", "PlayTab", launcher, "PLAY")
 local minimize = make("TextButton", "Minimize", launcher, "-")
@@ -103,7 +112,7 @@ local function layout()
     local w = skin[2]
     local tall = styleIndex == 5
     local isPlay = page == "Play"
-    local h = isPlay and 196 or ({110,128,120,106,152})[styleIndex] + 68
+    local h = isPlay and 196 or ({110,128,120,106,152})[styleIndex] + 102
     launcher.Visible, restore.Visible = not compact, compact
     panel.Visible = logOpen and not isPlay
     playPage.Visible = isPlay
@@ -111,7 +120,8 @@ local function layout()
     gui:SetAttribute("Page", page)
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
-    title.Text = "APL   /   V5.7"
+    gui:SetAttribute("Banner", banner)
+    title.Text = "APL   /   V5.8"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -146,7 +156,14 @@ local function layout()
     for i, row in ipairs({stage, level, battle, raid}) do
         place(row, 4, 4+(i-1)*27, w-28, 25)
     end
-    local y = tall and 148 or h-39
+    for name, control in pairs(banners) do
+        control.Visible = not isPlay
+        place(control, name == "Standard" and 10 or 16+half, 71, half, 27)
+        if name == banner then
+            control.BackgroundColor3, control.TextColor3 = readyColor, rgb(17,24,35)
+        end
+    end
+    local y = tall and 182 or h-39
     local width = math.floor((w-32)/3)
     for i, size in ipairs({1,10,50}) do
         local choice = choices[size]
@@ -156,9 +173,9 @@ local function layout()
             choice.BackgroundColor3, choice.TextColor3 = readyColor, rgb(17,24,35)
         end
     end
-    place(notice, 10, 66, w-20, y-101)
+    place(notice, 10, 100, w-20, y-135)
     place(action, 10, y, tall and w-20 or w-90, 30)
-    place(toggle, tall and 10 or w-74, tall and 183 or y, tall and w-20 or 64, 28)
+    place(toggle, tall and 10 or w-74, tall and 217 or y, tall and w-20 or 64, 28)
     if styleIndex == 3 then
         place(action, 78, y, w-88, 30)
         place(toggle, 10, y, 62, 30)
@@ -217,7 +234,7 @@ clear.Activated:Connect(function()
     renderLog()
 end)
 layout()
-log("V5.7 ready  /  Standard " .. batch .. "  /  Blue gems")
+log("V5.8 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -253,7 +270,7 @@ end
 
 local function summonButtons(hud)
     local roll = at(hud, "Roll", "panel")
-    return roll, at(hud, "Summon"), at(roll, "FeaturedPage", "Pull" .. quantity), at(roll, "AutoSummon")
+    return roll, at(hud, "Summon"), at(roll, pages[banner], "Pull" .. quantity), at(roll, "AutoSummon")
 end
 
 -- A caption may be a sibling of a transparent button or a nested label.
@@ -289,7 +306,7 @@ local function findOpener(hud, direct)
     local found
     for _, item in ipairs(hud:GetDescendants()) do
         local caption = visibleText(item)
-        if caption and caption:upper():gsub("%s+", "") == "SUMMON" then
+        if caption and (caption:upper():gsub("%s+", "") == "SUMMON" or caption == "อัญเชิญ") then
             local parent = item
             while parent and parent ~= hud and not parent:IsA("GuiButton") do
                 parent = parent.Parent
@@ -354,7 +371,7 @@ end
 local input = game:GetService("UserInputService")
 local guiService = game:GetService("GuiService")
 local focused = isrbxactive or isgameactive
-local steps = {open = 1, standard = 2, arm = 3, pull = 4}
+local steps = {open = 1, banner = 2, arm = 3, pull = 4}
 local launch
 local nextStatusCheck, lastActive
 
@@ -363,10 +380,26 @@ local function textOf(button)
     return value:upper():gsub("%s+", " "):match("^%s*(.-)%s*$")
 end
 
+local function bannerLabel(label)
+    if label == "STANDARD" or label == "มาตรฐาน" then return "Standard" end
+    if label == "LIMITED" or label:match("^LIMITED%s*:") or label:match("^จำกัด%s*:") or label == "จำกัด" then
+        return "Limited"
+    end
+end
+
+local function autoState(control)
+    local label = textOf(control)
+    local value = label:gsub("%s+", "")
+    if value == "อัตโนมัติ:เลือกการอัญเชิญ" then return "AUTO: PICK A SUMMON" end
+    if value == "อัตโนมัติ:ปิด" or value == "อัญเชิญอัตโนมัติ:ปิด" then return "AUTO SUMMON: OFF" end
+    return label
+end
+
 local function running(hud)
     -- Short labels are specific to the summon panel. Ignore other auto modes.
     local label = textOf(at(hud, "Roll", "panel", "AutoSummon"))
-    if label == "STOP AUTO" or label:match("^STOP AUTO %(%d+%)$") then
+    if label == "STOP AUTO" or label:match("^STOP AUTO %(%d+%)$")
+        or label:match("^หยุดอัตโนมัติ") or label:match("^หยุดการอัญเชิญอัตโนมัติ") then
         return true
     end
     for _, item in ipairs(hud:GetDescendants()) do
@@ -385,19 +418,27 @@ local function nextButton(hud)
         return nil, nil, reason
     end
 
-    if not pull or not isVisible(pull) then
+    local target = at(roll, pages[banner])
+    local other = at(roll, banner == "Limited" and "FeaturedPage" or "LimitedPage")
+    if target and isVisible(target) and other and isVisible(other) then
+        return nil, nil, "Waiting for banner transition"
+    end
+    if not target or not isVisible(target) then
         local tabs = at(roll, "Frame")
         if tabs then
             for _, tab in ipairs(tabs:GetChildren()) do
-                if tab:IsA("GuiButton") and textOf(tab) == "STANDARD" then
-                    return "standard", tab, "Selecting Standard"
+                if tab:IsA("GuiButton") and isVisible(tab) and bannerLabel(textOf(tab)) == banner then
+                    return "banner", tab, "Selecting " .. banner
                 end
             end
         end
-        return nil, nil, "Waiting for Standard " .. batch
+        return nil, nil, "Waiting for " .. banner .. " " .. batch
     end
 
-    -- PaidRoll and PullFree are separate controls in FeaturedPage.
+    -- Never substitute a paid, free or other-banner button at the same coordinates.
+    if not pull or not isVisible(pull) then
+        return nil, nil, "Waiting for " .. banner .. " " .. batch
+    end
     local price, balance = blueGemQuote(hud, pull)
     if not price or price < 1 or not balance then
         return nil, nil, "Waiting for blue gem balance and " .. batch .. " price"
@@ -405,12 +446,12 @@ local function nextButton(hud)
     if balance < price then
         return nil, nil, string.format("Waiting for %d blue gems", price)
     end
-    local mode = textOf(auto)
+    local mode = autoState(auto)
     if mode == "AUTO SUMMON: OFF" then
         return "arm", auto, "Enabling Auto Summon"
     end
     if mode == "AUTO: PICK A SUMMON" then
-        return "pull", pull, string.format("Standard " .. batch .. "  /  %d blue gems", price)
+        return "pull", pull, string.format(banner .. " " .. batch .. "  /  %d blue gems", price)
     end
     return nil, nil, "Waiting for the Auto Summon state"
 end
@@ -469,7 +510,7 @@ local function scanButtons(hud)
         if paid then return end
         local selected = button.Name == "Pull" .. quantity or caption:match("^X" .. quantity .. "%f[%D]")
         if not open and not (seen.SUMMON or button.Name == "Summon") then return end
-        if open and not (selected or seen.STANDARD or upper:find("AUTOSUMMON",1,true)
+        if open and not (selected or bannerLabel(caption) or upper:find("AUTOSUMMON",1,true)
             or caption:find("AUTO SUMMON",1,true) or caption:find("PICK A SUMMON",1,true)) then return end
         count = count + 1
         if selected then matches = matches + 1 end
@@ -536,7 +577,7 @@ local function checkActive(hud)
         lastActive = now
         return
     end
-    local off = textOf(at(hud, "Roll", "panel", "AutoSummon")) == "AUTO SUMMON: OFF"
+    local off = autoState(at(hud, "Roll", "panel", "AutoSummon")) == "AUTO SUMMON: OFF"
     if off or now - lastActive >= 5 then
         if off then gui:SetAttribute("SummonStep", "stopped") end
         action.Interactable = true
@@ -554,13 +595,13 @@ end
 local function logQuote(hud, stage)
     local roll, _, pull = summonButtons(hud)
     local _, balance = blueGemQuote(hud, pull)
-    local pity = visibleText(at(roll, "FeaturedPage", "Pity", "bar", "Label"))
+    local pity = visibleText(at(roll, pages[banner], "Pity", "bar", "Label"))
     log(stage .. " | gems " .. tostring(balance or "?") .. " | pity " .. (pity or "?"))
     return balance
 end
 
 local function readPity(roll)
-    local label = visibleText(at(roll, "FeaturedPage", "Pity", "bar", "Label"))
+    local label = visibleText(at(roll, pages[banner], "Pity", "bar", "Label"))
     if not label then return end
     local value, cap = label:match("^%s*([%d,]+)%s*/%s*([%d,]+)%s*$")
     local n, limit = numberFrom(value), numberFrom(cap)
@@ -597,7 +638,7 @@ local function launchTick(hud)
         end
         local roll, _, pull = summonButtons(hud)
         if not pull or not isVisible(pull) then
-            status("Waiting for Standard " .. batch)
+            status("Waiting for " .. banner .. " " .. batch)
             launch.candidate = nil
             return
         end
@@ -682,7 +723,7 @@ local function launchTick(hud)
         launch.candidate, launch.x, launch.y, launch.quote = button, x, y, message
         return
     end
-    -- The Standard menu may still be transitioning after the label changes.
+    -- The selected menu may still be transitioning after the label changes.
     if step == "pull" then
         if os.clock() - launch.stableSince < 0.55 then return end
         if readResults(hud, true) then
@@ -728,22 +769,22 @@ local function startLaunch(resume)
     end
 end
 
+local function selectSummon(name, size)
+    local hud = at(playerGui, "RollBrawl", "HUD")
+    if launch or not action.Interactable or (hud and running(hud)) then
+        log("Stop Auto before changing banner or size")
+        return
+    end
+    banner, quantity, batch = name, size, "x" .. size
+    layout()
+    action.Text = "START AUTO " .. batch
+    status(banner .. " " .. batch .. " selected / blue gems")
+end
+for name, control in pairs(banners) do
+    control.Activated:Connect(function() selectSummon(name, quantity) end)
+end
 for size, choice in pairs(choices) do
-    choice.Activated:Connect(function()
-        if launch or not action.Interactable then
-            log("Stop Auto before changing quantity")
-            return
-        end
-        local hud = at(playerGui, "RollBrawl", "HUD")
-        if hud and running(hud) then
-            log("Stop Auto before changing quantity")
-            return
-        end
-        quantity, batch = size, "x" .. size
-        layout()
-        action.Text = "START AUTO " .. batch
-        status("Standard " .. batch .. " selected / blue gems")
-    end)
+    choice.Activated:Connect(function() selectSummon(banner, size) end)
 end
 
 action.Activated:Connect(function()
