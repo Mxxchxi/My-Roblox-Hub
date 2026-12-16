@@ -374,9 +374,11 @@ local function kitchenFixture(files)
     make('TextLabel','Owned',details,'OWNED')
     local quantity=make('Frame','Quantity',details)
     make('TextLabel','Plus',quantity,'+')
-    make('TextLabel','Max',quantity,'MAX')
+    local max=button(quantity,'Max','MAX',1150,85)
+    f.max,f.stock,f.cookQty=max,stock,1
     f.n=make('TextLabel','Value',quantity,'1')
     local cook=button(details,'Cook','COOK',350,85)
+    f.cookBtn=cook
     local inventory=make('Frame','Inventory',root)
     inventory.Visible=false
     local row=make('Frame','Row',inventory)
@@ -391,10 +393,18 @@ local function kitchenFixture(files)
     f.env.firesignal=function(ev,...)
         orig(ev,...)
         if ev==card.Activated then f.foodTitle.Text='TAIYAKI'
-        elseif ev==cook.Activated and not f.delayCook then stock.Text='IN BAG: 1'; f.qty.Text='x1 IN BAG'
+        elseif ev==max.Activated then f.n.Text=tostring(f.cookQty)
+        elseif ev==cook.Activated and not f.delayCook then
+            local amount=tonumber(stock.Text:match('%d+'))+tonumber(f.n.Text)
+            stock.Text='IN BAG: '..amount; f.qty.Text='x'..amount..' IN BAG'
         elseif ev==bag.Activated then cards.Visible,details.Visible,inventory.Visible=false,false,true
         elseif ev==recipes.Activated then cards.Visible,details.Visible,inventory.Visible=true,true,false
-        elseif ev==eat.Activated then f.qty.Text='x0 IN BAG'; f.buff.Text='TAIYAKI 59:59' end
+        elseif ev==eat.Activated and not f.delayEat then
+            local left=tonumber(f.qty.Text:match('x(%d+)'))-1
+            f.hours=(f.hours or 0)+1
+            f.qty.Text='การกิน 59:53 - x'..left..' ในกระเป๋า'
+            f.buff.Text='การกิน: TAIYAKI '..(f.hours-1)..':59:53'
+        elseif f.closeFood and ev==f.closeFood.Activated then root.Visible=false end
     end
     f.bagTab=bag
     return f
@@ -416,8 +426,8 @@ check('Food opens Heroes then Upgrade then Kitchen',function()
     f:boot()
     f:button('FOOD').Activated:Fire()
     f:button('AUTO CRAFT   OFF').Activated:Fire()
-    f:advance(95)
-    assert(table.concat(f.clicks,',')=='Heroes,Upgrade,Kitchen,Fish,Cook',table.concat(f.clicks,','))
+    f:advance(125)
+    assert(table.concat(f.clicks,',')=='Heroes,Upgrade,Kitchen,Fish,Max,Cook',table.concat(f.clicks,','))
 end)
 check('both food switches retain navigation when Heroes disappears and Upgrade loads late',function()
     for _,variant in ipairs({'label','sibling','named','thai','generic'}) do
@@ -449,7 +459,7 @@ check('both food switches retain navigation when Heroes disappears and Upgrade l
         assert(#f.clicks==1)
         panel.Visible=true
         f:advance(120)
-        assert(table.concat(f.clicks,',')=='Tab_heroes,'..upgrade.Name..',Kitchen,Fish,Cook,Bag,EatFish',variant..' '..table.concat(f.clicks,','))
+        assert(table.concat(f.clicks,',')=='Tab_heroes,'..upgrade.Name..',Kitchen,Fish,Max,Cook,Bag,EatFish',variant..' '..table.concat(f.clicks,','))
     end
 end)
 check('Food never toggles Heroes closed while waiting for an unblocked navigation tab',function()
@@ -514,10 +524,10 @@ check('Thai Heroes uses Gear-Upgrade-Index row, never the yellow Upgrade next to
             f.blocked=nil
         end
         f:advance(130)
-        assert(table.concat(f.clicks,',')=='Tab_heroes,Blue,Hit,Fish,Cook,Bag,EatFish',table.concat(f.clicks,','))
+        assert(table.concat(f.clicks,',')=='Tab_heroes,Blue,Hit,Fish,Max,Cook,Bag,EatFish',table.concat(f.clicks,','))
     end
 end)
-check('Kitchen cooks one then eats only selected food and persists both flags',function()
+check('Kitchen selects MAX then eats only selected food and persists both flags',function()
     local files={}
     local f=kitchenFixture(files)
     f:boot()
@@ -525,12 +535,12 @@ check('Kitchen cooks one then eats only selected food and persists both flags',f
     f:button('AUTO CRAFT   OFF').Activated:Fire()
     f:button('AUTO EAT   OFF').Activated:Fire()
     f:advance(120)
-    assert(table.concat(f.clicks,',')=='Fish,Cook,Bag,EatFish',table.concat(f.clicks,','))
+    assert(table.concat(f.clicks,',')=='Fish,Max,Cook,Bag,EatFish',table.concat(f.clicks,','))
     local g=kitchenFixture(files)
     g:boot()
     assert(g.hub:GetAttribute('Page')=='Food' and g:button('AUTO CRAFT   ON') and g:button('AUTO EAT   ON'))
 end)
-check('Kitchen avoids duplicate cook and never cooks MAX',function()
+check('Kitchen avoids duplicate MAX cook when the response is delayed',function()
     for _,mode in ipairs({'max','delay'}) do
         local f=kitchenFixture()
         f.delayCook=true
@@ -539,7 +549,7 @@ check('Kitchen avoids duplicate cook and never cooks MAX',function()
         f:button('FOOD').Activated:Fire()
         f:button('AUTO CRAFT   OFF').Activated:Fire()
         f:advance(250)
-        assert(table.concat(f.clicks,',')==(mode=='max' and 'Fish' or 'Fish,Cook'),table.concat(f.clicks,','))
+        assert(table.concat(f.clicks,',')=='Fish,Max,Cook',table.concat(f.clicks,','))
     end
 end)
 check('Food Bag x25 never eats over existing buff',function()
@@ -551,9 +561,64 @@ check('Food Bag x25 never eats over existing buff',function()
         if active then f.buff.Text='DANGO 10:42' end
         f:button('FOOD').Activated:Fire()
         f:button('AUTO EAT   OFF').Activated:Fire()
-        f:advance(45)
-        assert(table.concat(f.clicks,',')==(active and 'Bag' or 'Bag,EatFish'))
+        f:advance(145)
+        assert(table.concat(f.clicks,',')==(active and 'Bag' or 'Bag'..string.rep(',EatFish',5)))
     end
+end)
+check('Thai Taiyaki MAX replenishes stock, stacks five hours, closes and restores hourly deadline',function()
+    local files={}
+    local f=kitchenFixture(files)
+    f.closeFood=f.foodButton(f.kitchen,'Close','X',1540,80)
+    f.stock.Text='ในกระเป๋า: 2'
+    f.cookQty=25
+    f:boot()
+    f:button('FOOD').Activated:Fire()
+    f:button('AUTO CRAFT   OFF').Activated:Fire()
+    f:button('AUTO EAT   OFF').Activated:Fire()
+    f:advance(320)
+    assert(table.concat(f.clicks,',')=='Fish,Max,Cook,Bag'..string.rep(',EatFish',5)..',Close',table.concat(f.clicks,','))
+    assert(f.qty.Text:find('x22') and not f.kitchen.Visible)
+    local g=kitchenFixture(files)
+    g.epoch=g.epoch+3500
+    g:boot()
+    g:advance(40)
+    assert(#g.clicks==0)
+    g.epoch=g.epoch+150
+    g.hours=4
+    g.buff.Text='การกิน: TAIYAKI 3:59:53'
+    g.cookQty=10
+    g:advance(250)
+    assert(table.concat(g.clicks,',')=='Fish,Max,Cook,Bag,EatFish',table.concat(g.clicks,','))
+end)
+check('hourly kitchen uses existing food without ingredients and never retries unconfirmed eat',function()
+    local f=kitchenFixture()
+    f.cookBtn.Interactable=false
+    f.stock.Text='IN BAG: 4'
+    f.qty.Text='การกิน 59:53 - x4 ในกระเป๋า'
+    f.buff.Text='การกิน: TAIYAKI 59:53'
+    f.delayEat=true
+    f:boot()
+    f:button('FOOD').Activated:Fire()
+    f:button('AUTO CRAFT   OFF').Activated:Fire()
+    f:button('AUTO EAT   OFF').Activated:Fire()
+    f:advance(400)
+    assert(table.concat(f.clicks,',')=='Fish,Bag,EatFish',table.concat(f.clicks,','))
+end)
+check('hourly Kitchen runs in background before saved Summon then yields back',function()
+    local files={}
+    local f=kitchenFixture(files)
+    f:boot()
+    f:button('FOOD').Activated:Fire()
+    f:button('AUTO CRAFT   OFF').Activated:Fire()
+    f:button('AUTO EAT   OFF').Activated:Fire()
+    f:button('SUMMON').Activated:Fire()
+    f:button('START AUTO x10').Activated:Fire()
+    local g=kitchenFixture(files)
+    g.closeFood=g.foodButton(g.kitchen,'Close','X',1540,80)
+    g.focused,g.allowBackground=false,true
+    g:boot()
+    g:advance(160)
+    assert(table.concat(g.clicks,',')=='Fish,Max,Cook,Bag,EatFish,Close,Summon,AutoSummon,Pull10',table.concat(g.clicks,','))
 end)
 check('4950 migrates once and compact bar sits top left',function()
     local files = {['AnimePixelLegends_42_settings_v1.txt']='v1 Standard 50 2 Summon 1 0 4500 1'}
@@ -866,7 +931,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V6.7 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V6.8 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -915,7 +980,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V6.7 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V6.8 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
