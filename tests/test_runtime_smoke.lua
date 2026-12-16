@@ -209,6 +209,8 @@ local function summonFixture()
     f.page = make('Frame', 'FeaturedPage', f.roll)
     f.standard = button(make('Frame', 'Frame', f.roll), 'tab_off', 'STANDARD', 500, 120)
     f.auto = button(f.roll, 'AutoSummon', 'AUTO SUMMON: OFF', 990, 845)
+    f.single = button(f.page, 'Pull1', 'x1   100', 410, 765)
+    f.large = button(f.page, 'Pull50', 'x50   5,000', 900, 765)
     f.pull = button(f.page, 'Pull10', 'x10   1,000', 680, 765)
     f.paid = button(f.page, 'PaidRoll', 'PAID x10  800', 1300, 765)
     f.stop = make('TextLabel', 'Label', hud, 'STOP AUTO SUMMON (1)')
@@ -245,7 +247,7 @@ local function summonFixture()
         if obj == f.summon then f.roll.Visible = true
         elseif obj == f.standard then f.page.Visible = true
         elseif obj == f.auto and not f.lag then f.auto.caption.Text = 'AUTO: PICK A SUMMON'
-        elseif obj == f.pull and not f.lag then f.stop.Visible = true end
+        elseif (obj == f.pull or obj == f.single or obj == f.large) and not f.lag then f.stop.Visible = true end
     end
     function f:boot(bootstrap)
         local first = #self.tasks + 1
@@ -274,6 +276,45 @@ local function summonFixture()
 end
 
 local oneLineAuto = [[loadstring(game:HttpGet("https://raw.githubusercontent.com/Mxxchxi/My-Roblox-Hub/main/Loader.lua"))("auto")]]
+check('explicit auto quantity selects exactly the matching standard button',function()
+    for _, n in ipairs({1,10,50}) do
+        local f = summonFixture()
+        local code = oneLineAuto:gsub('%("auto"%)','("auto",' .. n .. ')')
+        f:boot(code)
+        f:advance(20)
+        assert(table.concat(f.clicks, ',') == 'Summon,AutoSummon,Pull' .. n)
+        f:boot(oneLineAuto)
+        f:advance(20)
+        assert(f.hub:GetAttribute('Quantity') == n and #f.clicks == 3)
+    end
+end)
+check('quantity selection is idle until Start and is locked during launch',function()
+    for _, n in ipairs({1,10,50}) do
+        local f = summonFixture()
+        f:boot()
+        f:button('x' .. n).Activated:Fire()
+        f:advance(6)
+        assert(#f.clicks == 0)
+        f:button('START AUTO x' .. n).Activated:Fire()
+        f:button('x50').Activated:Fire()
+        f:advance(20)
+        assert(table.concat(f.clicks, ',') == 'Summon,AutoSummon,Pull' .. n)
+    end
+end)
+check('wrong size, paid label and insufficient blue gems cannot substitute a pull',function()
+    local f = summonFixture()
+    f.roll.Visible = true
+    f:boot()
+    f:button('x1').Activated:Fire()
+    f.single.caption.Text = 'x10   1,000'
+    f:button('START AUTO x1').Activated:Fire()
+    f:advance(15)
+    f.single.caption.Text = 'PAID x1   100'
+    f:advance(15)
+    f.single.caption.Text, f.balance.Text = 'x1   100', '99'
+    f:advance(15)
+    assert(#f.clicks == 0)
+end)
 check('one-line auto chooses main despite a stale test ref, without changing shared settings',function()
     for _, offlineLookup in ipairs({false, true}) do
         local f = summonFixture()
@@ -359,7 +400,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V5.4 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V5.5 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -408,7 +449,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V5.4 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V5.5 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)

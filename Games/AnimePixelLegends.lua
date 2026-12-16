@@ -1,10 +1,20 @@
--- My Roblox Hub | Anime Pixel Legends - Standard x10
+-- My Roblox Hub | Anime Pixel Legends - Standard blue gems
 local player = game:GetService("Players").LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local uiName = "AnimePixelLegendsHub"
 local previous = playerGui:FindFirstChild(uiName)
 local previousStep = previous and previous:GetAttribute("SummonStep")
 local previousStyle = previous and previous:GetAttribute("Style")
+local mode, requested = ...
+local allowed = {[1]=true, [10]=true, [50]=true}
+if requested ~= nil and not allowed[requested] then
+    error("Standard quantity must be 1, 10 or 50")
+end
+-- A reload must never relabel a pending or running purchase.
+local prior = previous and previous:GetAttribute("Quantity") or 10
+local pending = previousStep == "pull" or previousStep == "active"
+local quantity = pending and prior or requested or 10
+local batch = "x" .. quantity
 if previous then previous:Destroy() end
 
 local gui = Instance.new("ScreenGui")
@@ -47,11 +57,11 @@ local function place(view, x, y, w, h)
     view.Size = UDim2.fromOffset(w, h)
 end
 local launcher = make("Frame", "AutoSummon", gui)
-local title = make("TextLabel", "Title", launcher, "SUMMON  /  x10   V5.4")
+local title = make("TextLabel", "Title", launcher, "")
 title.TextXAlignment = Enum.TextXAlignment.Left
 local style = make("TextButton", "Style", launcher, "")
 local notice = make("TextLabel", "Status", launcher, "Uses blue gems until stopped in game")
-local action = make("TextButton", "Launch", launcher, "START AUTO x10")
+local action = make("TextButton", "Launch", launcher, "START AUTO " .. batch)
 local toggle = make("TextButton", "ShowLog", launcher, "LOG")
 local panel = make("Frame", "Log", launcher)
 panel.Visible = false
@@ -73,12 +83,18 @@ for i, button in ipairs({scan, older, newer, copy, clear}) do
     place(button, 7 + (i-1)*58, 222, 54, 28)
 end
 
+local choices = {}
+for _, size in ipairs({1,10,50}) do
+    choices[size] = make("TextButton", "Size" .. size, launcher, "x" .. size)
+end
 local readyColor
 local function layout()
     local skin = styles[styleIndex]
     local w = skin[2]
     local tall = styleIndex == 5
-    local h = ({110,128,120,106,152})[styleIndex]
+    local h = ({110,128,120,106,152})[styleIndex] + 34
+    gui:SetAttribute("Quantity", quantity)
+    title.Text = "SUMMON  /  " .. batch .. "  V5.5"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -98,10 +114,18 @@ local function layout()
     place(panel, 0, h+6, 300, 260)
     place(title, 12, 7, w-112, 24)
     place(style, w-96, 7, 86, 24)
-    local y = tall and 80 or h-39
-    place(notice, 10, 32, w-20, y-33)
+    local y = tall and 114 or h-39
+    local width = math.floor((w-32)/3)
+    for i, size in ipairs({1,10,50}) do
+        local choice = choices[size]
+        place(choice, 10 + (i-1)*(width+6), y-34, width, 27)
+        if size == quantity then
+            choice.BackgroundColor3, choice.TextColor3 = readyColor, rgb(17,24,35)
+        end
+    end
+    place(notice, 10, 32, w-20, y-67)
     place(action, 10, y, tall and w-20 or w-90, 30)
-    place(toggle, tall and 10 or w-74, tall and 115 or y, tall and w-20 or 64, 28)
+    place(toggle, tall and 10 or w-74, tall and 149 or y, tall and w-20 or 64, 28)
     if styleIndex == 3 then
         place(action, 78, y, w-88, 30)
         place(toggle, 10, y, 62, 30)
@@ -160,7 +184,7 @@ clear.Activated:Connect(function()
     renderLog()
 end)
 layout()
-log("V5.4 ready  /  Standard x10  /  Blue gems")
+log("V5.5 ready  /  Standard " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -196,7 +220,7 @@ end
 
 local function summonButtons(hud)
     local roll = at(hud, "Roll", "panel")
-    return roll, at(hud, "Summon"), at(roll, "FeaturedPage", "Pull10"), at(roll, "AutoSummon")
+    return roll, at(hud, "Summon"), at(roll, "FeaturedPage", "Pull" .. quantity), at(roll, "AutoSummon")
 end
 
 -- A caption may be a sibling of a transparent button or a nested label.
@@ -257,26 +281,27 @@ local function numberFrom(text)
     return tonumber((value:gsub(",", "")))
 end
 
-local function blueGemQuote(hud, pull10)
-    local label = visibleText(at(pull10, "Label"))
-    local price = numberFrom(label and label:match("^%s*[xX]10%s+([%d,]+)%s*$"))
+local function blueGemQuote(hud, pullButton)
+    local label = visibleText(at(pullButton, "Label"))
+    local price = numberFrom(label and label:match("^%s*[xX]" .. quantity .. "%s+([%d,]+)%s*$"))
     local balance = numberFrom(visibleText(at(hud, "Gems", "BlueGems", "Label")))
     return price, balance
 end
 
 local lastGrid
-local function readResults(hud)
+local function readResults(hud, anySize)
     for _, child in ipairs(hud:GetChildren()) do
         local grid = at(child, "PullGrid")
         local closeText = grid and visibleText(at(child, "Label"))
         if closeText and closeText:upper():match("^%s*TAP TO CLOSE%s*$") then
+            if anySize then return grid end
             local names = {}
-            for index = 1, 10 do
+            for index = 1, quantity do
                 local name = visibleText(at(grid, "Pull_" .. index, "PullName"))
                 if not name or not name:match("%S") then return end
                 names[index] = name:match("^%s*(.-)%s*$")
             end
-            if at(grid, "Pull_11") then return end
+            if at(grid, "Pull_" .. (quantity + 1)) then return end
             return grid, names
         end
     end
@@ -286,13 +311,13 @@ local function refresh(hud)
     if not hud then return end
     local grid, names = readResults(hud)
     if grid and grid ~= lastGrid then
-        log("x10 results received")
+        log(batch .. " results received")
         for _, name in ipairs(names) do log(name) end
     end
     lastGrid = grid
 end
 
--- Only start the game's own repeat mode. Once Pull10 has been clicked,
+-- Only start the game's own repeat mode. Once the selected button has been clicked,
 -- wait for the game's acknowledgement, even across a Loader rerun.
 local input = game:GetService("UserInputService")
 local guiService = game:GetService("GuiService")
@@ -337,13 +362,13 @@ local function nextButton(hud)
                 end
             end
         end
-        return nil, nil, "Waiting for Standard x10"
+        return nil, nil, "Waiting for Standard " .. batch
     end
 
-    -- PaidRoll, PullFree and Pull50 are separate controls in FeaturedPage.
+    -- PaidRoll and PullFree are separate controls in FeaturedPage.
     local price, balance = blueGemQuote(hud, pull)
     if not price or price < 1 or not balance then
-        return nil, nil, "Waiting for blue gem balance and x10 price"
+        return nil, nil, "Waiting for blue gem balance and " .. batch .. " price"
     end
     if balance < price then
         return nil, nil, string.format("Waiting for %d blue gems", price)
@@ -353,7 +378,7 @@ local function nextButton(hud)
         return "arm", auto, "Enabling Auto Summon"
     end
     if mode == "AUTO: PICK A SUMMON" then
-        return "pull", pull, string.format("Standard x10  /  %d blue gems", price)
+        return "pull", pull, string.format("Standard " .. batch .. "  /  %d blue gems", price)
     end
     return nil, nil, "Waiting for the Auto Summon state"
 end
@@ -410,12 +435,12 @@ local function scanButtons(hud)
         local upper = name:upper()
         local paid = upper:find("PAID", 1, true) or caption:find("PAID", 1, true)
         if paid then return end
-        local ten = upper:find("PULL10", 1, true) or caption:match("^X10%f[%D]")
+        local selected = button.Name == "Pull" .. quantity or caption:match("^X" .. quantity .. "%f[%D]")
         if not open and not (seen.SUMMON or button.Name == "Summon") then return end
-        if open and not (ten or seen.STANDARD or upper:find("AUTOSUMMON",1,true)
+        if open and not (selected or seen.STANDARD or upper:find("AUTOSUMMON",1,true)
             or caption:find("AUTO SUMMON",1,true) or caption:find("PICK A SUMMON",1,true)) then return end
         count = count + 1
-        if ten then matches = matches + 1 end
+        if selected then matches = matches + 1 end
         local x,y = buttonCenter(button)
         local state = "disabled"
         if button.Active and button.Interactable and button.AbsoluteSize.X >= 8 and button.AbsoluteSize.Y >= 8 then
@@ -428,7 +453,7 @@ local function scanButtons(hud)
     for _, button in ipairs(root:GetDescendants()) do
         if button:IsA("GuiButton") and isVisible(button) then inspect(button) end
     end
-    log(open and string.format("SCAN | %d controls | %d x10 candidates", count, matches)
+    log(open and string.format("SCAN | %d controls | %d " .. batch .. " candidates", count, matches)
         or string.format("SCAN | %d openers | Summon closed", count))
 end
 
@@ -448,7 +473,7 @@ end)
 local function finishLaunch(message)
     status(message)
     launch = nil
-    action.Text = "START AUTO x10"
+    action.Text = "START AUTO " .. batch
 end
 
 local function showActive()
@@ -518,7 +543,7 @@ local function launchTick(hud)
         local _, balance = blueGemQuote(hud, pull)
         if not launch.result and readResults(hud) then
             launch.result = true
-            status("x10 results visible. Checking Auto.")
+            status(batch .. " results visible. Checking Auto.")
         elseif not launch.result and not launch.changed and launch.before and balance and balance < launch.before then
             launch.changed = true
             logQuote(hud, "Change")
@@ -528,13 +553,13 @@ local function launchTick(hud)
             logQuote(hud, "12s")
             log("Auto label: " .. (textOf(auto) ~= "" and textOf(auto) or "hidden"))
             if launch.result then
-                finishLaunch("x10 results visible. Auto unconfirmed.")
+                finishLaunch(batch .. " results visible. Auto unconfirmed.")
             elseif launch.changed then
-                finishLaunch("Gems decreased. x10 unconfirmed.")
+                finishLaunch("Gems decreased. " .. batch .. " unconfirmed.")
             elseif launch.before and balance == launch.before then
-                finishLaunch("Gems unchanged. x10 unconfirmed.")
+                finishLaunch("Gems unchanged. " .. batch .. " unconfirmed.")
             else
-                finishLaunch("Previous x10 unconfirmed. No retry.")
+                finishLaunch("Previous " .. batch .. " unconfirmed. No retry.")
             end
         end
         return
@@ -586,8 +611,8 @@ local function launchTick(hud)
     -- The Standard menu may still be transitioning after the label changes.
     if step == "pull" then
         if os.clock() - launch.stableSince < 0.55 then return end
-        if readResults(hud) then
-            finishLaunch("Previous results still open. No x10 requested.")
+        if readResults(hud, true) then
+            finishLaunch("Previous results still open. No " .. batch .. " requested.")
             return
         end
         launch.before = logQuote(hud, "Before")
@@ -598,7 +623,7 @@ local function launchTick(hud)
     -- One visible button event per step. A timeout never triggers a second purchase.
     local ok, err = pcall(firesignal, button.Activated, nil, 1)
     if ok and step == "pull" then
-        status("Pull10 Activated attempted. Checking game.")
+        status("Pull" .. quantity .. " Activated attempted. Checking game.")
     end
     if not ok then
         warn("[Summon] " .. tostring(err))
@@ -619,11 +644,29 @@ local function startLaunch(resume)
     setStep(resume)
     if resume == "pull" then
         action.Text = "CHECKING GAME"
-        status("Checking previous x10")
+        status("Checking previous " .. batch)
     else
         action.Text = "CANCEL START"
         status("Waiting for Summon")
     end
+end
+
+for size, choice in pairs(choices) do
+    choice.Activated:Connect(function()
+        if launch or not action.Interactable then
+            log("Stop Auto before changing quantity")
+            return
+        end
+        local hud = at(playerGui, "RollBrawl", "HUD")
+        if hud and running(hud) then
+            log("Stop Auto before changing quantity")
+            return
+        end
+        quantity, batch = size, "x" .. size
+        layout()
+        action.Text = "START AUTO " .. batch
+        status("Standard " .. batch .. " selected / blue gems")
+    end)
 end
 
 action.Activated:Connect(function()
@@ -640,7 +683,7 @@ gui:SetAttribute("StartupReady", true)
 gui.Parent = playerGui
 gui:SetAttribute("SummonStep", previousStep)
 local settings = type(getgenv) == "function" and getgenv() or _G
-if (...) == "auto" or (type(settings) == "table" and settings.MyRobloxHubAutoSummon == true) then
+if mode == "auto" or (type(settings) == "table" and settings.MyRobloxHubAutoSummon == true) then
     if previousStep == "active" then
         status("Checking previous Auto state")
         action.Interactable = false

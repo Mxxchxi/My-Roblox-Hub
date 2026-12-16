@@ -3,7 +3,8 @@
 -- Show startup status before waiting on game or network readiness.
 
 -- Calling the loader with "auto" starts a supported game on main for this run.
-local autoStart = (...) == "auto"
+local mode, option = ...
+local autoStart = mode == "auto"
 local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
 local player = Players.LocalPlayer
@@ -165,7 +166,7 @@ local ok, err = xpcall(function()
         end
     end)
     if autoStart and entry.supportsAutoStart then
-        run("auto")
+        if option == nil then run("auto") else run("auto", option) end
     else
         run()
     end
