@@ -209,6 +209,7 @@ local function summonFixture()
         self.collect = button(self.dialog,'Collect','COLLECT',960,700)
         self.extra = button(hud,'Quest','COLLECT',1400,700)
     end
+    f.makeFood,f.foodButton=make,button
     f.summon = button(hud, 'Summon', 'SUMMON', 1750, 880)
     local currency = make('Frame', 'BlueGems', make('Frame', 'Gems', hud))
     f.balance = make('TextLabel', 'Label', currency, '3,102,164')
@@ -233,7 +234,9 @@ local function summonFixture()
     f.stop.Visible = false
     f.clicks, f.focused = {}, true
     local now = 0
-    f.env.os = {clock = function() return now end}
+    f.epoch = 1800000000
+    f.env.os = {clock = function() return now end, time = function() return f.epoch + math.floor(now) end}
+    function f:addClose() self.close = button(self.roll, 'Close', 'X', 1510, 112) end
     f.services.GuiService = {GetGuiInset = function() return {X = 0, Y = 58} end}
     function f.ui:IsMouseButtonPressed() return false end
     local function buttonAt(x, y)
@@ -261,6 +264,7 @@ local function summonFixture()
         table.insert(f.clicks, obj and obj.Name or 'miss')
         assert((f.focused or f.allowBackground) and obj and obj ~= f.blocked)
         if obj == f.collect and not f.slowCollect then f.dialog.Visible = false
+        elseif obj == f.close then f.roll.Visible = false
         elseif obj == f.summon then f.roll.Visible = true
         elseif obj == f.standard then f.page.Visible, f.limited.Visible = true, false
         elseif obj == f.limitedTab then f.page.Visible, f.limited.Visible = false, true
@@ -351,6 +355,149 @@ local function preferencesFixture(files, user)
     f.env.writefile = function(path, value) files[path] = value end
     return f
 end
+local function kitchenFixture(files)
+    local f=preferencesFixture(files or {})
+    local make,button=f.makeFood,f.foodButton
+    local hud=f.roll.Parent.Parent
+    local root=make('Frame','KitchenPanel',hud)
+    f.kitchen=root
+    make('TextLabel','Title',root,'KITCHEN')
+    f.buff=make('TextLabel','Buff',root,'NO FOOD ON')
+    local recipes=button(root,'Recipes','RECIPES',80,85)
+    local bag=button(root,'Bag','FOOD BAG',170,85)
+    local cards=make('Frame','Cards',root)
+    local card=button(cards,'Fish','TAIYAKI',260,85)
+    local stock=make('TextLabel','Count',card,'IN BAG: 0')
+    local details=make('Frame','Info',root)
+    f.foodTitle=make('TextLabel','Name',details,'ONIGIRI')
+    make('TextLabel','Needed',details,'NEEDED')
+    make('TextLabel','Owned',details,'OWNED')
+    local quantity=make('Frame','Quantity',details)
+    make('TextLabel','Plus',quantity,'+')
+    make('TextLabel','Max',quantity,'MAX')
+    f.n=make('TextLabel','Value',quantity,'1')
+    local cook=button(details,'Cook','COOK',350,85)
+    local inventory=make('Frame','Inventory',root)
+    inventory.Visible=false
+    local row=make('Frame','Row',inventory)
+    make('TextLabel','Name',row,'TAIYAKI')
+    f.qty=make('TextLabel','Amount',row,'x0 IN BAG')
+    local eat=button(row,'EatFish','EAT',440,85)
+    local other=make('Frame','Other',inventory)
+    make('TextLabel','Name',other,'ONIGIRI')
+    make('TextLabel','Amount',other,'x4 IN BAG')
+    button(other,'EatOther','EAT',610,85)
+    local orig=f.env.firesignal
+    f.env.firesignal=function(ev,...)
+        orig(ev,...)
+        if ev==card.Activated then f.foodTitle.Text='TAIYAKI'
+        elseif ev==cook.Activated and not f.delayCook then stock.Text='IN BAG: 1'; f.qty.Text='x1 IN BAG'
+        elseif ev==bag.Activated then cards.Visible,details.Visible,inventory.Visible=false,false,true
+        elseif ev==recipes.Activated then cards.Visible,details.Visible,inventory.Visible=true,true,false
+        elseif ev==eat.Activated then f.qty.Text='x0 IN BAG'; f.buff.Text='TAIYAKI 59:59' end
+    end
+    f.bagTab=bag
+    return f
+end
+check('Food opens Heroes then Upgrade then Kitchen',function()
+    local f=kitchenFixture()
+    local hud=f.kitchen.Parent
+    local heroes=f.foodButton(hud,'Heroes','HEROES',745,90)
+    local upgrade=f.foodButton(hud,'Upgrade','UPGRADE',845,90)
+    local open=f.foodButton(hud,'Kitchen','KITCHEN',945,90)
+    f.kitchen.Visible,upgrade.Visible,open.Visible=false,false,false
+    local orig=f.env.firesignal
+    f.env.firesignal=function(ev,...)
+        orig(ev,...)
+        if ev==heroes.Activated then upgrade.Visible=true
+        elseif ev==upgrade.Activated then open.Visible=true
+        elseif ev==open.Activated then f.kitchen.Visible=true end
+    end
+    f:boot()
+    f:button('FOOD').Activated:Fire()
+    f:button('AUTO CRAFT   OFF').Activated:Fire()
+    f:advance(95)
+    assert(table.concat(f.clicks,',')=='Heroes,Upgrade,Kitchen,Fish,Cook',table.concat(f.clicks,','))
+end)
+check('Kitchen cooks one then eats only selected food and persists both flags',function()
+    local files={}
+    local f=kitchenFixture(files)
+    f:boot()
+    f:button('FOOD').Activated:Fire()
+    f:button('AUTO CRAFT   OFF').Activated:Fire()
+    f:button('AUTO EAT   OFF').Activated:Fire()
+    f:advance(120)
+    assert(table.concat(f.clicks,',')=='Fish,Cook,Bag,EatFish',table.concat(f.clicks,','))
+    local g=kitchenFixture(files)
+    g:boot()
+    assert(g.hub:GetAttribute('Page')=='Food' and g:button('AUTO CRAFT   ON') and g:button('AUTO EAT   ON'))
+end)
+check('Kitchen avoids duplicate cook and never cooks MAX',function()
+    for _,mode in ipairs({'max','delay'}) do
+        local f=kitchenFixture()
+        f.delayCook=true
+        if mode=='max' then f.n.Text='25' end
+        f:boot()
+        f:button('FOOD').Activated:Fire()
+        f:button('AUTO CRAFT   OFF').Activated:Fire()
+        f:advance(250)
+        assert(table.concat(f.clicks,',')==(mode=='max' and 'Fish' or 'Fish,Cook'),table.concat(f.clicks,','))
+    end
+end)
+check('Food Bag x25 never eats over existing buff',function()
+    for _,active in ipairs({true,false}) do
+        local f=kitchenFixture()
+        f:boot()
+        f.env.firesignal(f.bagTab.Activated,nil,1)
+        f.qty.Text='x25 IN BAG'
+        if active then f.buff.Text='DANGO 10:42' end
+        f:button('FOOD').Activated:Fire()
+        f:button('AUTO EAT   OFF').Activated:Fire()
+        f:advance(45)
+        assert(table.concat(f.clicks,',')==(active and 'Bag' or 'Bag,EatFish'))
+    end
+end)
+check('4950 migrates once and compact bar sits top left',function()
+    local files = {['AnimePixelLegends_42_settings_v1.txt']='v1 Standard 50 2 Summon 1 0 4500 1'}
+    local f = preferencesFixture(files)
+    f:boot()
+    local bar = f.hub:FindFirstChild('Restore')
+    assert(bar.Visible and bar.Position.X==4 and bar.Position.Y==4 and bar.Size.X==190)
+    assert(f.hub:GetAttribute('PityTarget')==4950 and f.hub:GetAttribute('PitySwitch'))
+end)
+check('low gems closes once, saves an hour and resumes only after expiry',function()
+    local files = {}
+    local f = preferencesFixture(files)
+    f:addClose()
+    f.balance.Text='999'
+    f:boot(oneLineAuto)
+    f:advance(40)
+    assert(table.concat(f.clicks, ',')=='Summon,Close' and not f.roll.Visible, f.message.Text)
+    local g = preferencesFixture(files)
+    g.epoch = g.epoch + 3500
+    g:boot()
+    g:advance(30)
+    assert(#g.clicks==0 and g.message.Text:find('Low gems'))
+    g.epoch = g.epoch + 110
+    g:advance(30)
+    assert(table.concat(g.clicks, ',')=='Summon,AutoSummon,Pull10', g.message.Text)
+end)
+check('native depleted gems enters cooldown and cancel persists',function()
+    local files = {}
+    local f=preferencesFixture(files)
+    f:addClose()
+    f:boot(oneLineAuto)
+    f:advance(30)
+    f.stop.Visible, f.auto.caption.Text, f.balance.Text=false,'AUTO SUMMON: OFF','0'
+    f:advance(25)
+    assert(not f.roll.Visible and f.message.Text:find('Low gems'),f.message.Text)
+    f:button('CANCEL COOLDOWN').Activated:Fire()
+    local g=preferencesFixture(files)
+    g.epoch=g.epoch+3700
+    g:boot(oneLineAuto)
+    g:advance(30)
+    assert(#g.clicks==0)
+end)
 check('Start Auto persists across fresh clients and waits for Collect',function()
     local files = {}
     local f = preferencesFixture(files)
@@ -475,8 +622,9 @@ check('Thai UI, Limited balance and locked banner while in progress',function()
     assert(#f.clicks == 0)
     f:button('START AUTO x50').Activated:Fire()
     f:advance(18)
-    assert(#f.clicks == 0 and f.message.Text:find('50000'))
+    assert(#f.clicks == 0 and f.message.Text:find('Low gems'))
     f:button('STANDARD').Activated:Fire()
+    f.epoch = f.epoch + 3600
     f.balance.Text = '50,000'
     f:advance(18)
     assert(f.selected == f.limitedPull[50] and #f.clicks == 1)
@@ -620,7 +768,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V6.3 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V6.4 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -669,7 +817,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V6.3 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V6.4 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -703,6 +851,7 @@ check('auto waits for focus, Standard tab, valid quote, sufficient blue gems and
     f.pull.caption.Text, f.balance.Text = 'x10   15,000', '14,999'
     f:advance(90)
     assert(#f.clicks == 1)
+    f.epoch = f.epoch + 3600
     f.balance.Text, f.blocked = '15,000', f.pull
     f:advance(10)
     assert(table.concat(f.clicks, ',') == 'tab_off,AutoSummon')
@@ -764,6 +913,14 @@ local function pityFixture(value, n, target, files)
     f:button('START AUTO x' .. n).Activated:Fire()
     return f
 end
+check('4950 changes to Limited at the configured cutoff',function()
+    local f=pityFixture('4,940 / 5,000',10,'4950')
+    f:advance(12)
+    assert(table.concat(f.clicks)== 'Pull10')
+    f.pity.Text='4950 / 5000'
+    f:advance(50)
+    assert(f.selected==f.limitedPull[10])
+end)
 check('Standard 4490 to 4500 then Limited x10 without repeating Standard',function()
     local f = pityFixture('4,490 / 5,000',10,'4500')
     f:advance(9)

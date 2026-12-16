@@ -23,7 +23,11 @@ local path = key .. ".txt"
 local read = type(readfile) == "function" and readfile or settings.readfile
 local write = type(writefile) == "function" and writefile or settings.writefile
 local function decode(raw)
-    if type(raw) ~= "string" or #raw > 64 then return end
+    if type(raw) ~= "string" or #raw > 100 then return end
+    local prefs, dish, craft, eat = raw:match("^(v1 .+) food=(%d+),([01]),([01])$")
+    if prefs then raw = prefs end
+    local body, deadline = raw:match("^(v1 .+) cd=(%d+)$")
+    if body then raw = body end
     local resume, flag = raw:match("^(v1 .+) resume=([01])$")
     if resume then raw = resume end
     local base, threshold, enabled = raw:match("^(v1 %a+ %d+ %d %a+ [01] [01]) (%d+) ([01])$")
@@ -34,8 +38,8 @@ local function decode(raw)
     end
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
-    if tab ~= "Play" and tab ~= "Summon" then return end
-    return {restart=flag, threshold=threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+    if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" then return end
+    return {dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, threshold=(not body and threshold == 4500) and 4950 or threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
 local verified, saved, source
@@ -65,7 +69,7 @@ local quantity = pending and prior or requested or (allowed[saved.size] and save
 local batch = "x" .. quantity
 local sourceBanner, sourceSize = banner, quantity
 if pending and saved.name then sourceBanner, sourceSize = saved.name, saved.size end
-local threshold, switchOn = saved.threshold or 4500, saved.enabled or false
+local threshold, switchOn = saved.threshold or 4950, saved.enabled or false
 if saved.name and saved.name ~= sourceBanner then switchOn = false end
 local function destination()
     return sourceBanner == "Standard" and "Limited" or "Standard"
@@ -160,6 +164,17 @@ local stage = make("TextLabel", "Stage", playPage, "Waiting for HUD")
 local level = make("TextLabel", "Level", playPage, "")
 local battle = make("TextLabel", "Mode", playPage, "")
 local raid = make("TextLabel", "Raid", playPage, "")
+local dishes = {"TAIYAKI","ONIGIRI","DANGO","RAMEN","MEAT ON BONE","DELUXE SUSHI","FIRE CURRY","CELESTIAL SHAVED ICE","DRAGON BUN","COSMIC PARFAIT"}
+local food = {index=dishes[saved.dish] and saved.dish or 1, craft=saved.craft or false, eat=saved.eat or false, nextAt=0}
+food.tab = make("TextButton","FoodTab",launcher,"FOOD")
+food.view = make("Frame","FoodPage",launcher)
+food.back = make("TextButton","Prev",food.view,"<")
+food.name = make("TextLabel","Dish",food.view,"")
+food.forward = make("TextButton","Next",food.view,">")
+food.cook = make("TextButton","AutoCraft",food.view,"")
+food.use = make("TextButton","AutoEat",food.view,"")
+food.state = make("TextLabel","FoodStatus",food.view,"Kitchen idle")
+food.hint = make("TextLabel","Hint",food.view,"Keep 1 in bag  /  Eat when buff ends")
 local page, compact, logOpen = saved.tab or "Summon", saved.mini or false, saved.opened or false
 toggle.Text = logOpen and "CLOSE" or "LOG"
 local readyColor
@@ -167,17 +182,19 @@ local function layout()
     local skin = styles[styleIndex]
     local w = skin[2]
     local tall = styleIndex == 5
-    local isPlay = page == "Play"
-    local h = isPlay and 196 or ({110,128,120,106,152})[styleIndex] + 160
+    local isFood = page == "Food"
+    local hideSummon = page ~= "Summon"
+    local w3 = math.floor((w-32)/3)
+    local h = isFood and 258 or hideSummon and 196 or ({110,128,120,106,152})[styleIndex] + 160
     launcher.Visible, restore.Visible = not compact, compact
-    panel.Visible = logOpen and not isPlay
-    playPage.Visible = isPlay
-    action.Visible, toggle.Visible, notice.Visible = not isPlay, not isPlay, not isPlay
+    panel.Visible = logOpen and not hideSummon
+    playPage.Visible = page == "Play"
+    action.Visible, toggle.Visible, notice.Visible = not hideSummon, not hideSummon, not hideSummon
     gui:SetAttribute("Page", page)
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V6.3"
+    title.Text = "APL   /   V6.4"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -199,12 +216,28 @@ local function layout()
     place(style, w-128, 7, 86, 24)
     place(minimize, w-36, 7, 26, 24)
     minimize.TextSize = 19
-    place(restore, 12, math.max(4, math.min(240, height-82)), 78, 32)
+    place(restore, 4, 4, 190, 28)
     restore.BackgroundColor3, restore.TextColor3 = readyColor, rgb(17,24,35)
     local half = math.floor((w-26)/2)
-    place(summonTab, 10, 37, half, 27)
-    place(playTab, 16+half, 37, half, 27)
-    local activeTab = isPlay and playTab or summonTab
+    for i, tab in ipairs({summonTab,playTab,food.tab}) do place(tab,10+(i-1)*(w3+6),37,w3,27) end
+    local activeTab = isFood and food.tab or hideSummon and playTab or summonTab
+    food.view.Visible = isFood
+    food.view.BackgroundColor3 = skin[3]
+    place(food.view,10,73,w-20,178)
+    place(food.back,0,0,26,32)
+    place(food.name,28,0,w-76,32)
+    place(food.forward,w-46,0,26,32)
+    food.name.Text = dishes[food.index]
+    food.name.TextColor3 = readyColor
+    for i,b in ipairs({food.cook,food.use}) do
+        local on = (i==1 and food.craft) or (i==2 and food.eat)
+        place(b,0,40+(i-1)*36,w-20,30)
+        b.Text = (i==1 and "AUTO CRAFT" or "AUTO EAT") .. (on and "   ON" or "   OFF")
+        if on then b.BackgroundColor3,b.TextColor3=readyColor,rgb(17,24,35) end
+    end
+    place(food.state,0,109,w-20,39)
+    place(food.hint,0,148,w-20,25)
+    food.hint.TextSize = 11
     activeTab.BackgroundColor3, activeTab.TextColor3 = readyColor, rgb(17,24,35)
     place(playPage, 10, 72, w-20, 114)
     playPage.BackgroundColor3 = skin[4]
@@ -213,13 +246,13 @@ local function layout()
         place(row, 4, 4+(i-1)*27, w-28, 25)
     end
     for name, control in pairs(banners) do
-        control.Visible = not isPlay
+        control.Visible = not hideSummon
         place(control, name == "Standard" and 10 or 16+half, 71, half, 27)
         if name == banner then
             control.BackgroundColor3, control.TextColor3 = readyColor, rgb(17,24,35)
         end
     end
-    pityMeter.Visible, targetBox.Visible, route.Visible = not isPlay, not isPlay, not isPlay
+    pityMeter.Visible, targetBox.Visible, route.Visible = not hideSummon, not hideSummon, not hideSummon
     place(pityMeter, 10, 101, w-20, 22)
     place(targetBox, 10, 125, 64, 27)
     place(route, 80, 125, w-90, 27)
@@ -233,7 +266,7 @@ local function layout()
     local width = math.floor((w-32)/3)
     for i, size in ipairs({1,10,50}) do
         local choice = choices[size]
-        choice.Visible = not isPlay
+        choice.Visible = not hideSummon
         place(choice, 10 + (i-1)*(width+6), y-34, width, 27)
         if size == quantity then
             choice.BackgroundColor3, choice.TextColor3 = readyColor, rgb(17,24,35)
@@ -273,10 +306,14 @@ local function status(message)
 end
 local storageState = verified and "FILE VERIFIED" or nil
 local restart = (player.UserId or 0) > 0 and saved.restart or nil
+local cooldown = saved.deadline or 0
+if cooldown <= os.time() or restart == "0" then cooldown = 0 end
 local function savePreferences()
     local data = string.format("v1 %s %d %d %s %d %d %d %d", sourceBanner, sourceSize, styleIndex, page,
         compact and 1 or 0, logOpen and 1 or 0, threshold, switchOn and 1 or 0)
     if restart then data = data .. " resume=" .. restart end
+    data = data .. " cd=" .. tostring(cooldown)
+    data = data .. string.format(" food=%d,%d,%d",food.index,food.craft and 1 or 0,food.eat and 1 or 0)
     settings[key] = data
     if data == verified then
         settings[key .. "_pending"] = nil
@@ -332,7 +369,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V6.3 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V6.4 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -569,7 +606,7 @@ local function nextButton(hud)
         return nil, nil, "Waiting for blue gem balance and " .. batch .. " price"
     end
     if balance < price then
-        return nil, nil, string.format("Waiting for %d blue gems", price)
+        return nil, nil, string.format("Waiting for %d blue gems", price), price
     end
     local mode = autoState(auto)
     -- Keep control of each round until the destination is reached.
@@ -823,6 +860,47 @@ local function observePanel(hud, panel)
     end
 end
 
+-- Close only a unique, visible dismissal control inside the Summon dialog.
+local function closeRoll(hud)
+    local panel = at(hud, "Roll", "panel")
+    if not panel or not isVisible(panel) then return true end
+    if inputBusy() or running(hud) or readResults(hud, true) then return false end
+    local close
+    for _, b in ipairs(panel:GetDescendants()) do
+        if b:IsA("GuiButton") and isVisible(b) and b.Active and b.Interactable then
+            local name = b.Name:lower():gsub("[_%- ]","")
+            local caption = textOf(b)
+            if name == "close" or name == "closebutton" or name == "closebtn"
+                or name == "btnclose" or name == "x" or caption == "X" or caption == "×" then
+                if close then return false end
+                close = b
+            end
+        end
+    end
+    if not close or close.AbsoluteSize.X < 8 or close.AbsoluteSize.Y < 8
+        or not overButton(close, buttonCenter(close)) then return false end
+    local ok = pcall(firesignal, close.Activated, nil, 1)
+    log(ok and "Summon close requested" or "Close unavailable")
+    return true
+end
+
+local function beginCooldown(hud, price)
+    cooldown = os.time() + 3600
+    launch = {closeUntil = os.clock() + 8}
+    gui:SetAttribute("SummonStep", nil)
+    action.Interactable, action.Text = true, "CANCEL COOLDOWN"
+    targetBox.TextEditable = false
+    savePreferences()
+    log("Low gems / need " .. price .. " / cooldown 1 hour")
+end
+
+local function checkFunds(hud)
+    local panel, _, pull = summonButtons(hud)
+    if not panel or not pull or not isVisible(pull) then return end
+    local price, balance = blueGemQuote(hud, pull)
+    if price and balance and balance < price then return price end
+end
+
 local function checkActive(hud)
     local now = os.clock()
     if not hud or now < nextStatusCheck then return end
@@ -833,6 +911,8 @@ local function checkActive(hud)
         return
     end
     local off = autoState(at(hud, "Roll", "panel", "AutoSummon")) == "AUTO SUMMON: OFF"
+    local need = off and restart == "1" and checkFunds(hud)
+    if need then beginCooldown(hud, need); return end
     if off or now - lastActive >= 5 then
         if off then
             gui:SetAttribute("SummonStep", "stopped")
@@ -1002,7 +1082,18 @@ local function launchTick(hud)
     end
 
     if not launch.nextAt and not planRound(hud) then return end
-    local step, button, message = nextButton(hud)
+    local step, button, message, need = nextButton(hud)
+    if need then
+        launch.candidate = nil
+        if launch.lowPrice ~= need then
+            launch.lowPrice, launch.lowSince = need, os.clock()
+        elseif os.clock() - launch.lowSince >= 1 then
+            beginCooldown(hud, need)
+            return
+        end
+    else
+        launch.lowPrice = nil
+    end
     if not step then
         status(message)
         launch.candidate = nil
@@ -1149,6 +1240,12 @@ action.Activated:Connect(function()
         if switchOn and not editPity() then return end
         startLaunch(nil)
         if launch then rememberStart(true) end
+    elseif cooldown > 0 then
+        cooldown = 0
+        restore.Text = "APL  +"
+        gui:SetAttribute("SummonStep", "stopped")
+        rememberStart(false)
+        finishLaunch("Cooldown cancelled. Auto off.")
     elseif action.Text == "STOP REPEAT" then
         gui:SetAttribute("SummonStep", "stopped")
         rememberStart(false)
@@ -1182,6 +1279,7 @@ local function navigate(target, minimized)
     if panel.Visible then renderLog() end
 end
 summonTab.Activated:Connect(function() navigate("Summon", false) end)
+food.tab.Activated:Connect(function() navigate("Food", false) end)
 playTab.Activated:Connect(function() navigate("Play", false) end)
 minimize.Activated:Connect(function() navigate(page, true) end)
 restore.Activated:Connect(function() navigate(page, false) end)
@@ -1201,7 +1299,12 @@ gui:SetAttribute("SummonStep", previousStep)
 if restart then log("Auto resume | " .. (restart == "1" and "ON" or "OFF") .. " / " .. source) end
 local autoDefault = mode == "auto" or settings.MyRobloxHubAutoSummon == true
 if restart == "1" or (restart == nil and autoDefault) then
-    if previousStep == "active" then
+    if cooldown > os.time() then
+        launch = {}
+        action.Text = "CANCEL COOLDOWN"
+        targetBox.TextEditable = false
+        log("Cooldown restored")
+    elseif previousStep == "active" then
         status("Checking previous Auto state")
         action.Interactable = false
         action.Text = "CHECKING GAME"
@@ -1217,6 +1320,258 @@ if restart == "1" or (restart == nil and autoDefault) then
             rememberStart(true)
         end
     end
+end
+
+-- Food reads the visible Kitchen only. A request remains pending until the
+-- selected row changes, even when an animation takes several seconds.
+do
+    local function note(t)
+        if food.state.Text ~= t then food.state.Text=t; log("Food | "..t) end
+    end
+    local function changed()
+        if food.pending and not (food.craft or food.eat) then food.pending=nil end
+        food.nextAt,food.last,food.tries=0,nil,0
+        layout()
+        savePreferences()
+        note((food.craft or food.eat) and ("Ready / "..dishes[food.index]) or "Kitchen idle")
+    end
+    local function selectDish(delta)
+        if food.craft or food.eat then note("Turn off both switches to change food"); return end
+        food.index=(food.index-1+delta)%#dishes+1
+        changed()
+    end
+    food.back.Activated:Connect(function() selectDish(-1) end)
+    food.forward.Activated:Connect(function() selectDish(1) end)
+    food.cook.Activated:Connect(function() food.craft=not food.craft; changed() end)
+    food.use.Activated:Connect(function() food.eat=not food.eat; changed() end)
+    local function scanText(root)
+        local list={}
+        for _,v in ipairs(root:GetDescendants()) do
+            local t=rewardText(v)
+            if v:IsA("TextBox") and isVisible(v) then t=v.Text end
+            if t~="" then list[#list+1]={v=v,t=t} end
+        end
+        return list
+    end
+    local function owner(v,root)
+        while v and v~=root do
+            if v:IsA("GuiButton") then return v end
+            v=v.Parent
+        end
+    end
+    local function button(list,root,a,b)
+        local found
+        for _,r in ipairs(list) do
+            if r.t==a or r.t==b then
+                local obj=owner(r.v,root)
+                if obj and found and obj~=found then return nil end
+                found=obj or found
+            end
+        end
+        return found
+    end
+    local function has(list,t)
+        for _,r in ipairs(list) do if r.t==t then return true end end
+    end
+    local function kitchen(list,hud)
+        for _,r in ipairs(list) do
+            if r.t=="KITCHEN" then
+                local p=r.v.Parent
+                while p and p~=hud do
+                    local sub=scanText(p)
+                    if has(sub,"FOOD BAG") and has(sub,"RECIPES") then return p,sub end
+                    p=p.Parent
+                end
+            end
+        end
+    end
+    local function send(obj,label,kind,before)
+        if not obj or not obj.Active or not obj.Interactable or not isVisible(obj)
+            or obj.AbsoluteSize.X<8 or obj.AbsoluteSize.Y<8 or not overButton(obj,buttonCenter(obj)) then
+            note("Waiting for "..label)
+            return
+        end
+        if food.last==obj and os.clock()-food.sent<4 then return end
+        if food.last==obj and food.tries>=2 then note("Check "..label); food.nextAt=os.clock()+30; return end
+        food.tries=food.last==obj and food.tries+1 or 1
+        food.last,food.sent=obj,os.clock()
+        if kind then food.pending={kind=kind,before=before} end
+        local ok=pcall(firesignal,obj.Activated,nil,1)
+        note(ok and label or ("Could not activate "..label))
+    end
+    local function findRow(root,list,name)
+        for _,r in ipairs(list) do
+            if r.t==name then
+                local p=r.v.Parent
+                while p and p~=root do
+                    local sub=scanText(p)
+                    local bag,stock
+                    for _,v in ipairs(sub) do
+                        local n=v.t:match("^X%s*([%d,]+)%s+IN BAG$")
+                        local m=v.t:match("^IN BAG:%s*([%d,]+)$")
+                        if n or m then
+                            if stock then return end
+                            bag,stock=n~=nil,numberFrom(n or m)
+                        end
+                    end
+                    if stock then return p,sub,stock,bag,owner(r.v,root) end
+                    p=p.Parent
+                end
+            end
+        end
+    end
+    local function recipeReady(root,cook,name)
+        local p=cook and cook.Parent
+        while p and p~=root do
+            local sub=scanText(p)
+            if has(sub,name) and has(sub,"NEEDED") and has(sub,"OWNED") then
+                for _,r in ipairs(sub) do
+                    if r.t:find("IN BAG",1,true) then return false end
+                end
+                local minus,plus
+                for _,r in ipairs(sub) do
+                    if r.t=="-" or r.t=="−" then minus=r.v end
+                    if r.t=="+" then plus=r.v end
+                end
+                if minus and plus and has(sub,"MAX") then
+                    local mx,my=buttonCenter(minus)
+                    local px,py=buttonCenter(plus)
+                    if px>mx and math.abs(py-my)<20 then
+                        for _,r in ipairs(sub) do
+                            if numberFrom(r.t) then
+                                local x,y=buttonCenter(r.v)
+                                if x>mx and x<px and math.abs(y-my)<20 then return r.t=="1" end
+                            end
+                        end
+                    end
+                end
+                for _,r in ipairs(sub) do
+                    if r.t=="+" or r.t=="MAX" then
+                        local group=r.v.Parent
+                        while group and group~=p.Parent do
+                            local controls=scanText(group)
+                            if has(controls,"MAX") and has(controls,"+") then
+                                local count=0
+                                for _,c in ipairs(controls) do
+                                    if numberFrom(c.t) then
+                                        if c.t~="1" then return false end
+                                        count=count+1
+                                    end
+                                end
+                                return count==1
+                            end
+                            group=group.Parent
+                        end
+                    end
+                end
+            end
+            p=p.Parent
+        end
+        return false
+    end
+    local function rest(root,why,seconds)
+        if food.opened then
+            for _,obj in ipairs(root:GetDescendants()) do
+                if obj:IsA("GuiButton") and isVisible(obj) and
+                    (obj.Name:lower()=="close" or obj.Name:lower()=="closebutton" or textOf(obj)=="X") then
+                    send(obj,"Closing Kitchen")
+                    break
+                end
+            end
+        end
+        food.opened,food.last,food.nextAt=false,nil,os.clock()+seconds
+        note(why)
+    end
+    function food.tick(hud)
+        if not (food.craft or food.eat) or not hud or os.clock()<food.nextAt then return end
+        food.nextAt=os.clock()+1
+        if inputBusy() or type(firesignal)~="function" then note("Waiting for game input"); return end
+        local roll=at(hud,"Roll","panel")
+        if roll and isVisible(roll) then note("Waiting for Summon to close"); return end
+        local all=scanText(hud)
+        local root,list=kitchen(all,hud)
+        if not root then
+            if food.pending then note("Check Kitchen / pending result"); return end
+            for _,t in ipairs({"KITCHEN","UPGRADES","UPGRADE","HEROES"}) do
+                local obj=button(all,hud,t)
+                if obj then
+                    if t=="UPGRADE" or t=="UPGRADES" then
+                        if not has(all,"HEROES") then note("Waiting for Heroes"); return end
+                    end
+                    food.opened=true
+                    send(obj,"Opening "..t)
+                    return
+                end
+            end
+            note("Heroes > Upgrade > Kitchen")
+            return
+        end
+        local name=dishes[food.index]
+        local row,sub,stock,bag,card=findRow(root,list,name)
+        local idle=has(list,"NO FOOD ON")
+        if food.pending then
+            local q=food.pending
+            if stock and ((q.kind=="cook" and stock>q.before) or (q.kind=="eat" and stock<q.before)) then
+                food.pending,food.last=nil,nil
+                if q.kind=="eat" then rest(root,"Ate "..name,60); return end
+                note("Cooked "..name)
+            else
+                if os.clock()-food.sent>15 then
+                    note("Check "..q.kind.." / toggle to retry")
+                else
+                    note("Waiting for "..q.kind.." confirmation")
+                end
+            end
+            return
+        end
+        if not row then
+            if not has(list,"COOK") then send(button(list,root,"RECIPES"),"RECIPES")
+            else note("Find "..name.." in Kitchen") end
+            return
+        end
+        if stock==0 and food.craft then
+            if bag then send(button(list,root,"RECIPES"),"RECIPES"); return end
+            local cook=button(list,root,"COOK")
+            if not recipeReady(root,cook,name) then
+                if card and food.last~=card then send(card,"Select "..name)
+                else note("Check recipe / set quantity to 1") end
+                return
+            end
+            if not cook.Active or not cook.Interactable then
+                rest(root,"Cook unavailable / check ingredients",60)
+                return
+            end
+            send(cook,"Cook 1 "..name,"cook",stock)
+        elseif stock>0 and food.eat and idle then
+            if not bag then send(button(list,root,"FOOD BAG"),"FOOD BAG"); return end
+            send(button(sub,row,"EAT"),"Eat "..name,"eat",stock)
+        else
+            rest(root,name.." x"..stock..(idle and " / Ready" or " / Waiting for NO FOOD ON"),60)
+        end
+    end
+end
+
+local function cooldownTick(hud)
+    local left = cooldown - os.time()
+    if left <= 0 then
+        cooldown = 0
+        restore.Text = "APL  +"
+        savePreferences()
+        log("Cooldown finished / checking gems")
+        startLaunch(nil)
+        return
+    end
+    if launch.closeUntil then
+        if os.clock() > launch.closeUntil then
+            log("Close button not confirmed / cooldown continues")
+            launch.closeUntil = nil
+        elseif hud and closeRoll(hud) then
+            launch.closeUntil = nil
+        end
+    end
+    local clock = string.format("%02d:%02d:%02d", math.floor(left/3600), math.floor(left/60)%60, left%60)
+    notice.Text = "Low gems / " .. clock
+    restore.Text = "APL   /   " .. clock .. "   +"
 end
 
 task.defer(function()
@@ -1236,7 +1591,7 @@ task.defer(function()
         elseif waiting then
             -- Keep the existing summon worker paused until the modal disappears.
         elseif launch then
-            local ok, failure = pcall(launchTick, hud)
+            local ok, failure = pcall(cooldown > 0 and cooldownTick or launchTick, hud)
             if not ok then
                 warn("[Summon] " .. tostring(failure))
                 finishLaunch("Input failed. See console for details.")
@@ -1250,6 +1605,14 @@ task.defer(function()
             if (step == "pull" or step == "active") and running(hud) then
                 logQuote(hud, "Late Auto")
                 showActive()
+            end
+        end
+        if ready and not waiting and (not launch or (cooldown > 0 and not launch.closeUntil)) then
+            local ok,err=pcall(food.tick,hud)
+            if not ok then
+                food.nextAt=os.clock()+30
+                food.state.Text="Kitchen scan failed"
+                log("Food | "..tostring(err))
             end
         end
         local roll = at(hud, "Roll", "panel")
