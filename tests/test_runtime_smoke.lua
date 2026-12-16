@@ -419,6 +419,61 @@ check('Food opens Heroes then Upgrade then Kitchen',function()
     f:advance(95)
     assert(table.concat(f.clicks,',')=='Heroes,Upgrade,Kitchen,Fish,Cook',table.concat(f.clicks,','))
 end)
+check('both food switches retain navigation when Heroes disappears and Upgrade loads late',function()
+    for _,variant in ipairs({'label','sibling','named','thai','generic'}) do
+        local f=kitchenFixture()
+        local hud=f.kitchen.Parent
+        local heroes=f.foodButton(hud,'Tab_heroes','HEROES',745,90)
+        local panel=f.makeFood('Frame','HeroesPanel',hud.Parent)
+        local tab=f.makeFood('Frame','Tabs',panel)
+        local upgrade=f.foodButton(tab,variant=='named' and 'Tab_upgrades' or 'tab_off','UPGRADE',845,90)
+        if variant=='generic' then tab.Name='Frame'; upgrade.Name='Button' end
+        if variant=='sibling' then upgrade.caption.Parent=tab; upgrade.caption.Active=false; upgrade.caption.BackgroundTransparency=1 end
+        if variant=='named' then upgrade.caption.Text='' end
+        if variant=='thai' then upgrade.caption.Text='อัปเกรด' end
+        local open=f.foodButton(panel,'Kitchen','KITCHEN',945,90)
+        f.kitchen.Visible,panel.Visible,open.Visible=false,false,false
+        local orig=f.env.firesignal
+        f.env.firesignal=function(ev,...)
+            orig(ev,...)
+            if ev==heroes.Activated then heroes.Visible=false
+            elseif ev==upgrade.Activated then open.Visible=true; tab.Visible=false
+            elseif ev==open.Activated then f.kitchen.Visible=true; panel.Visible=false end
+        end
+        f:boot()
+        f:button('FOOD').Activated:Fire()
+        f:button('AUTO CRAFT   OFF').Activated:Fire()
+        f:advance(3)
+        f:button('AUTO EAT   OFF').Activated:Fire()
+        f:advance(50)
+        assert(#f.clicks==1)
+        panel.Visible=true
+        f:advance(120)
+        assert(table.concat(f.clicks,',')=='Tab_heroes,'..upgrade.Name..',Kitchen,Fish,Cook,Bag,EatFish',variant..' '..table.concat(f.clicks,','))
+    end
+end)
+check('Food never toggles Heroes closed while waiting for an unblocked navigation tab',function()
+    local f=kitchenFixture()
+    local hud=f.kitchen.Parent
+    f.kitchen.Visible=false
+    f.foodButton(hud,'Tab_heroes','HEROES',745,90)
+    local panel=f.makeFood('Frame','Heroes',hud)
+    local tab=f.foodButton(panel,'UpgradeTab','UPGRADE',845,90)
+    local card=f.makeFood('Frame','HeroCard',panel)
+    f.foodButton(card,'Upgrade','UPGRADE',945,90)
+    panel.Visible=false
+    f:boot()
+    f:button('FOOD').Activated:Fire()
+    f:button('AUTO CRAFT   OFF').Activated:Fire()
+    f:advance(55)
+    panel.Visible=true
+    f.blocked=tab
+    f:advance(35)
+    assert(table.concat(f.clicks,',')=='Tab_heroes')
+    f.blocked=nil
+    f:advance(70)
+    assert(table.concat(f.clicks,',')=='Tab_heroes,UpgradeTab')
+end)
 check('Kitchen cooks one then eats only selected food and persists both flags',function()
     local files={}
     local f=kitchenFixture(files)
@@ -768,7 +823,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V6.5 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V6.6 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -817,7 +872,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V6.5 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V6.6 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)

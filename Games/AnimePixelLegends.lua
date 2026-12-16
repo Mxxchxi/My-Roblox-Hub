@@ -194,7 +194,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V6.5"
+    title.Text = "APL   /   V6.6"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -369,7 +369,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V6.5 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V6.6 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1381,7 +1381,9 @@ do
         if food.state.Text ~= t then food.state.Text=t; log("Food | "..t) end
     end
     local function changed()
-        if food.pending and not (food.craft or food.eat) then food.pending=nil end
+        if not (food.craft or food.eat) then
+            food.pending,food.step,food.opened,food.since,food.reported=nil,nil,nil,nil,nil
+        end
         food.nextAt,food.last,food.tries=0,nil,0
         layout()
         savePreferences()
@@ -1450,6 +1452,7 @@ do
         if kind then food.pending={kind=kind,before=before} end
         local ok=pcall(firesignal,obj.Activated,nil,1)
         note(ok and label or ("Could not activate "..label))
+        return ok
     end
     local function findRow(root,list,name)
         for _,r in ipairs(list) do
@@ -1534,30 +1537,114 @@ do
         food.opened,food.last,food.nextAt=false,nil,os.clock()+seconds
         note(why)
     end
+    -- Follow visible navigation controls across sibling screens under RollBrawl.
+    -- Never send Heroes again just because the next screen has not loaded yet.
+    local aliases={
+        HEROES=1,HERO=1,["ฮีโร่"]=1,["ฮีโร"]=1,["วีรบุรุษ"]=1,
+        UPGRADE=2,UPGRADES=2,["อัปเกรด"]=2,["อัพเกรด"]=2,
+        KITCHEN=3,["ครัว"]=3,["ห้องครัว"]=3,
+    }
+    local stages={"Heroes","Upgrade","Kitchen","Recipes"}
+    local function navKey(t)
+        return t:upper():gsub("[%s_%-]+",""):gsub("[!>]+$","")
+    end
+    local function navigateFood(root,all,hud)
+        local step=food.step or 1
+        local choices,score,ambiguous,blocked={},{},{},{}
+        local function offer(obj,n,weight)
+            if not n or n<step or not obj or not obj:IsA("GuiButton") or not isVisible(obj)
+                or not obj.Active or not obj.Interactable or obj.AbsoluteSize.X<8 or obj.AbsoluteSize.Y<8 then return end
+            local key=navKey(obj.Name)
+            local parent=navKey(obj.Parent.Name)
+            if n==2 then
+                -- Prefer navigation tabs over upgrade actions on individual hero cards.
+                local tab=key:find("TAB",1,true) or parent:find("TAB",1,true)
+                    or key:find("MENU",1,true) or parent:find("MENU",1,true)
+                local group=obj.Parent
+                local heroPanel=false
+                while group and group~=root and group~=hud do
+                    local g=navKey(group.Name)
+                    if g:find("CARD",1,true) or g:find("PURCHASE",1,true) or g:find("SHOP",1,true)
+                        or g:find("DETAIL",1,true) or g:find("CONFIRM",1,true) then return end
+                    if g:find("HEROES",1,true) or g=="HERO" then heroPanel=true end
+                    group=group.Parent
+                end
+                if not tab and not heroPanel and (key~="UPGRADE" and key~="UPGRADES" and key~="UPGRADEBUTTON"
+                    and key~="BTNUPGRADE" and key~="UPGRADEBTN") then return end
+                if not tab and not heroPanel and step==1 and not has(all,"HEROES") then return end
+                for _,item in ipairs(scanText(obj)) do
+                    if item.t:find("%d") or item.t:find("COST",1,true) then return end
+                end
+                if tab then weight=weight+5 end
+            end
+            if not overButton(obj,buttonCenter(obj)) then blocked[n]=true; return end
+            if not score[n] or weight>score[n] then
+                choices[n],score[n],ambiguous[n]=obj,weight,false
+            elseif weight==score[n] and choices[n]~=obj then ambiguous[n]=true end
+        end
+        for _,r in ipairs(all) do
+            local n=aliases[navKey(r.t)]
+            if n and n>=step then
+                local obj=owner(r.v,root)
+                if obj then offer(obj,n,3)
+                elseif r.v.Parent~=hud and r.v.Parent~=root then
+                    local wrap=r.v.Parent
+                    local inner=openerInside(wrap)
+                    if inner and (inner:IsDescendantOf(r.v) or navKey(wrap.Name):find("TAB",1,true)
+                        or navKey(wrap.Name):find(navKey(r.t),1,true)) then
+                        offer(inner,n,2)
+                    end
+                end
+            end
+        end
+        for _,obj in ipairs(root:GetDescendants()) do
+            if obj:IsA("GuiButton") and isVisible(obj) then
+                local key=navKey(obj.Name)
+                local short=key:gsub("^TAB",""):gsub("^BTN",""):gsub("BUTTON$",""):gsub("BTN$",""):gsub("TAB$","")
+                local n=aliases[short]
+                if n and (textOf(obj)=="" or aliases[navKey(textOf(obj))]==n) then offer(obj,n,1) end
+            end
+        end
+        for n=3,step,-1 do
+            if ambiguous[n] then note("Multiple "..stages[n].." controls"); return end
+            if choices[n] then
+                if send(choices[n],"Opening "..stages[n]) then
+                    food.step,food.opened,food.since=n+1,true,os.clock()
+                    log("Food | "..stages[n].." > "..stages[n+1].." / "..choices[n].Name)
+                end
+                return
+            end
+            if blocked[n] then note(stages[n].." is covered"); return end
+        end
+        note("Waiting for "..stages[step])
+        if food.since and os.clock()-food.since>6 and food.reported~=step then
+            food.reported=step
+            local seen={}
+            for _,r in ipairs(all) do
+                if owner(r.v,root) and (r.t:find("UPGRAD",1,true) or r.t:find("KITCH",1,true)
+                    or r.t:find("HERO",1,true) or aliases[navKey(r.t)]) then
+                    seen[#seen+1]=r.v.Parent.Name.." / "..r.t:sub(1,36)
+                    if #seen==6 then break end
+                end
+            end
+            log("Food | Waiting for "..stages[step].." | "..table.concat(seen,", "))
+        end
+    end
     function food.tick(hud)
         if not (food.craft or food.eat) or not hud or os.clock()<food.nextAt then return end
         food.nextAt=os.clock()+1
         if inputBusy() or type(firesignal)~="function" then note("Waiting for game input"); return end
         local roll=at(hud,"Roll","panel")
         if roll and isVisible(roll) then note("Waiting for Summon to close"); return end
-        local all=scanText(hud)
-        local root,list=kitchen(all,hud)
+        local screen=at(playerGui,"RollBrawl") or hud
+        local all=scanText(screen)
+        local root,list=kitchen(all,screen)
         if not root then
             if food.pending then note("Check Kitchen / pending result"); return end
-            for _,t in ipairs({"KITCHEN","UPGRADES","UPGRADE","HEROES"}) do
-                local obj=button(all,hud,t)
-                if obj then
-                    if t=="UPGRADE" or t=="UPGRADES" then
-                        if not has(all,"HEROES") then note("Waiting for Heroes"); return end
-                    end
-                    food.opened=true
-                    send(obj,"Opening "..t)
-                    return
-                end
-            end
-            note("Heroes > Upgrade > Kitchen")
+            navigateFood(screen,all,hud)
             return
         end
+        food.step,food.since,food.reported=nil,nil,nil
         local name=dishes[food.index]
         local row,sub,stock,bag,card=findRow(root,list,name)
         local idle=has(list,"NO FOOD ON")
