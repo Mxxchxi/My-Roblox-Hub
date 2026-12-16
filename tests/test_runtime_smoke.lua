@@ -400,7 +400,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V5.5 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V5.6 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -449,7 +449,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V5.5 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V5.6 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -523,6 +523,63 @@ check('a deduction without an Auto indicator is not treated as running',function
     f:advance(110)
     assert(f.message.Text:find('decreased') and #f.clicks == 1)
     assert(f.hub:GetAttribute('SummonStep') == 'pull')
+end)
+local function repeatFixture(n)
+    local f = summonFixture()
+    f.roll.Visible, f.lag = true, true
+    f.auto.caption.Text = 'AUTO: PICK A SUMMON'
+    local function child(parent, kind, name)
+        local obj = f.env.Instance.new(kind)
+        obj.Name, obj.Parent = name, parent
+        return obj
+    end
+    f.pity = child(child(child(f.page,'Frame','Pity'),'Frame','bar'),'TextLabel','Label')
+    f.pity.Text, f.balance.Text = '1,180 / 5,000', '37,948'
+    f:boot((oneLineAuto:gsub('%("auto"%)','("auto",' .. n .. ')')))
+    f:advance(8)
+    assert(table.concat(f.clicks) == 'Pull' .. n)
+    return f, child
+end
+check('Pity confirms repeated batches without animation, partial refunds and stop',function()
+    for _, n in ipairs({1,10,50}) do
+        local f = repeatFixture(n)
+        for i=1,3 do
+            f.balance.Text = tostring(37948 - i*n*80)
+            f.pity.Text = tostring(1180+i*n) .. ' / 5,000'
+            f:advance(22)
+            assert(#f.clicks == i+1)
+        end
+        f.pity.Text = tostring(1180+4*n) .. ' / 5,000'
+        f:advance(3)
+        f:button('STOP REPEAT').Activated:Fire()
+        f:advance(120)
+        assert(#f.clicks == 4)
+    end
+end)
+check('native Auto takeover, wrong pity increment and price changes prevent repetition',function()
+    for _, reason in ipairs({'native','wrong','price','reload','poor'}) do
+        local f = repeatFixture(10)
+        f.pity.Text = reason == 'wrong' and '1,181 / 5,000' or '1,190 / 5,000'
+        f:advance(2)
+        if reason == 'native' then f.auto.caption.Text = 'STOP AUTO (1)' end
+        if reason == 'price' then f.pull.caption.Text = 'x10 15,000' end
+        if reason == 'reload' then f:boot(oneLineAuto) end
+        if reason == 'poor' then f.balance.Text = '999' end
+        f:advance(120)
+        assert(#f.clicks == 1, reason)
+    end
+end)
+check('complete visible results allow another round only after closing',function()
+    local f, child = repeatFixture(1)
+    local root = child(f.roll.Parent.Parent, 'TextButton','Results')
+    child(root,'TextLabel','Label').Text = 'TAP TO CLOSE'
+    local grid = child(root,'Frame','PullGrid')
+    child(child(grid,'Frame','Pull_1'),'TextLabel','PullName').Text = 'Example'
+    f:advance(30)
+    assert(#f.clicks == 1)
+    root.Visible = false
+    f:advance(12)
+    assert(#f.clicks == 2)
 end)
 check('late STOP AUTO counters after timeout are observed without reissuing x10',function()
     local f = summonFixture()

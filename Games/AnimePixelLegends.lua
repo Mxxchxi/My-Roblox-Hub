@@ -94,7 +94,7 @@ local function layout()
     local tall = styleIndex == 5
     local h = ({110,128,120,106,152})[styleIndex] + 34
     gui:SetAttribute("Quantity", quantity)
-    title.Text = "SUMMON  /  " .. batch .. "  V5.5"
+    title.Text = "SUMMON  /  " .. batch .. "  V5.6"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -184,7 +184,7 @@ clear.Activated:Connect(function()
     renderLog()
 end)
 layout()
-log("V5.5 ready  /  Standard " .. batch .. "  /  Blue gems")
+log("V5.6 ready  /  Standard " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -317,8 +317,7 @@ local function refresh(hud)
     lastGrid = grid
 end
 
--- Only start the game's own repeat mode. Once the selected button has been clicked,
--- wait for the game's acknowledgement, even across a Loader rerun.
+-- Native Auto takes priority. Only verified rounds can schedule another purchase.
 local input = game:GetService("UserInputService")
 local guiService = game:GetService("GuiService")
 local focused = isrbxactive or isgameactive
@@ -527,6 +526,24 @@ local function logQuote(hud, stage)
     return balance
 end
 
+local function readPity(roll)
+    local label = visibleText(at(roll, "FeaturedPage", "Pity", "bar", "Label"))
+    if not label then return end
+    local value, cap = label:match("^%s*([%d,]+)%s*/%s*([%d,]+)%s*$")
+    local n, limit = numberFrom(value), numberFrom(cap)
+    if n and limit and n <= limit and limit > 0 then return n, limit end
+end
+
+local function roundConfirmed(roll, hud)
+    if not launch.price then return end -- previous Loader has no trusted baseline
+    if readResults(hud) then return "results" end
+    local current, cap = readPity(roll)
+    if current and launch.pity and cap == launch.cap
+        and current - launch.pity == quantity then
+        return "Pity " .. launch.pity .. " -> " .. current
+    end
+end
+
 local function launchTick(hud)
     if not hud then
         status("Waiting for the game HUD")
@@ -538,13 +555,39 @@ local function launchTick(hud)
         return
     end
     local sent = gui:GetAttribute("SummonStep")
-    if sent == "pull" then
-        local _, _, pull, auto = summonButtons(hud)
+    if launch.nextAt then
+        if os.clock() < launch.nextAt then return end
+        if readResults(hud, true) then
+            status("Waiting for results to close")
+            launch.candidate = nil
+            return
+        end
+        local roll, _, pull = summonButtons(hud)
+        if not pull or not isVisible(pull) then
+            status("Waiting for Standard " .. batch)
+            launch.candidate = nil
+            return
+        end
+        local price = blueGemQuote(hud, pull)
+        if price and price ~= launch.price then
+            gui:SetAttribute("SummonStep", "stopped")
+            finishLaunch("Price changed. Repeat stopped.")
+            return
+        end
+        if sent == "pull" then sent = nil end
+    elseif sent == "pull" then
+        local roll, _, pull, auto = summonButtons(hud)
         local _, balance = blueGemQuote(hud, pull)
-        if not launch.result and readResults(hud) then
-            launch.result = true
-            status(batch .. " results visible. Checking Auto.")
-        elseif not launch.result and not launch.changed and launch.before and balance and balance < launch.before then
+        local evidence = roundConfirmed(roll, hud)
+        if evidence then
+            local completed = (launch.completed or 0) + 1
+            logQuote(hud, "Confirmed")
+            status("Round " .. completed .. " " .. batch .. " | " .. evidence)
+            launch = {completed = completed, price = launch.price, nextAt = os.clock() + 1.5}
+            -- Keep "pull" on the GUI until a new round starts. Reloads must
+            -- never replay the previous action without its confirmation.
+            return
+        elseif not launch.changed and launch.before and balance and balance < launch.before then
             launch.changed = true
             logQuote(hud, "Change")
             status("Gems decreased. No results seen yet.")
@@ -552,9 +595,7 @@ local function launchTick(hud)
         if os.clock() - launch.sentAt > 12 then
             logQuote(hud, "12s")
             log("Auto label: " .. (textOf(auto) ~= "" and textOf(auto) or "hidden"))
-            if launch.result then
-                finishLaunch(batch .. " results visible. Auto unconfirmed.")
-            elseif launch.changed then
+            if launch.changed then
                 finishLaunch("Gems decreased. " .. batch .. " unconfirmed.")
             elseif launch.before and balance == launch.before then
                 finishLaunch("Gems unchanged. " .. batch .. " unconfirmed.")
@@ -615,11 +656,14 @@ local function launchTick(hud)
             finishLaunch("Previous results still open. No " .. batch .. " requested.")
             return
         end
+        launch.price = blueGemQuote(hud, button)
+        launch.pity, launch.cap = readPity(at(hud, "Roll", "panel"))
         launch.before = logQuote(hud, "Before")
+        launch.nextAt = nil
     end
     if not focused() or not gui.Parent then return end
     setStep(step)
-    if step == "pull" then action.Text = "CHECKING GAME" end
+    if step == "pull" then action.Text = "STOP REPEAT" end
     -- One visible button event per step. A timeout never triggers a second purchase.
     local ok, err = pcall(firesignal, button.Activated, nil, 1)
     if ok and step == "pull" then
@@ -673,6 +717,9 @@ action.Activated:Connect(function()
     if not action.Interactable then return end
     if not launch then
         startLaunch(nil)
+    elseif action.Text == "STOP REPEAT" then
+        gui:SetAttribute("SummonStep", "stopped")
+        finishLaunch("Repeat stopped. Check native Auto in game.")
     elseif gui:GetAttribute("SummonStep") ~= "pull" then
         gui:SetAttribute("SummonStep", "cancelled")
         finishLaunch("Launch cancelled. Check Auto in game.")
