@@ -234,15 +234,10 @@ local function summonFixture()
     f.env.isrbxactive = function() return f.focused end
     f.env.firesignal = function(event, input, count)
         local obj
-        if event == f.pull.MouseButton1Click then
-            assert(input == nil and count == nil)
-            obj = f.pull
-        else
-            assert(input == nil and count == 1)
-            for _, candidate in pairs(buttons) do
-                if event == candidate.Activated then obj = candidate end
-            end
-            assert(obj ~= f.pull)
+        assert(event ~= f.pull.MouseButton1Click, 'unexpected legacy click')
+        assert(input == nil and count == 1)
+        for _, candidate in pairs(buttons) do
+            if event == candidate.Activated then obj = candidate end
         end
         if f.failure then error("event unavailable") end
         table.insert(f.clicks, obj and obj.Name or 'miss')
@@ -364,7 +359,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V5.2 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V5.3 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -411,7 +406,9 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('NEWER').Activated:Fire()
     assert(row.Text:find('confirmed by game'))
     f:button('COPY').Activated:Fire()
-    assert(copied:find('V5.2 ready') and copied:find('confirmed by game'))
+    local _, attempts = copied:gsub('Pull10 Activated attempted', '')
+    assert(attempts == 1, copied)
+    assert(copied:find('V5.3 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)

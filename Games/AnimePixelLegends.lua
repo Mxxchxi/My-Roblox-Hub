@@ -47,7 +47,7 @@ local function place(view, x, y, w, h)
     view.Size = UDim2.fromOffset(w, h)
 end
 local launcher = make("Frame", "AutoSummon", gui)
-local title = make("TextLabel", "Title", launcher, "SUMMON  /  x10   V5.2")
+local title = make("TextLabel", "Title", launcher, "SUMMON  /  x10   V5.3")
 title.TextXAlignment = Enum.TextXAlignment.Left
 local style = make("TextButton", "Style", launcher, "")
 local notice = make("TextLabel", "Status", launcher, "Uses blue gems until stopped in game")
@@ -160,7 +160,7 @@ clear.Activated:Connect(function()
     renderLog()
 end)
 layout()
-log("V5.2 ready  /  Standard x10  /  Blue gems")
+log("V5.3 ready  /  Standard x10  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -567,15 +567,11 @@ local function launchTick(hud)
     end
     if not focused() or not gui.Parent then return end
     setStep(step)
-    local ok, err
-    if step == "pull" then
-        action.Text = "CHECKING GAME"
-        -- One visible Standard button event only. Never send a second
-        -- event on a timeout: the first purchase may still complete.
-        ok, err = pcall(firesignal, button.MouseButton1Click)
-        if ok then status("x10 click attempted. Checking game.") end
-    else
-        ok, err = pcall(firesignal, button.Activated, nil, 1)
+    if step == "pull" then action.Text = "CHECKING GAME" end
+    -- One visible button event per step. A timeout never triggers a second purchase.
+    local ok, err = pcall(firesignal, button.Activated, nil, 1)
+    if ok and step == "pull" then
+        status("Pull10 Activated attempted. Checking game.")
     end
     if not ok then
         warn("[Summon] " .. tostring(err))
