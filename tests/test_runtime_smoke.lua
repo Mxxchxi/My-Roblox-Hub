@@ -258,7 +258,7 @@ local function summonFixture()
         elseif obj == f.limitedTab then f.page.Visible, f.limited.Visible = false, true
         elseif obj.Parent == f.limited then f.selected = obj; if not f.lag then f.stop.Visible = true end
         elseif obj == f.auto and not f.lag then f.auto.caption.Text = 'AUTO: PICK A SUMMON'
-        elseif (obj == f.pull or obj == f.single or obj == f.large) and not f.lag then f.stop.Visible = true end
+        elseif (obj == f.pull or obj == f.single or obj == f.large) and not f.lag and f.auto.caption.Text == 'AUTO: PICK A SUMMON' then f.stop.Visible = true end
     end
     function f:boot(bootstrap)
         local first = #self.tasks + 1
@@ -515,7 +515,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V5.9 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V6.0 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -564,7 +564,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V5.9 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V6.0 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -638,6 +638,64 @@ check('a deduction without an Auto indicator is not treated as running',function
     f:advance(110)
     assert(f.message.Text:find('decreased') and #f.clicks == 1)
     assert(f.hub:GetAttribute('SummonStep') == 'pull')
+end)
+local function pityFixture(value, n, target, files)
+    local f = preferencesFixture(files or {})
+    f.roll.Visible = true
+    local function make(parent, name, kind)
+        local node = f.env.Instance.new(kind or 'Frame')
+        node.Name, node.Parent = name, parent
+        return node
+    end
+    f.pity = make(make(make(f.page,'Pity'),'bar'),'Label','TextLabel')
+    f.pity.Text = value
+    f:boot()
+    local main = f.hub:FindFirstChild('AutoSummon')
+    f:button('x' .. n).Activated:Fire()
+    local box = main:FindFirstChild('PityTarget')
+    box.Text = target
+    box.FocusLost:Fire()
+    main:FindFirstChild('PitySwitch').Activated:Fire()
+    f:button('START AUTO x' .. n).Activated:Fire()
+    return f
+end
+check('Standard 4490 to 4500 then Limited x10 without repeating Standard',function()
+    local f = pityFixture('4,490 / 5,000',10,'4500')
+    f:advance(9)
+    assert(table.concat(f.clicks) == 'Pull10')
+    f.pity.Text = '4,500 / 5,000'
+    f:advance(45)
+    assert(table.concat(f.clicks, ',') == 'Pull10,LimitedTab,AutoSummon,Pull10')
+    assert(f.selected == f.limitedPull[10] and f.hub:GetAttribute('Banner') == 'Limited')
+end)
+check('Pity trims x50 to x10 then x1 and restores x50 on destination',function()
+    local files = {}
+    local f = pityFixture('4489 / 5000',50,'4,500',files)
+    f:advance(12)
+    assert(table.concat(f.clicks) == 'Pull10')
+    f.pity.Text = '4499 / 5000'
+    f:advance(22)
+    assert(table.concat(f.clicks, ',') == 'Pull10,Pull1')
+    f.pity.Text = '4500 / 5000'
+    f:advance(50)
+    assert(f.selected == f.limitedPull[50])
+    local g = preferencesFixture(files)
+    g:boot()
+    assert(g.hub:GetAttribute('Banner') == 'Standard' and g.hub:GetAttribute('Quantity') == 50)
+    assert(g.hub:GetAttribute('PitySwitch') and g.hub:GetAttribute('PityTarget') == 4500)
+end)
+check('Pity routes on entry, respects balance, waits on missing banner or unreadable counter',function()
+    for _, reason in ipairs({'missing','insufficient','unreadable','ready'}) do
+        local f = pityFixture(reason == 'unreadable' and '--' or '4,964 / 5,000',10,'4200')
+        if reason == 'missing' then f.limitedTab.Visible = false end
+        if reason == 'insufficient' then f.balance.Text = '9,999' end
+        f:advance(50)
+        if reason == 'ready' then
+            assert(f.selected == f.limitedPull[10])
+        else
+            assert(not table.concat(f.clicks):find('Pull'), reason)
+        end
+    end
 end)
 local function repeatFixture(n)
     local f = summonFixture()

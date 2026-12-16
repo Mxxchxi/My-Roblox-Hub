@@ -23,10 +23,16 @@ local read = type(readfile) == "function" and readfile or settings.readfile
 local write = type(writefile) == "function" and writefile or settings.writefile
 local function decode(raw)
     if type(raw) ~= "string" or #raw > 64 then return end
+    local base, threshold, enabled = raw:match("^(v1 .+) (%d+) ([01])$")
+    if base then
+        threshold = tonumber(threshold)
+        if threshold < 1 or threshold > 5000 then return end
+        raw = base
+    end
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
     if tab ~= "Play" and tab ~= "Summon" then return end
-    return {name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+    return {threshold=threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
 local verified, saved, source
@@ -54,6 +60,13 @@ local pending = previousStep == "pull" or previousStep == "active"
 if pending then banner = previous:GetAttribute("Banner") or "Standard" end
 local quantity = pending and prior or requested or (allowed[saved.size] and saved.size) or 10
 local batch = "x" .. quantity
+local sourceBanner, sourceSize = banner, quantity
+if pending and saved.name then sourceBanner, sourceSize = saved.name, saved.size end
+local threshold, switchOn = saved.threshold or 4500, saved.enabled or false
+if saved.name and saved.name ~= sourceBanner then switchOn = false end
+local function destination()
+    return sourceBanner == "Standard" and "Limited" or "Standard"
+end
 if previous then previous:Destroy() end
 
 local gui = Instance.new("ScreenGui")
@@ -130,6 +143,10 @@ local banners = {
     Standard = make("TextButton", "StandardBanner", launcher, "STANDARD"),
     Limited = make("TextButton", "LimitedBanner", launcher, "LIMITED"),
 }
+local pityMeter = make("TextLabel", "PityMeter", launcher, "Pity  -- / --")
+local targetBox = make("TextBox", "PityTarget", launcher, tostring(threshold))
+targetBox.ClearTextOnFocus = false
+local route = make("TextButton", "PitySwitch", launcher, "")
 local summonTab = make("TextButton", "SummonTab", launcher, "SUMMON")
 local playTab = make("TextButton", "PlayTab", launcher, "PLAY")
 local minimize = make("TextButton", "Minimize", launcher, "-")
@@ -147,7 +164,7 @@ local function layout()
     local w = skin[2]
     local tall = styleIndex == 5
     local isPlay = page == "Play"
-    local h = isPlay and 196 or ({110,128,120,106,152})[styleIndex] + 102
+    local h = isPlay and 196 or ({110,128,120,106,152})[styleIndex] + 160
     launcher.Visible, restore.Visible = not compact, compact
     panel.Visible = logOpen and not isPlay
     playPage.Visible = isPlay
@@ -156,7 +173,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V5.9"
+    title.Text = "APL   /   V6.0"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -198,7 +215,17 @@ local function layout()
             control.BackgroundColor3, control.TextColor3 = readyColor, rgb(17,24,35)
         end
     end
-    local y = tall and 182 or h-39
+    pityMeter.Visible, targetBox.Visible, route.Visible = not isPlay, not isPlay, not isPlay
+    place(pityMeter, 10, 101, w-20, 22)
+    place(targetBox, 10, 125, 64, 27)
+    place(route, 80, 125, w-90, 27)
+    route.Text = switchOn and ("AT PITY → " .. destination():upper()) or "PITY SWITCH OFF"
+    if switchOn then
+        route.BackgroundColor3, route.TextColor3 = readyColor, rgb(17,24,35)
+    end
+    gui:SetAttribute("PityTarget", threshold)
+    gui:SetAttribute("PitySwitch", switchOn)
+    local y = tall and 240 or h-39
     local width = math.floor((w-32)/3)
     for i, size in ipairs({1,10,50}) do
         local choice = choices[size]
@@ -208,9 +235,9 @@ local function layout()
             choice.BackgroundColor3, choice.TextColor3 = readyColor, rgb(17,24,35)
         end
     end
-    place(notice, 10, 100, w-20, y-135)
+    place(notice, 10, 158, w-20, y-193)
     place(action, 10, y, tall and w-20 or w-90, 30)
-    place(toggle, tall and 10 or w-74, tall and 217 or y, tall and w-20 or 64, 28)
+    place(toggle, tall and 10 or w-74, tall and 275 or y, tall and w-20 or 64, 28)
     if styleIndex == 3 then
         place(action, 78, y, w-88, 30)
         place(toggle, 10, y, 62, 30)
@@ -242,8 +269,8 @@ local function status(message)
 end
 local storageState = verified and "FILE VERIFIED" or nil
 local function savePreferences()
-    local data = string.format("v1 %s %d %d %s %d %d", banner, quantity, styleIndex, page,
-        compact and 1 or 0, logOpen and 1 or 0)
+    local data = string.format("v1 %s %d %d %s %d %d %d %d", sourceBanner, sourceSize, styleIndex, page,
+        compact and 1 or 0, logOpen and 1 or 0, threshold, switchOn and 1 or 0)
     settings[key] = data
     if data == verified then
         settings[key .. "_pending"] = nil
@@ -299,7 +326,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V5.9 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V6.0 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -512,6 +539,13 @@ local function nextButton(hud)
         return nil, nil, string.format("Waiting for %d blue gems", price)
     end
     local mode = autoState(auto)
+    -- Keep control of each round until the destination is reached.
+    if switchOn and banner == sourceBanner then
+        if mode ~= "AUTO SUMMON: OFF" then
+            return nil, nil, "Turn off in-game Auto for Pity switch"
+        end
+        return "pull", pull, string.format("%s %s / %d blue gems", banner, batch, price)
+    end
     if mode == "AUTO SUMMON: OFF" then
         return "arm", auto, "Enabling Auto Summon"
     end
@@ -611,6 +645,11 @@ end)
 local function finishLaunch(message)
     status(message)
     launch = nil
+    targetBox.TextEditable = true
+    if switchOn and gui:GetAttribute("SummonStep") ~= "active" then
+        banner, quantity, batch = sourceBanner, sourceSize, "x" .. sourceSize
+        layout()
+    end
     action.Text = "START AUTO " .. batch
 end
 
@@ -665,18 +704,73 @@ local function logQuote(hud, stage)
     return balance
 end
 
-local function readPity(roll)
-    local label = visibleText(at(roll, pages[banner], "Pity", "bar", "Label"))
+local function readPity(roll, name)
+    local label = visibleText(at(roll, pages[name or banner], "Pity", "bar", "Label"))
     if not label then return end
     local value, cap = label:match("^%s*([%d,]+)%s*/%s*([%d,]+)%s*$")
     local n, limit = numberFrom(value), numberFrom(cap)
     if n and limit and n <= limit and limit > 0 then return n, limit end
 end
 
+local function updateMeter(roll)
+    local value, cap = readPity(roll, "Standard")
+    if not value then value, cap = readPity(roll, "Limited") end
+    local text = value and ("Pity  " .. value .. " / " .. cap) or "Pity  -- / --"
+    if value and switchOn and banner == sourceBanner then
+        text = text .. "   |   " .. math.max(0, threshold - value) .. " left"
+    end
+    if pityMeter.Text ~= text then pityMeter.Text = text end
+end
+
+-- This runs only before a new purchase, never during confirmation.
+local function planRound(hud)
+    if not switchOn or banner ~= sourceBanner then return true end
+    local roll = at(hud, "Roll", "panel")
+    if not roll or not isVisible(roll) then return true end
+    local value, cap = readPity(roll)
+    if not value then
+        local currentPage = at(roll, pages[banner])
+        if not currentPage or not isVisible(currentPage) then return true end
+        launch.candidate = nil
+        status("Waiting for readable Pity")
+        return false
+    end
+    if threshold > cap then
+        finishLaunch("Pity target exceeds " .. cap)
+        return false
+    end
+    local remaining = threshold - value
+    local size = sourceSize
+    if remaining <= 0 then
+        banner = destination()
+        log("Pity " .. value .. " reached. Switching to " .. banner)
+    elseif remaining < size then
+        size = remaining >= 10 and 10 or 1
+    end
+    if size ~= quantity or banner ~= sourceBanner then
+        quantity, batch = size, "x" .. size
+        launch.candidate = nil
+        layout()
+        log("Next: " .. banner .. " " .. batch)
+        if banner ~= sourceBanner then
+            launch = {completed = launch.completed}
+            setStep(nil)
+        end
+        return false
+    end
+    return true
+end
+
 local function roundConfirmed(roll, hud)
     if not launch.price then return end -- previous Loader has no trusted baseline
-    if readResults(hud) then return "results" end
     local current, cap = readPity(roll)
+    if readResults(hud) then
+        if not switchOn or banner ~= sourceBanner then return "results" end
+        -- A results panel can appear before the Pity counter catches up.
+        launch.sawResults = true
+    end
+    if launch.sawResults and current and launch.pity and cap == launch.cap
+        and current < launch.pity then return "results / Pity reset" end
     if current and launch.pity and cap == launch.cap
         and current - launch.pity == quantity then
         return "Pity " .. launch.pity .. " -> " .. current
@@ -701,6 +795,7 @@ local function launchTick(hud)
             launch.candidate = nil
             return
         end
+        if not planRound(hud) then return end
         local roll, _, pull = summonButtons(hud)
         if not pull or not isVisible(pull) then
             status("Waiting for " .. banner .. " " .. batch)
@@ -708,7 +803,7 @@ local function launchTick(hud)
             return
         end
         local price = blueGemQuote(hud, pull)
-        if price and price ~= launch.price then
+        if price and price * launch.lastSize ~= launch.price * quantity then
             gui:SetAttribute("SummonStep", "stopped")
             finishLaunch("Price changed. Repeat stopped.")
             return
@@ -722,7 +817,7 @@ local function launchTick(hud)
             local completed = (launch.completed or 0) + 1
             logQuote(hud, "Confirmed")
             status("Round " .. completed .. " " .. batch .. " | " .. evidence)
-            launch = {completed = completed, price = launch.price, nextAt = os.clock() + 1.5}
+            launch = {completed = completed, price = launch.price, lastSize = quantity, nextAt = os.clock() + 1.5}
             -- Keep "pull" on the GUI until a new round starts. Reloads must
             -- never replay the previous action without its confirmation.
             return
@@ -751,6 +846,7 @@ local function launchTick(hud)
         return
     end
 
+    if not launch.nextAt and not planRound(hud) then return end
     local step, button, message = nextButton(hud)
     if not step then
         status(message)
@@ -823,6 +919,11 @@ local function startLaunch(resume)
         finishLaunch("Button activation unavailable")
         return
     end
+    if not resume then
+        banner, quantity, batch = sourceBanner, sourceSize, "x" .. sourceSize
+        layout()
+    end
+    targetBox.TextEditable = false
     launch = {}
     setStep(resume)
     if resume == "pull" then
@@ -840,6 +941,8 @@ local function selectSummon(name, size)
         log("Stop Auto before changing banner or size")
         return
     end
+    if sourceBanner ~= name then switchOn = false end
+    sourceBanner, sourceSize = name, size
     banner, quantity, batch = name, size, "x" .. size
     layout()
     savePreferences()
@@ -847,15 +950,44 @@ local function selectSummon(name, size)
     status(banner .. " " .. batch .. " selected / blue gems")
 end
 for name, control in pairs(banners) do
-    control.Activated:Connect(function() selectSummon(name, quantity) end)
+    control.Activated:Connect(function() selectSummon(name, sourceSize) end)
 end
 for size, choice in pairs(choices) do
-    choice.Activated:Connect(function() selectSummon(banner, size) end)
+    choice.Activated:Connect(function() selectSummon(sourceBanner, size) end)
 end
+
+local function editPity()
+    if launch or not action.Interactable then
+        targetBox.Text = tostring(threshold)
+        log("Stop Auto before editing Pity")
+        return false
+    end
+    local n = numberFrom(targetBox.Text)
+    if not n or n < 1 or n > 5000 then
+        targetBox.Text = tostring(threshold)
+        status("Enter Pity from 1 to 5000")
+        return false
+    end
+    threshold = n
+    targetBox.Text = tostring(n)
+    return true
+end
+targetBox.FocusLost:Connect(function()
+    if editPity() then layout(); savePreferences() end
+end)
+route.Activated:Connect(function()
+    if not editPity() then return end
+    switchOn = not switchOn
+    banner, quantity, batch = sourceBanner, sourceSize, "x" .. sourceSize
+    layout()
+    savePreferences()
+    status(switchOn and (sourceBanner .. " to " .. destination() .. " at " .. threshold) or "Pity switch off")
+end)
 
 action.Activated:Connect(function()
     if not action.Interactable then return end
     if not launch then
+        if switchOn and not editPity() then return end
         startLaunch(nil)
     elseif action.Text == "STOP REPEAT" then
         gui:SetAttribute("SummonStep", "stopped")
@@ -947,6 +1079,7 @@ task.defer(function()
             end
         end
         local roll = at(hud, "Roll", "panel")
+        updateMeter(roll)
         if roll and isVisible(roll) then
             observePanel(hud, roll)
             local mode = textOf(at(roll, "AutoSummon")):gsub("%d+", "#")
