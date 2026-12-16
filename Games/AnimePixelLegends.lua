@@ -3,6 +3,7 @@ local player = game:GetService("Players").LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local uiName = "AnimePixelLegendsHub"
 local previous = playerGui:FindFirstChild(uiName)
+local previousCollect = previous and previous:GetAttribute("WelcomeAttempted")
 local previousStep = previous and previous:GetAttribute("SummonStep")
 local previousStyle = previous and previous:GetAttribute("Style")
 local mode, requested, requestedBanner = ...
@@ -71,6 +72,7 @@ if previous then previous:Destroy() end
 
 local gui = Instance.new("ScreenGui")
 gui.Name = uiName
+gui:SetAttribute("WelcomeAttempted", previousCollect)
 gui.ResetOnSpawn = false
 gui.DisplayOrder = 1000
 
@@ -173,7 +175,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V6.0"
+    title.Text = "APL   /   V6.1"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -326,7 +328,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V6.0 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V6.1 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -566,6 +568,118 @@ local function overButton(button, x, y)
         end
     end
     return false
+end
+
+-- The offline-reward panel can be added after HUD startup. Match the visible
+-- title, idle reward copy and a unique Collect control in the same dialog.
+local welcome = {untilTime = os.clock() + 90, nextScan = 0}
+local function rewardText(node)
+    local text = visibleText(node)
+    if not text then return "" end
+    return text:upper():gsub("%s+", " "):match("^%s*(.-)%s*$")
+end
+
+local function welcomeButton(root, hud)
+    local title
+    for _, node in ipairs(root:GetDescendants()) do
+        if node:IsA("TextLabel") or node:IsA("TextButton") then
+            local label = rewardText(node)
+            if label:match("^WELCOME BACK[!]*$") or label:match("^ยินดีต้อนรับกลับมา[!]*$") then
+                title = node
+                break
+            end
+        end
+    end
+    if not title then return end
+    local group = title.Parent
+    while group and group ~= root and group ~= hud do
+        local found, idle, ambiguous
+        for _, item in ipairs(group:GetDescendants()) do
+            local label = rewardText(item)
+            if label:find("WHILE YOU WERE AWAY", 1, true) or label:find("KEPT FIGHTING", 1, true)
+                or label:match("^IDLE%s*:") or label:find("ออฟไลน์", 1, true) then
+                idle = true
+            end
+            if label == "COLLECT" or label == "รับ" or label == "รับรางวัล" then
+                local owner = item
+                while owner and owner ~= group and not owner:IsA("GuiButton") do
+                    owner = owner.Parent
+                end
+                if owner and owner ~= group then
+                    if found and found ~= owner then ambiguous = true end
+                    found = owner
+                end
+            end
+        end
+        if idle and found then
+            if ambiguous then return title, nil end
+            return title, found
+        end
+        group = group.Parent
+    end
+    return title, nil
+end
+
+local function collectWelcome(hud)
+    local now = os.clock()
+    if welcome.done then return false end
+    if not welcome.title and now > welcome.untilTime then return false end
+    if not welcome.title and now < welcome.nextScan and not (launch and launch.candidate) then return false end
+    local root = at(playerGui, "RollBrawl")
+    if not root then return false end
+    welcome.nextScan = now + 0.5
+    local title, button = welcomeButton(root, hud)
+    if not title then
+        if welcome.title then
+            welcome.done = true
+            status("Welcome Back closed")
+            if launch then launch.sentAt = now end
+            return true
+        end
+        return false
+    end
+    if not welcome.title then log("Welcome Back detected") end
+    welcome.title = title
+    if launch then launch.candidate = nil end
+    local attempted = gui:GetAttribute("WelcomeAttempted")
+    if attempted then
+        if attempted == "failed" then
+            status("Collect unavailable. Use the green Collect button.")
+        elseif type(attempted) == "number" and now - attempted >= 10 then
+            status("Still open. Use the green Collect button.")
+        else
+            status("Collect attempted. Waiting for Welcome Back to close.")
+        end
+        return true
+    end
+    if not button or not button.Active or not button.Interactable
+        or button.AbsoluteSize.X < 8 or button.AbsoluteSize.Y < 8
+        or type(focused) ~= "function" or not focused() or guiService.MenuIsOpen
+        or input:GetFocusedTextBox() or input:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+        welcome.button = nil
+        status("Waiting for Welcome Back / Collect")
+        return true
+    end
+    local x, y = buttonCenter(button)
+    if not overButton(button, x, y) then
+        welcome.button = nil
+        status("Collect is covered")
+        return true
+    end
+    if welcome.button ~= button or welcome.x ~= x or welcome.y ~= y then
+        welcome.button, welcome.x, welcome.y = button, x, y
+        return true
+    end
+    if not gui.Parent then return true end
+    gui:SetAttribute("WelcomeAttempted", now)
+    local ok = pcall(firesignal, button.Activated, nil, 1)
+    if ok then
+        status("Collect attempted. Waiting for Welcome Back to close.")
+    else
+        gui:SetAttribute("WelcomeAttempted", "failed")
+        status("Collect unavailable. Use the green Collect button.")
+    end
+    return true
 end
 
 -- Read only rendered controls. A scan never changes the purchase target.
@@ -1061,7 +1175,14 @@ task.defer(function()
             refreshPlay()
         end
         local hud = at(playerGui, "RollBrawl", "HUD")
-        if launch then
+        local ready, waiting = pcall(collectWelcome, hud)
+        if not ready then
+            status("Welcome check failed. See console.")
+            if not welcome.failed then warn("[Welcome] " .. tostring(waiting)) end
+            welcome.failed = true
+        elseif waiting then
+            -- Keep the existing summon worker paused until the modal disappears.
+        elseif launch then
             local ok, failure = pcall(launchTick, hud)
             if not ok then
                 warn("[Summon] " .. tostring(failure))

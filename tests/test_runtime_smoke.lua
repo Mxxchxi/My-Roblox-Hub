@@ -202,6 +202,13 @@ local function summonFixture()
         return obj
     end
     local hud = make('Frame', 'HUD', make('ScreenGui', 'RollBrawl', f.pg))
+    function f:welcomeDialog()
+        self.dialog = make('Frame','Offline',hud)
+        self.heading = make('TextLabel','Title',self.dialog,'WELCOME BACK!')
+        self.away = make('TextLabel','Away',self.dialog,'YOUR TEAM KEPT FIGHTING FOR 0H 06M WHILE YOU WERE AWAY')
+        self.collect = button(self.dialog,'Collect','COLLECT',960,700)
+        self.extra = button(hud,'Quest','COLLECT',1400,700)
+    end
     f.summon = button(hud, 'Summon', 'SUMMON', 1750, 880)
     local currency = make('Frame', 'BlueGems', make('Frame', 'Gems', hud))
     f.balance = make('TextLabel', 'Label', currency, '3,102,164')
@@ -253,7 +260,8 @@ local function summonFixture()
         if f.failure then error("event unavailable") end
         table.insert(f.clicks, obj and obj.Name or 'miss')
         assert(f.focused and obj and obj ~= f.blocked)
-        if obj == f.summon then f.roll.Visible = true
+        if obj == f.collect and not f.slowCollect then f.dialog.Visible = false
+        elseif obj == f.summon then f.roll.Visible = true
         elseif obj == f.standard then f.page.Visible, f.limited.Visible = true, false
         elseif obj == f.limitedTab then f.page.Visible, f.limited.Visible = false, true
         elseif obj.Parent == f.limited then f.selected = obj; if not f.lag then f.stop.Visible = true end
@@ -287,6 +295,55 @@ local function summonFixture()
 end
 
 local oneLineAuto = [[loadstring(game:HttpGet("https://raw.githubusercontent.com/Mxxchxi/My-Roblox-Hub/main/Loader.lua"))("auto")]]
+check('welcome collect gates startup and precedes the first Summon',function()
+    local f = summonFixture()
+    f:welcomeDialog()
+    f:boot(oneLineAuto)
+    f:advance(30)
+    assert(table.concat(f.clicks, ',') == 'Collect,Summon,AutoSummon,Pull10', f.message.Text)
+end)
+check('late offline rewards work in menu-only mode without starting a purchase',function()
+    local f = summonFixture()
+    f:boot()
+    f:advance(20)
+    f:welcomeDialog()
+    f.blocked = f.collect
+    f:advance(10)
+    assert(#f.clicks == 0)
+    f.blocked, f.focused = nil,false
+    f:advance(10)
+    assert(#f.clicks == 0)
+    f.focused = true
+    f:advance(20)
+    assert(table.concat(f.clicks, ',') == 'Collect')
+end)
+check('a slow welcome popup cannot be claimed twice on reload',function()
+    local f = summonFixture()
+    f:welcomeDialog()
+    f.slowCollect = true
+    f:boot(oneLineAuto)
+    f:advance(25)
+    f:boot(oneLineAuto)
+    f:advance(120)
+    assert(f.message.Text:find("Still open"), f.message.Text)
+    assert(table.concat(f.clicks, ',') == 'Collect')
+    f.dialog.Visible = false
+    f:advance(25)
+    assert(table.concat(f.clicks, ',') == 'Collect,Summon,AutoSummon,Pull10')
+end)
+check('ignore other Collect buttons, hidden dialogs and non-idle promotions',function()
+    for _, variant in ipairs({'other','hidden','promotion','paid'}) do
+        local f = summonFixture()
+        f:welcomeDialog()
+        if variant == 'other' then f.heading.Text = 'QUESTS' end
+        if variant == 'hidden' then f.dialog.Visible = false end
+        if variant == 'promotion' then f.away.Text = 'DAILY DEAL' end
+        if variant == 'paid' then f.collect.caption.Text = 'COLLECT x2 99' end
+        f:boot()
+        f:advance(15)
+        assert(#f.clicks == 0, variant)
+    end
+end)
 local function preferencesFixture(files, user)
     local f = summonFixture()
     f.player.UserId = user or 42
@@ -515,7 +572,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V6.0 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V6.1 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -564,7 +621,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V6.0 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V6.1 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
