@@ -47,7 +47,7 @@ local function place(view, x, y, w, h)
     view.Size = UDim2.fromOffset(w, h)
 end
 local launcher = make("Frame", "AutoSummon", gui)
-local title = make("TextLabel", "Title", launcher, "SUMMON  /  x10   V5.1")
+local title = make("TextLabel", "Title", launcher, "SUMMON  /  x10   V5.2")
 title.TextXAlignment = Enum.TextXAlignment.Left
 local style = make("TextButton", "Style", launcher, "")
 local notice = make("TextLabel", "Status", launcher, "Uses blue gems until stopped in game")
@@ -63,13 +63,14 @@ for i = 1, 5 do
     place(row, 12, 32 + (i-1)*37, 276, 36)
     rows[i] = row
 end
+local scan = make("TextButton", "Scan", panel, "SCAN")
 local older = make("TextButton", "Older", panel, "OLDER")
 local newer = make("TextButton", "Newer", panel, "NEWER")
 local copy = make("TextButton", "Copy", panel, "COPY")
 local clear = make("TextButton", "Clear", panel, "CLEAR")
 place(heading, 10, 4, 280, 26)
-for i, button in ipairs({older, newer, copy, clear}) do
-    place(button, 10 + (i-1)*71, 222, 67, 28)
+for i, button in ipairs({scan, older, newer, copy, clear}) do
+    place(button, 7 + (i-1)*58, 222, 54, 28)
 end
 
 local readyColor
@@ -159,7 +160,7 @@ clear.Activated:Connect(function()
     renderLog()
 end)
 layout()
-log("V5.1 ready  /  Standard x10  /  Blue gems")
+log("V5.2 ready  /  Standard x10  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -356,14 +357,88 @@ end
 local function overButton(button, x, y)
     for _, object in ipairs(playerGui:GetGuiObjectsAtPosition(x, y)) do
         if object == button then return true end
-        if object:IsA("GuiButton") or object:IsA("TextBox") then return false end
+        if object:IsA("GuiButton") or object:IsA("TextBox") then return false, object end
         if not object:IsDescendantOf(button) and
             (object.Active or object.BackgroundTransparency < 1) then
-            return false
+            return false, object
         end
     end
     return false
 end
+
+-- Read only rendered controls. A scan never changes the purchase target.
+local function scanButtons(hud)
+    local roll = at(hud, "Roll", "panel")
+    local open = roll and isVisible(roll)
+    local root = open and roll or hud
+    if not root then log("SCAN | HUD unavailable") return end
+    local function path(item)
+        local parts = {}
+        while item and item ~= hud and item ~= playerGui do
+            table.insert(parts, 1, item.Name)
+            item = item.Parent
+        end
+        return table.concat(parts, ".")
+    end
+    local count, matches = 0, 0
+    local function inspect(button)
+        local captions, seen = {}, {}
+        local function collect(node)
+            local label = visibleText(node)
+            if not label then return end
+            label = label:upper():gsub("%s+", " "):match("^%s*(.-)%s*$")
+            if label ~= "" and not seen[label] then
+                seen[label] = true
+                table.insert(captions, label)
+            end
+        end
+        collect(button)
+        for _, node in ipairs(button:GetDescendants()) do
+            if node:IsA("TextLabel") then
+                local owner = node.Parent
+                while owner and owner ~= button and not owner:IsA("GuiButton") do owner = owner.Parent end
+                if owner == button then collect(node) end
+            end
+        end
+        local caption = table.concat(captions, " "):sub(1, 80)
+        local name = path(button)
+        local upper = name:upper()
+        local paid = upper:find("PAID", 1, true) or caption:find("PAID", 1, true)
+        if paid then return end
+        local ten = upper:find("PULL10", 1, true) or caption:match("^X10%f[%D]")
+        if not open and not (seen.SUMMON or button.Name == "Summon") then return end
+        if open and not (ten or seen.STANDARD or upper:find("AUTOSUMMON",1,true)
+            or caption:find("AUTO SUMMON",1,true) or caption:find("PICK A SUMMON",1,true)) then return end
+        count = count + 1
+        if ten then matches = matches + 1 end
+        local x,y = buttonCenter(button)
+        local state = "disabled"
+        if button.Active and button.Interactable and button.AbsoluteSize.X >= 8 and button.AbsoluteSize.Y >= 8 then
+            local hit, blocker = overButton(button,x,y)
+            state = hit and "clear" or (blocker and "blocked by " .. blocker.Name or "no hit")
+        end
+        log("SCAN | " .. name)
+        log(string.format("%s | %s | %d,%d | %s", button.ClassName, state, x, y, caption))
+    end
+    for _, button in ipairs(root:GetDescendants()) do
+        if button:IsA("GuiButton") and isVisible(button) then inspect(button) end
+    end
+    log(open and string.format("SCAN | %d controls | %d x10 candidates", count, matches)
+        or string.format("SCAN | %d openers | Summon closed", count))
+end
+
+local function safeScan(hud)
+    local ok, err = pcall(scanButtons, hud)
+    if not ok then
+        log("SCAN | Could not read controls")
+        warn("[Summon scan] " .. tostring(err))
+    end
+end
+scan.Activated:Connect(function()
+    offset = 0
+    safeScan(at(playerGui, "RollBrawl", "HUD"))
+    renderLog()
+end)
 
 local function finishLaunch(message)
     status(message)
@@ -553,6 +628,7 @@ if (...) == "auto" or (type(settings) == "table" and settings.MyRobloxHubAutoSum
 end
 
 task.defer(function()
+    local lastPanel, scanAt, scanMode
     while gui.Parent do
         local hud = at(playerGui, "RollBrawl", "HUD")
         if launch then
@@ -563,6 +639,18 @@ task.defer(function()
             end
         elseif not action.Interactable then
             checkActive(hud)
+        end
+        local roll = at(hud, "Roll", "panel")
+        if roll and isVisible(roll) then
+            local mode = textOf(at(roll, "AutoSummon")):gsub("%d+", "#")
+            if roll ~= lastPanel or mode ~= scanMode then
+                lastPanel, scanMode, scanAt = roll, mode, os.clock() + 0.3
+            elseif scanAt and os.clock() >= scanAt then
+                scanAt = nil
+                safeScan(hud)
+            end
+        else
+            lastPanel, scanAt, scanMode = nil, nil, nil
         end
         refresh(hud)
         task.wait(launch and 0.15 or 0.1)

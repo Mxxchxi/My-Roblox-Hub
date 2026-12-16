@@ -364,7 +364,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V5.1 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V5.2 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -372,6 +372,29 @@ check('styles and session log do not trigger summons',function()
     f:button('START AUTO x10').Activated:Fire()
     f:advance(14)
     assert(table.concat(f.clicks, ',') == 'Summon,AutoSummon,Pull10')
+end)
+check('read-only scan finds nested x10 labels and blocked buttons, excludes paid',function()
+    local f = summonFixture()
+    f.roll.Visible, f.blocked = true, f.pull
+    f.pull.Name = 'Choice'
+    local face = f.env.Instance.new('Frame')
+    face.Name, face.Parent = 'Face', f.pull
+    f.pull.caption.Parent = face
+    local copied
+    f.env.setclipboard = function(v) copied = v end
+    f:boot()
+    f:advance(25)
+    f:button('LOG').Activated:Fire()
+    f:button('COPY').Activated:Fire()
+    assert(copied:find('FeaturedPage.Choice',1,true) and copied:find('blocked by PaidRoll',1,true), copied)
+    assert(not copied:find('PAID X10',1,true) and not copied:find('FeaturedPage.PaidRoll',1,true))
+    local _, scans = copied:gsub('x10 candidates','')
+    assert(scans == 1)
+    f.blocked = nil
+    f:button('CLEAR').Activated:Fire()
+    f:button('SCAN').Activated:Fire()
+    f:button('COPY').Activated:Fire()
+    assert(copied:find('clear | 680,765 | X10 1,000',1,true) and #f.clicks == 0, copied)
 end)
 check('log pages, clipboard and style reload preserve an active session',function()
     local f = summonFixture()
@@ -388,7 +411,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('NEWER').Activated:Fire()
     assert(row.Text:find('confirmed by game'))
     f:button('COPY').Activated:Fire()
-    assert(copied:find('V5.1 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V5.2 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
