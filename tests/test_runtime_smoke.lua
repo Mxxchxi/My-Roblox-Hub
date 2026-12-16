@@ -46,7 +46,7 @@ local function fixture(options)
         end
         setmetatable(obj,{__index=function(_,k)
             if methods[k] then return methods[k] end
-            if k=='Focused' or k=='FocusLost' or k=='Activated' or k=='InputBegan' or k=='InputChanged' or k=='InputEnded' or k=='AncestryChanged' or k=='CharacterAdded' or k=='DescendantAdded' or k=='DescendantRemoving' or k=='PromptShown' then props.signals[k]=props.signals[k] or signal();return props.signals[k] end
+            if k=='Focused' or k=='FocusLost' or k=='Activated' or k=='MouseButton1Click' or k=='InputBegan' or k=='InputChanged' or k=='InputEnded' or k=='AncestryChanged' or k=='CharacterAdded' or k=='DescendantAdded' or k=='DescendantRemoving' or k=='PromptShown' then props.signals[k]=props.signals[k] or signal();return props.signals[k] end
             return props[k]
         end,__newindex=function(_,k,v)
             if k=='Text' and props.failWrite then error('mock UI write fault') end
@@ -233,10 +233,16 @@ local function summonFixture()
     end
     f.env.isrbxactive = function() return f.focused end
     f.env.firesignal = function(event, input, count)
-        assert(input == nil and count == 1)
         local obj
-        for _, candidate in pairs(buttons) do
-            if event == candidate.Activated then obj = candidate end
+        if event == f.pull.MouseButton1Click then
+            assert(input == nil and count == nil)
+            obj = f.pull
+        else
+            assert(input == nil and count == 1)
+            for _, candidate in pairs(buttons) do
+                if event == candidate.Activated then obj = candidate end
+            end
+            assert(obj ~= f.pull)
         end
         if f.failure then error("event unavailable") end
         table.insert(f.clicks, obj and obj.Name or 'miss')
@@ -358,7 +364,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V5 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V5.1 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -382,7 +388,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('NEWER').Activated:Fire()
     assert(row.Text:find('confirmed by game'))
     f:button('COPY').Activated:Fire()
-    assert(copied:find('V5 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V5.1 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -435,6 +441,27 @@ check('slow auto toggle and late x10 responses cannot cause a duplicate click',f
     f:advance(100)
     assert(table.concat(f.clicks, ',') == 'AutoSummon,Pull10')
     assert(f.message.Text:find('unconfirmed',1,true))
+end)
+check('unchanged gems and an ignored x10 never trigger an automatic retry',function()
+    local f = summonFixture()
+    f.roll.Visible, f.lag = true, true
+    f.auto.caption.Text = 'AUTO: PICK A SUMMON'
+    f:boot(oneLineAuto)
+    f:advance(4)
+    assert(#f.clicks == 0)
+    f:advance(140)
+    assert(f.message.Text:find('Gems unchanged') and table.concat(f.clicks) == 'Pull10')
+end)
+check('a deduction without an Auto indicator is not treated as running',function()
+    local f = summonFixture()
+    f.roll.Visible, f.lag = true, true
+    f.auto.caption.Text = 'AUTO: PICK A SUMMON'
+    f:boot(oneLineAuto)
+    f:advance(10)
+    f.balance.Text = '3,101,394'
+    f:advance(110)
+    assert(f.message.Text:find('decreased') and #f.clicks == 1)
+    assert(f.hub:GetAttribute('SummonStep') == 'pull')
 end)
 check('existing native auto, cancellation and unavailable input never click',function()
     local f = summonFixture()

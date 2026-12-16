@@ -47,7 +47,7 @@ local function place(view, x, y, w, h)
     view.Size = UDim2.fromOffset(w, h)
 end
 local launcher = make("Frame", "AutoSummon", gui)
-local title = make("TextLabel", "Title", launcher, "SUMMON  /  x10   V5")
+local title = make("TextLabel", "Title", launcher, "SUMMON  /  x10   V5.1")
 title.TextXAlignment = Enum.TextXAlignment.Left
 local style = make("TextButton", "Style", launcher, "")
 local notice = make("TextLabel", "Status", launcher, "Uses blue gems until stopped in game")
@@ -159,7 +159,7 @@ clear.Activated:Connect(function()
     renderLog()
 end)
 layout()
-log("V5 ready  /  Standard x10  /  Blue gems")
+log("V5.1 ready  /  Standard x10  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -308,7 +308,7 @@ end
 local function running(hud)
     for _, item in ipairs(hud:GetDescendants()) do
         if (item:IsA("TextLabel") or item:IsA("TextButton"))
-            and item.Text:upper():match("^%s*STOP AUTO SUMMON") and isVisible(item) then
+            and textOf(item):match("^STOP AUTO SUMMON") then
             return true
         end
     end
@@ -414,8 +414,26 @@ local function launchTick(hud)
     end
     local sent = gui:GetAttribute("SummonStep")
     if sent == "pull" then
+        local _, _, pull, auto = summonButtons(hud)
+        local _, balance = blueGemQuote(hud, pull)
+        if not launch.result and readResults(hud) then
+            launch.result = true
+            status("x10 results visible. Checking Auto.")
+        elseif not launch.result and not launch.changed and launch.before and balance and balance < launch.before then
+            launch.changed = true
+            status("Blue gems decreased. Checking Auto.")
+        end
         if os.clock() - launch.sentAt > 12 then
-            finishLaunch("x10 sent once. Auto Summon unconfirmed.")
+            log("Auto label: " .. (textOf(auto) ~= "" and textOf(auto) or "hidden"))
+            if launch.result then
+                finishLaunch("x10 results visible. Auto unconfirmed.")
+            elseif launch.changed then
+                finishLaunch("Blue gems decreased. Auto unconfirmed.")
+            elseif launch.before and balance == launch.before then
+                finishLaunch("Gems unchanged. x10 unconfirmed.")
+            else
+                finishLaunch("Previous x10 unconfirmed. No retry.")
+            end
         end
         return
     end
@@ -450,27 +468,40 @@ local function launchTick(hud)
         return
     end
 
-    status(message)
     local x, y = buttonCenter(button)
     if not overButton(button, x, y) then
         status("Waiting for an unobstructed " .. button.Name)
         launch.candidate = nil
         return
     end
+    status(message)
     -- Let the panel finish animating before activating its visible control.
     if launch.candidate ~= button or launch.x ~= x or launch.y ~= y or launch.quote ~= message then
+        launch.stableSince = os.clock()
         launch.candidate, launch.x, launch.y, launch.quote = button, x, y, message
         return
     end
+    -- The Standard menu may still be transitioning after the label changes.
+    if step == "pull" then
+        if os.clock() - launch.stableSince < 0.55 then return end
+        if readResults(hud) then
+            finishLaunch("Previous results still open. No x10 requested.")
+            return
+        end
+        launch.before = select(2, blueGemQuote(hud, button))
+    end
     if not focused() or not gui.Parent then return end
     setStep(step)
+    local ok, err
     if step == "pull" then
-        status("Waiting for STOP AUTO SUMMON")
         action.Text = "CHECKING GAME"
+        -- One visible Standard button event only. Never send a second
+        -- event on a timeout: the first purchase may still complete.
+        ok, err = pcall(firesignal, button.MouseButton1Click)
+        if ok then status("x10 click attempted. Checking game.") end
+    else
+        ok, err = pcall(firesignal, button.Activated, nil, 1)
     end
-    -- Use the same local UI event as Roll A Stickman. A successful
-    -- dispatch still requires confirmation from the game's visible UI.
-    local ok, err = pcall(firesignal, button.Activated, nil, 1)
     if not ok then
         warn("[Summon] " .. tostring(err))
         finishLaunch("Activation failed on " .. button.Name)
