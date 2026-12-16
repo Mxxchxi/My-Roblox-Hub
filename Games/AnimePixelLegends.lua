@@ -194,7 +194,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V6.4"
+    title.Text = "APL   /   V6.5"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -369,7 +369,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V6.4 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V6.5 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -572,6 +572,14 @@ local function running(hud)
     end
 end
 
+local function readPity(roll, name)
+    local label = visibleText(at(roll, pages[name or banner], "Pity", "bar", "Label"))
+    if not label then return end
+    local value, cap = label:match("^%s*([%d,]+)%s*/%s*([%d,]+)%s*$")
+    local n, limit = numberFrom(value), numberFrom(cap)
+    if n and limit and n <= limit and limit > 0 then return n, limit end
+end
+
 local function nextButton(hud)
     local roll, summon, pull, auto = summonButtons(hud)
     if not roll or not isVisible(roll) then
@@ -609,8 +617,10 @@ local function nextButton(hud)
         return nil, nil, string.format("Waiting for %d blue gems", price), price
     end
     local mode = autoState(auto)
-    -- Keep control of each round until the destination is reached.
-    if switchOn and banner == sourceBanner then
+    -- Keep both banners under the same worker across the guarantee.
+    local pity, limit = readPity(roll)
+    if pity and pity == limit then return nil, nil, "Waiting for Pity reset" end
+    if switchOn or (pity and mode == "AUTO SUMMON: OFF") then
         if mode ~= "AUTO SUMMON: OFF" then
             return nil, nil, "Turn off in-game Auto for Pity switch"
         end
@@ -939,14 +949,6 @@ local function logQuote(hud, stage)
     return balance
 end
 
-local function readPity(roll, name)
-    local label = visibleText(at(roll, pages[name or banner], "Pity", "bar", "Label"))
-    if not label then return end
-    local value, cap = label:match("^%s*([%d,]+)%s*/%s*([%d,]+)%s*$")
-    local n, limit = numberFrom(value), numberFrom(cap)
-    if n and limit and n <= limit and limit > 0 then return n, limit end
-end
-
 local function updateMeter(roll)
     local value, cap = readPity(roll, "Standard")
     if not value then value, cap = readPity(roll, "Limited") end
@@ -959,7 +961,7 @@ end
 
 -- This runs only before a new purchase, never during confirmation.
 local function planRound(hud)
-    if not switchOn or banner ~= sourceBanner then return true end
+    if not switchOn then return true end
     local roll = at(hud, "Roll", "panel")
     if not roll or not isVisible(roll) then return true end
     local value, cap = readPity(roll)
@@ -972,6 +974,20 @@ local function planRound(hud)
     end
     if threshold > cap then
         finishLaunch("Pity target exceeds " .. cap)
+        return false
+    end
+    if value == cap then
+        launch.candidate = nil
+        status("Waiting for Pity reset")
+        return false
+    end
+    if banner ~= sourceBanner then
+        if value >= threshold then return true end
+        log("Pity reset to " .. value .. " / returning to " .. sourceBanner)
+        banner, quantity, batch = sourceBanner, sourceSize, "x" .. sourceSize
+        launch = {completed=launch.completed}
+        setStep(nil)
+        layout()
         return false
     end
     local remaining = threshold - value
@@ -996,20 +1012,44 @@ local function planRound(hud)
     return true
 end
 
-local function roundConfirmed(roll, hud)
+local function roundConfirmed(roll, hud, balance)
     if not launch.price then return end -- previous Loader has no trusted baseline
     local current, cap = readPity(roll)
+    local previous = launch.pity
+    local expected = previous and previous + quantity
+    local guarantee = expected and expected >= launch.cap
     if readResults(hud) then
-        if not switchOn or banner ~= sourceBanner then return "results" end
-        -- A results panel can appear before the Pity counter catches up.
         launch.sawResults = true
+        if not switchOn and not guarantee then return "results" end
     end
-    if launch.sawResults and current and launch.pity and cap == launch.cap
-        and current < launch.pity then return "results / Pity reset" end
-    if current and launch.pity and cap == launch.cap
-        and current - launch.pity == quantity then
-        return "Pity " .. launch.pity .. " -> " .. current
+    if not current or not previous or cap ~= launch.cap then return end
+    -- The UI can show 5000/5000 for a frame. Do not buy again at the cap.
+    if current == cap then
+        if guarantee then launch.sawCap = true end
+        return
     end
+    if current < previous then
+        local spent = balance and launch.before and balance < launch.before
+        local wrapped = guarantee and current == expected - cap
+        if wrapped or launch.sawResults or (current < quantity and (spent or launch.sawCap)) then
+            return "Pity reset " .. previous .. " -> " .. current
+        end
+    elseif current == expected then
+        return "Pity " .. previous .. " -> " .. current
+    end
+end
+
+-- Only dismiss a complete result owned by the pending guarantee, once.
+local function dismissGuarantee(hud)
+    if launch.dismissed or inputBusy() then return end
+    local grid = readResults(hud)
+    local close = grid and grid.Parent
+    if not close or not close:IsA("GuiButton") or not close.Active or not close.Interactable
+        or close.AbsoluteSize.X < 8 or close.AbsoluteSize.Y < 8
+        or not overButton(close, buttonCenter(close)) then return end
+    launch.dismissed = true
+    local ok = pcall(firesignal, close.Activated, nil, 1)
+    log(ok and "Closing guarantee results" or "Close guarantee results manually")
 end
 
 local function launchTick(hud)
@@ -1026,6 +1066,7 @@ local function launchTick(hud)
     if launch.nextAt then
         if os.clock() < launch.nextAt then return end
         if readResults(hud, true) then
+            if launch.guarantee then dismissGuarantee(hud) end
             status("Waiting for results to close")
             launch.candidate = nil
             return
@@ -1048,12 +1089,18 @@ local function launchTick(hud)
     elseif sent == "pull" then
         local roll, _, pull, auto = summonButtons(hud)
         local _, balance = blueGemQuote(hud, pull)
-        local evidence = roundConfirmed(roll, hud)
+        local guarantee = launch.pity and launch.pity + quantity >= launch.cap
+        local evidence = roundConfirmed(roll, hud, balance)
+        if guarantee and launch.sawResults then dismissGuarantee(hud) end
         if evidence then
             local completed = (launch.completed or 0) + 1
             logQuote(hud, "Confirmed")
             status("Round " .. completed .. " " .. batch .. " | " .. evidence)
-            launch = {backgroundLogged = launch.backgroundLogged, completed = completed, price = launch.price, lastSize = quantity, nextAt = os.clock() + 1.5}
+            launch = {
+                backgroundLogged = launch.backgroundLogged, completed = completed,
+                price = launch.price, lastSize = quantity, nextAt = os.clock() + 1.5,
+                guarantee = guarantee, dismissed = launch.dismissed,
+            }
             -- Keep "pull" on the GUI until a new round starts. Reloads must
             -- never replay the previous action without its confirmation.
             return
@@ -1061,6 +1108,10 @@ local function launchTick(hud)
             launch.changed = true
             logQuote(hud, "Change")
             status("Gems decreased. No results seen yet.")
+        end
+        if launch.sawCap or (guarantee and (launch.changed or launch.sawResults)) then
+            status("Waiting for Pity reset")
+            return
         end
         if expired() then
             logQuote(hud, "12s")
@@ -1141,6 +1192,7 @@ local function launchTick(hud)
         launch.pity, launch.cap = readPity(at(hud, "Roll", "panel"))
         launch.before = logQuote(hud, "Before")
         launch.nextAt = nil
+        launch.dismissed, launch.guarantee = nil, nil
     end
     if not gui.Parent or inputBusy() then return end
     if inBackground() and not launch.backgroundLogged then

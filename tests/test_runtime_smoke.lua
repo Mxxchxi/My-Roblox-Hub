@@ -268,7 +268,7 @@ local function summonFixture()
         elseif obj == f.summon then f.roll.Visible = true
         elseif obj == f.standard then f.page.Visible, f.limited.Visible = true, false
         elseif obj == f.limitedTab then f.page.Visible, f.limited.Visible = false, true
-        elseif obj.Parent == f.limited then f.selected = obj; if not f.lag then f.stop.Visible = true end
+        elseif obj.Parent == f.limited then f.selected = obj; if not f.lag and f.auto.caption.Text=='AUTO: PICK A SUMMON' then f.stop.Visible = true end
         elseif obj == f.auto and not f.lag then f.auto.caption.Text = 'AUTO: PICK A SUMMON'
         elseif (obj == f.pull or obj == f.single or obj == f.large) and not f.lag and f.auto.caption.Text == 'AUTO: PICK A SUMMON' then f.stop.Visible = true end
     end
@@ -768,7 +768,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V6.4 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V6.5 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -817,7 +817,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V6.4 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V6.5 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -903,6 +903,14 @@ local function pityFixture(value, n, target, files)
     end
     f.pity = make(make(make(f.page,'Pity'),'bar'),'Label','TextLabel')
     f.pity.Text = value
+    f.limitedPity = make(make(make(f.limited,'Pity'),'bar'),'Label','TextLabel')
+    f.limitedPity.Text = value
+    local send = f.env.firesignal
+    f.env.firesignal=function(event,...)
+        send(event,...)
+        if event==f.limitedTab.Activated then f.limitedPity.Text=f.pity.Text
+        elseif event==f.standard.Activated then f.pity.Text=f.limitedPity.Text end
+    end
     f:boot()
     local main = f.hub:FindFirstChild('AutoSummon')
     f:button('x' .. n).Activated:Fire()
@@ -913,6 +921,70 @@ local function pityFixture(value, n, target, files)
     f:button('START AUTO x' .. n).Activated:Fire()
     return f
 end
+check('single banner guarantee dismisses complete results once and resumes after reset',function()
+    local f=summonFixture()
+    f.roll.Visible=true
+    local make=f.makeFood
+    local meter=make('TextLabel','Label',make('Frame','bar',make('Frame','Pity',f.page)),'4999 / 5000')
+    f:boot()
+    f:button('x1').Activated:Fire()
+    f:button('START AUTO x1').Activated:Fire()
+    f:advance(10)
+    assert(table.concat(f.clicks)== 'Pull1')
+    local results=f.foodButton(f.roll.Parent.Parent,'Results','TAP TO CLOSE',1500,100)
+    make('TextLabel','PullName',make('Frame','Pull_1',make('Frame','PullGrid',results)),'Mythic')
+    f:advance(110)
+    assert(table.concat(f.clicks,',')=='Pull1,Results',table.concat(f.clicks,','))
+    results.Visible=false
+    meter.Text='0 / 5000'
+    f:advance(26)
+    assert(table.concat(f.clicks,',')=='Pull1,Results,Pull1',f.message.Text)
+end)
+check('unchanged guarantee meter never retries from a gem decrease alone',function()
+    local f=pityFixture('4950 / 5000',50,'4950')
+    f:advance(18)
+    f.balance.Text='3,052,164'
+    f:advance(120)
+    assert(table.concat(f.clicks,',')=='LimitedTab,Pull50')
+    f:button('STOP REPEAT').Activated:Fire()
+    f.limitedPity.Text='0 / 5000'
+    f:advance(25)
+    assert(#f.clicks==2)
+end)
+check('two complete guarantee cycles reset Limited to Standard without animation',function()
+    local f=pityFixture('4900 / 5000',50,'4950')
+    f:advance(10)
+    for cycle=1,2 do
+        f.pity.Text='4950 / 5000'
+        f:advance(30)
+        assert(f.hub:GetAttribute('Banner')=='Limited' and f.selected==f.limitedPull[50],f.message.Text)
+        if cycle==1 then
+            f.limitedPity.Text='5,000 / 5,000'
+            f:advance(100)
+            assert(#f.clicks==3)
+        end
+        f.limitedPity.Text='0 / 5,000'
+        f:advance(30)
+        assert(f.hub:GetAttribute('Banner')=='Standard' and f.clicks[#f.clicks]=='Pull50',f.message.Text)
+        if cycle==1 then
+            for n=50,4900,50 do
+                f.pity.Text=tostring(n)..' / 5000'
+                f:advance(22)
+            end
+        end
+    end
+    assert(#f.clicks==107,#f.clicks)
+end)
+check('rollover inside a batch and early mythic with gem change return to source',function()
+    for _,start in ipairs({4997,4960}) do
+        local f=pityFixture(start..' / 5000',10,'4950')
+        f:advance(18)
+        if start==4960 then f.balance.Text='3,092,164' end
+        f.limitedPity.Text='7 / 5000'
+        f:advance(30)
+        assert(table.concat(f.clicks,',')=='LimitedTab,Pull10,tab_off,Pull10',f.message.Text)
+    end
+end)
 check('4950 changes to Limited at the configured cutoff',function()
     local f=pityFixture('4,940 / 5,000',10,'4950')
     f:advance(12)
@@ -927,7 +999,7 @@ check('Standard 4490 to 4500 then Limited x10 without repeating Standard',functi
     assert(table.concat(f.clicks) == 'Pull10')
     f.pity.Text = '4,500 / 5,000'
     f:advance(45)
-    assert(table.concat(f.clicks, ',') == 'Pull10,LimitedTab,AutoSummon,Pull10')
+    assert(table.concat(f.clicks, ',') == 'Pull10,LimitedTab,Pull10')
     assert(f.selected == f.limitedPull[10] and f.hub:GetAttribute('Banner') == 'Limited')
 end)
 check('Pity trims x50 to x10 then x1 and restores x50 on destination',function()
