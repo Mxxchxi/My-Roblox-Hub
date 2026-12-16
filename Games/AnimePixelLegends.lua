@@ -47,7 +47,7 @@ local function place(view, x, y, w, h)
     view.Size = UDim2.fromOffset(w, h)
 end
 local launcher = make("Frame", "AutoSummon", gui)
-local title = make("TextLabel", "Title", launcher, "SUMMON  /  x10   V5.3")
+local title = make("TextLabel", "Title", launcher, "SUMMON  /  x10   V5.4")
 title.TextXAlignment = Enum.TextXAlignment.Left
 local style = make("TextButton", "Style", launcher, "")
 local notice = make("TextLabel", "Status", launcher, "Uses blue gems until stopped in game")
@@ -160,7 +160,7 @@ clear.Activated:Connect(function()
     renderLog()
 end)
 layout()
-log("V5.3 ready  /  Standard x10  /  Blue gems")
+log("V5.4 ready  /  Standard x10  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -307,6 +307,11 @@ local function textOf(button)
 end
 
 local function running(hud)
+    -- Short labels are specific to the summon panel. Ignore other auto modes.
+    local label = textOf(at(hud, "Roll", "panel", "AutoSummon"))
+    if label == "STOP AUTO" or label:match("^STOP AUTO %(%d+%)$") then
+        return true
+    end
     for _, item in ipairs(hud:GetDescendants()) do
         if (item:IsA("TextLabel") or item:IsA("TextButton"))
             and textOf(item):match("^STOP AUTO SUMMON") then
@@ -448,7 +453,7 @@ end
 
 local function showActive()
     gui:SetAttribute("SummonStep", "active")
-    finishLaunch("Use STOP AUTO SUMMON in game to stop.")
+    finishLaunch("Use STOP AUTO in game to stop.")
     action.Text = "AUTO RUNNING"
     action.Interactable = false
     log("Auto Summon confirmed by game")
@@ -456,16 +461,27 @@ local function showActive()
     nextStatusCheck = lastActive + 1
 end
 
+local observedMode
+local function observePanel(hud, panel)
+    local label = textOf(at(panel, "AutoSummon"))
+    if label ~= "" and label ~= observedMode then
+        log("Game | " .. label)
+        observedMode = label
+    end
+end
+
 local function checkActive(hud)
     local now = os.clock()
     if not hud or now < nextStatusCheck then return end
     nextStatusCheck = now + 1
     if running(hud) then
+        if action.Text == "CHECKING GAME" then showActive() end
         lastActive = now
         return
     end
     local off = textOf(at(hud, "Roll", "panel", "AutoSummon")) == "AUTO SUMMON: OFF"
     if off or now - lastActive >= 5 then
+        if off then gui:SetAttribute("SummonStep", "stopped") end
         action.Interactable = true
         action.BackgroundColor3 = readyColor
         finishLaunch(off and "Auto Summon is off" or "Auto Summon indicator no longer visible")
@@ -478,12 +494,21 @@ local function setStep(step)
     launch.candidate = nil
 end
 
+local function logQuote(hud, stage)
+    local roll, _, pull = summonButtons(hud)
+    local _, balance = blueGemQuote(hud, pull)
+    local pity = visibleText(at(roll, "FeaturedPage", "Pity", "bar", "Label"))
+    log(stage .. " | gems " .. tostring(balance or "?") .. " | pity " .. (pity or "?"))
+    return balance
+end
+
 local function launchTick(hud)
     if not hud then
         status("Waiting for the game HUD")
         return
     end
     if running(hud) then
+        if gui:GetAttribute("SummonStep") == "pull" then logQuote(hud, "Auto") end
         showActive()
         return
     end
@@ -496,14 +521,16 @@ local function launchTick(hud)
             status("x10 results visible. Checking Auto.")
         elseif not launch.result and not launch.changed and launch.before and balance and balance < launch.before then
             launch.changed = true
-            status("Blue gems decreased. Checking Auto.")
+            logQuote(hud, "Change")
+            status("Gems decreased. No results seen yet.")
         end
         if os.clock() - launch.sentAt > 12 then
+            logQuote(hud, "12s")
             log("Auto label: " .. (textOf(auto) ~= "" and textOf(auto) or "hidden"))
             if launch.result then
                 finishLaunch("x10 results visible. Auto unconfirmed.")
             elseif launch.changed then
-                finishLaunch("Blue gems decreased. Auto unconfirmed.")
+                finishLaunch("Gems decreased. x10 unconfirmed.")
             elseif launch.before and balance == launch.before then
                 finishLaunch("Gems unchanged. x10 unconfirmed.")
             else
@@ -563,7 +590,7 @@ local function launchTick(hud)
             finishLaunch("Previous results still open. No x10 requested.")
             return
         end
-        launch.before = select(2, blueGemQuote(hud, button))
+        launch.before = logQuote(hud, "Before")
     end
     if not focused() or not gui.Parent then return end
     setStep(step)
@@ -615,7 +642,13 @@ gui:SetAttribute("SummonStep", previousStep)
 local settings = type(getgenv) == "function" and getgenv() or _G
 if (...) == "auto" or (type(settings) == "table" and settings.MyRobloxHubAutoSummon == true) then
     if previousStep == "active" then
-        showActive()
+        status("Checking previous Auto state")
+        action.Interactable = false
+        action.Text = "CHECKING GAME"
+        lastActive = os.clock()
+        nextStatusCheck = lastActive
+    elseif previousStep == "stopped" then
+        status("Auto Summon is off")
     elseif previousStep == "cancelled" then
         status("Launch cancelled for this session")
     else
@@ -625,6 +658,7 @@ end
 
 task.defer(function()
     local lastPanel, scanAt, scanMode
+    local nextObservation = 0
     while gui.Parent do
         local hud = at(playerGui, "RollBrawl", "HUD")
         if launch then
@@ -635,9 +669,18 @@ task.defer(function()
             end
         elseif not action.Interactable then
             checkActive(hud)
+        elseif hud and os.clock() >= nextObservation then
+            -- A late indicator may also be a manual start. Observe only.
+            nextObservation = os.clock() + 1
+            local step = gui:GetAttribute("SummonStep")
+            if (step == "pull" or step == "active") and running(hud) then
+                logQuote(hud, "Late Auto")
+                showActive()
+            end
         end
         local roll = at(hud, "Roll", "panel")
         if roll and isVisible(roll) then
+            observePanel(hud, roll)
             local mode = textOf(at(roll, "AutoSummon")):gsub("%d+", "#")
             if roll ~= lastPanel or mode ~= scanMode then
                 lastPanel, scanMode, scanAt = roll, mode, os.clock() + 0.3

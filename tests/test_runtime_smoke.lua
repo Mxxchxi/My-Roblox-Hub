@@ -359,7 +359,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V5.3 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V5.4 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -408,7 +408,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V5.3 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V5.4 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -482,6 +482,40 @@ check('a deduction without an Auto indicator is not treated as running',function
     f:advance(110)
     assert(f.message.Text:find('decreased') and #f.clicks == 1)
     assert(f.hub:GetAttribute('SummonStep') == 'pull')
+end)
+check('late STOP AUTO counters after timeout are observed without reissuing x10',function()
+    local f = summonFixture()
+    f.roll.Visible, f.lag = true, true
+    f.auto.caption.Text = 'AUTO: PICK A SUMMON'
+    local copied
+    f.env.setclipboard = function(v) copied = v end
+    f:boot(oneLineAuto)
+    f:advance(12)
+    f.balance.Text = '3,101,394'
+    f:advance(400)
+    assert(f.message.Text:find('unconfirmed'))
+    for i=1,3 do
+        f.auto.caption.Text = 'STOP AUTO (' .. i .. ')'
+        f:advance(22)
+        assert(f.hub:GetAttribute('SummonStep') == 'active')
+    end
+    f.auto.caption.Text = 'AUTO SUMMON: OFF'
+    f:advance(20)
+    assert(f.message.Text:find('is off'))
+    f:button('LOG').Activated:Fire()
+    f:button('COPY').Activated:Fire()
+    assert(copied:find('Before | gems 3102164',1,true) and copied:find('Change | gems 3101394',1,true))
+    assert(copied:find('STOP AUTO (3)',1,true))
+    f:boot(oneLineAuto)
+    f:advance(30)
+    assert(table.concat(f.clicks, ',') == 'Pull10')
+end)
+check('short STOP AUTO on unrelated HUD controls is ignored',function()
+    local f = summonFixture()
+    f.stop.Visible, f.stop.Text = true, 'STOP AUTO (4)'
+    f:boot(oneLineAuto)
+    f:advance(2)
+    assert(f.hub:GetAttribute('SummonStep') ~= 'active')
 end)
 check('existing native auto, cancellation and unavailable input never click',function()
     local f = summonFixture()
