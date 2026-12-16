@@ -259,7 +259,7 @@ local function summonFixture()
         end
         if f.failure then error("event unavailable") end
         table.insert(f.clicks, obj and obj.Name or 'miss')
-        assert(f.focused and obj and obj ~= f.blocked)
+        assert((f.focused or f.allowBackground) and obj and obj ~= f.blocked)
         if obj == f.collect and not f.slowCollect then f.dialog.Visible = false
         elseif obj == f.summon then f.roll.Visible = true
         elseif obj == f.standard then f.page.Visible, f.limited.Visible = true, false
@@ -620,7 +620,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V6.2 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V6.3 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -669,7 +669,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V6.2 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V6.3 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -855,6 +855,38 @@ check('Play dashboard, left Alt and restore retain tab and log state without gam
         if handler.Connected then live = live + 1 end
     end
     assert(live == 1)
+end)
+check('saved auto collects and starts without window focus, respecting overlays',function()
+    local files = {}
+    local f = preferencesFixture(files)
+    f:boot()
+    f:button('START AUTO x10').Activated:Fire()
+    local g = preferencesFixture(files)
+    g:welcomeDialog()
+    g.focused, g.allowBackground = false, true
+    g.services.GuiService.MenuIsOpen = true
+    g:boot()
+    g:advance(15)
+    assert(#g.clicks == 0)
+    g.services.GuiService.MenuIsOpen = false
+    g.blocked = g.pull
+    g:advance(30)
+    assert(table.concat(g.clicks, ',') == 'Collect,Summon,AutoSummon')
+    g.blocked = nil
+    g:advance(30)
+    assert(table.concat(g.clicks, ',') == 'Collect,Summon,AutoSummon,Pull10')
+end)
+check('background repeat waits for delayed Pity, never resends on focus return',function()
+    local f = repeatFixture(1)
+    f.focused, f.allowBackground = false, true
+    f:advance(110)
+    assert(#f.clicks == 1)
+    f.pity.Text = '1,181 / 5,000'
+    f:advance(25)
+    assert(#f.clicks == 2, f.message.Text)
+    f.focused = true
+    f:advance(15)
+    assert(#f.clicks == 2)
 end)
 check('minimized UI leaves the current repeat worker intact',function()
     local f = repeatFixture(1)

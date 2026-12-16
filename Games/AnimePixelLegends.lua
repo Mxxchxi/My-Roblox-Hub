@@ -177,7 +177,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V6.2"
+    title.Text = "APL   /   V6.3"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -332,7 +332,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V6.2 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V6.3 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -472,6 +472,33 @@ local focused = isrbxactive or isgameactive
 local steps = {open = 1, banner = 2, arm = 3, pull = 4}
 local launch
 local nextStatusCheck, lastActive
+
+-- Only an explicit Auto request or restored Start may run in the background.
+local function backgroundAuto()
+    return restart == "1" or (mode == "auto" and restart ~= "0")
+end
+local function inBackground()
+    return type(focused) == "function" and not focused()
+end
+local function inputBusy()
+    if guiService.MenuIsOpen or input:GetFocusedTextBox() then return true end
+    if inBackground() then return not backgroundAuto() end
+    return input:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+end
+
+-- Charge the confirmation timeout only for foreground ticks. Never resend
+-- an unconfirmed request when the client resumes after a long frame.
+local function expired()
+    local now = os.clock()
+    local last = launch.checkedAt or launch.sentAt
+    launch.checkedAt = now
+    if backgroundAuto() and inBackground() then
+        launch.sentAt = launch.sentAt + (now - last)
+    elseif backgroundAuto() and now - last > 2 then
+        launch.sentAt = launch.sentAt + (now - last) - 2
+    end
+    return now - launch.sentAt > 12
+end
 
 local function textOf(button)
     local value = visibleText(at(button, "Label")) or visibleText(button) or ""
@@ -637,7 +664,7 @@ local function collectWelcome(hud)
         if welcome.title then
             welcome.done = true
             status("Welcome Back closed")
-            if launch then launch.sentAt = now end
+            if launch then launch.sentAt, launch.checkedAt = now, nil end
             return true
         end
         return false
@@ -658,8 +685,7 @@ local function collectWelcome(hud)
     end
     if not button or not button.Active or not button.Interactable
         or button.AbsoluteSize.X < 8 or button.AbsoluteSize.Y < 8
-        or type(focused) ~= "function" or not focused() or guiService.MenuIsOpen
-        or input:GetFocusedTextBox() or input:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+        or type(focused) ~= "function" or inputBusy() then
         welcome.button = nil
         status("Waiting for Welcome Back / Collect")
         return true
@@ -821,6 +847,7 @@ end
 local function setStep(step)
     gui:SetAttribute("SummonStep", step)
     launch.sentAt = os.clock()
+    launch.checkedAt = nil
     launch.candidate = nil
 end
 
@@ -946,7 +973,7 @@ local function launchTick(hud)
             local completed = (launch.completed or 0) + 1
             logQuote(hud, "Confirmed")
             status("Round " .. completed .. " " .. batch .. " | " .. evidence)
-            launch = {completed = completed, price = launch.price, lastSize = quantity, nextAt = os.clock() + 1.5}
+            launch = {backgroundLogged = launch.backgroundLogged, completed = completed, price = launch.price, lastSize = quantity, nextAt = os.clock() + 1.5}
             -- Keep "pull" on the GUI until a new round starts. Reloads must
             -- never replay the previous action without its confirmation.
             return
@@ -955,7 +982,7 @@ local function launchTick(hud)
             logQuote(hud, "Change")
             status("Gems decreased. No results seen yet.")
         end
-        if os.clock() - launch.sentAt > 12 then
+        if expired() then
             logQuote(hud, "12s")
             log("Auto label: " .. (textOf(auto) ~= "" and textOf(auto) or "hidden"))
             if launch.changed then
@@ -968,8 +995,7 @@ local function launchTick(hud)
         end
         return
     end
-    if not focused() or guiService.MenuIsOpen or input:GetFocusedTextBox()
-        or input:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+    if inputBusy() then
         status("Waiting for game focus and a free pointer")
         launch.candidate = nil
         return
@@ -984,7 +1010,7 @@ local function launchTick(hud)
     end
     if sent and steps[step] <= steps[sent] then
         status("Waiting for the game to confirm: " .. sent)
-        if os.clock() - launch.sentAt > 12 then
+        if expired() then
             gui:SetAttribute("SummonStep", nil)
             finishLaunch("Game did not confirm step: " .. sent)
         end
@@ -1025,7 +1051,11 @@ local function launchTick(hud)
         launch.before = logQuote(hud, "Before")
         launch.nextAt = nil
     end
-    if not focused() or not gui.Parent then return end
+    if not gui.Parent or inputBusy() then return end
+    if inBackground() and not launch.backgroundLogged then
+        log("Background Auto | " .. step)
+        launch.backgroundLogged = true
+    end
     setStep(step)
     if step == "pull" then action.Text = "STOP REPEAT" end
     -- One visible button event per step. A timeout never triggers a second purchase.
