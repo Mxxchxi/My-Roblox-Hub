@@ -380,7 +380,8 @@ local function rewardsFixture(files,available)
     local group=make('Frame','Group',first)
     make('TextLabel','Join',group,'JOIN OUR GROUP +900 PAID GEMS')
     btn(group,'PaidGroup','CLAIM',1420,805)
-    local login=btn(first,'ClaimDaily','CLAIM',1020,600)
+    local login=btn(first,'ClaimDaily','CLAIM DAY 2!',1020,600)
+    f.dailyClaim=login
     login.Visible=available
     if not available then make('TextLabel','Wait',first,'CLAIMED! NEXT REWARD IN 14H 36M') end
     local second=make('Frame','Quests',frame)
@@ -445,6 +446,36 @@ check('Codes leaves user input untouched',function()
     f:button('AUTO CODES   OFF').Activated:Fire()
     f:advance(120)
     assert(#f.entered==0 and f.box.Text=='MANUAL' and not f.rewards.Visible)
+end)
+check('Daily selects only the numbered login claim for each day, ignoring the group below',function()
+    for day=1,5 do
+        local f=rewardsFixture({},true)
+        local first=f.dailyClaim.Parent
+        first:FindFirstChild('Streak').Text='LOGIN STREAK: DAY '..day..' OF 5 - MISS A DAY AND IT STARTS OVER'
+        f.dailyClaim.caption.Text='CLAIM DAY '..day..'!'
+        f.dailyClaim.Name='Upper'
+        first:FindFirstChild('Group'):FindFirstChild('PaidGroup').Name='ClaimDaily'
+        f:boot()
+        f:button('PLAY').Activated:Fire()
+        f:button('AUTO REWARDS   OFF').Activated:Fire()
+        f:advance(230)
+        assert(table.concat(f.clicks,',')=='Tab_more,RewardTile,Upper,QuestTab,QuestAll,AchTab,AchAll,Close',table.concat(f.clicks,','))
+    end
+end)
+check('Daily never falls back to generic Claim when upper button is wrong, blocked or disabled',function()
+    for _,mode in ipairs({'wrong','covered','disabled','generic','claimed'}) do
+        local f=rewardsFixture({},true)
+        if mode=='wrong' then f.dailyClaim.caption.Text='CLAIM DAY 3!' end
+        if mode=='covered' then f.blocked=f.dailyClaim end
+        if mode=='disabled' then f.dailyClaim.Interactable=false end
+        if mode=='generic' then f.dailyClaim.caption.Text='CLAIM' end
+        if mode=='claimed' then f.makeFood('TextLabel','Wait',f.dailyClaim.Parent,'CLAIMED! NEXT REWARD IN 14H') end
+        f:boot()
+        f:button('PLAY').Activated:Fire()
+        f:button('AUTO REWARDS   OFF').Activated:Fire()
+        f:advance(240)
+        assert(table.concat(f.clicks,',')=='Tab_more,RewardTile,QuestTab,QuestAll,AchTab,AchAll,Close',mode)
+    end
 end)
 check('Rewards visits all pages hourly, excluding group and codes, and restores after restart',function()
     local files={}
@@ -1120,7 +1151,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.1 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.2 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1169,7 +1200,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.1 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.2 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)

@@ -210,7 +210,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.1"
+    title.Text = "APL   /   V7.2"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -401,7 +401,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.1 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.2 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1774,39 +1774,33 @@ do
             if s:find("ACHIEVEMENTS CLAIMED",1,true) or s:find("รับความสำเร็จ",1,true) then return 3 end
         end
     end
+    -- Daily and the group offer are siblings. Generic CLAIM never identifies login.
     local function dailyReward(root,list)
-        local found
+        local streak,found,day
         for _,r in ipairs(list) do
-            if r.t:find("CLAIMED!",1,true) or r.t:find("NEXT REWARD IN",1,true)
-                or r.t:find("รางวัลถัดไป",1,true) or r.t:find("รับแล้ว",1,true) then return end
-            if r.t=="CLAIM DAILY" or r.t=="CLAIM DAILY REWARD" or r.t=="CLAIM!" or r.t=="CLAIM" then
+            local t=r.t
+            if t:find("CLAIMED!",1,true) or t:find("NEXT REWARD IN",1,true)
+                or t:find("รางวัลถัดไป",1,true) or t:find("รับแล้ว",1,true) then return end
+            local current=t:match("LOGIN STREAK%s*:%s*DAY%s+(%d+)%s+OF%s+%d+")
+                or t:match("เข้าสู่ระบบต่อเนื่อง.-วันที่%s*(%d+)")
+            if current then streak=tonumber(current) end
+            local n=tonumber(t:match("^CLAIM%s+DAY%s+(%d+)%s*!?$")
+                or t:match("^รับรางวัลวันที่%s*(%d+)%s*!?$") or t:match("^รับวันที่%s*(%d+)%s*!?$"))
+            if n and n>=1 and n<=5 then
                 local obj=owner(r.v,root)
                 if obj then
-                    local explicit=r.t:find("DAILY",1,true) or obj.Name:upper():find("DAILY",1,true)
-                    local daily=explicit
-                    local group=false
                     local p=obj
                     while p and p~=root do
                         local key=p.Name:upper()
-                        if key:find("GROUP") or key:find("PAID") then group=true end
-                        if key:find("DAILY") or key:find("LOGIN") or key:find("STREAK") then daily=true end
-                        if p==obj.Parent and not explicit then
-                            for _,line in ipairs(scanText(p)) do
-                                if line.t:find("GROUP",1,true) or line.t:find("PAID GEMS",1,true)
-                                    or line.t:find("กลุ่ม",1,true) then group=true end
-                                if line.t:find("LOGIN STREAK",1,true) then daily=true end
-                            end
-                        end
+                        if key:find("GROUP",1,true) or key:find("PAID",1,true) then return end
                         p=p.Parent
                     end
-                    if daily and not group then
-                        if found and found~=obj then return end
-                        found=obj
-                    end
+                    if found and (obj~=found or day~=n) then return end
+                    found,day=obj,n
                 end
             end
         end
-        return found
+        if found and (not streak or streak==day) then return found,day end
     end
     -- Public promo list, checked 2026-12-17. Track attempts by exact code per account.
     local promos={{"CONTRACTQUEEN",0},{"50KCCU",30},{"100KCCU",40},{"150KCCU",50},{"200KCCU",50},{"310KCCU",55}}
@@ -1980,12 +1974,12 @@ do
             return
         end
         if not run.sent and current==run.index then
-            local claim
-            if run.index==1 then claim=dailyReward(root,list)
+            local claim,day
+            if run.index==1 then claim,day=dailyReward(root,list)
             else claim=button(list,root,"CLAIM ALL","CLAIM ALL!") end
             if claim and rewardPress(claim) then
                 run.sent=now
-                rewardNote(tab.." / claim sent")
+                rewardNote(tab..(day and (" DAY "..day) or "").." / claim sent")
                 return
             end
             if now-run.since<2 then return end
