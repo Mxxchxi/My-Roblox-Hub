@@ -1180,7 +1180,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.9.4 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.9.5 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1229,7 +1229,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.4 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.5 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -1718,60 +1718,50 @@ check('Rush reads the 42 minute cooldown on the Play card and resumes solo',func
     f:advance(60)
     assert(table.concat(f.clicks)== 'View',table.concat(f.clicks,','))
 end)
-check('Solo returns from own empty lobby only when opted in, then selects Twin Devils Abyss',function()
-    for _,case in ipairs({'off','group','other','own','split','late','joined'}) do
+check('Raid View Bosses goes directly to PlaySolo and never manages parties',function()
+    for _,case in ipairs({'solo','party','active','delayed'}) do
         local f=preferencesFixture({})
-        f.player.Name='Test'
         local hud=f.roll.Parent.Parent
+        local label=f.makeFood('TextLabel','Label',f.makeFood('Frame','panel',hud),case=='active' and 'RAID BOSS' or 'WAVE')
+        local card=f.makeFood('Frame','Card',hud)
+        f.makeFood('TextLabel','Title',card,'RAIDS')
+        local view=f.foodButton(card,'Go','VIEW BOSSES',750,400)
+        local r=f.makeFood('Frame','RaidWindow',hud)
+        f.makeFood('TextLabel','Difficulty',r,'DIFFICULTY')
+        f.makeFood('TextLabel','Name',r,'ARSENAL HORROR')
+        local solo=f.foodButton(r,'PlaySolo','PLAY SOLO',450,790)
+        f.foodButton(r,'CreateParty','CREATE PARTY',980,790)
+        f.foodButton(r,'FindParty','FIND PARTY',1450,790)
         local party=f.makeFood('Frame','Party',hud)
-        f.makeFood('TextLabel','Title',party,(case=='other' and "OTHER" or "TEST").."'S PARTY - TWIN DEVILS - "..(case=='group' and '2' or '1').." / 4 PLAYERS")
-        if case=='split' then f.makeFood('TextLabel','Label',f.makeFood('Frame','panel',hud),'RAID BOSS') end
-        local controls=party
-        if case=='split' or case=='joined' then
-            party:FindFirstChild('Title').Text="TEST’S PARTY - TWIN DEVILS"
-            f.makeFood('TextLabel','Count',party,'1 / 4 PLAYERS')
-            controls=f.makeFood('Frame','Buttons',party)
-        end
-        f.foodButton(controls,'StartRaid','START RAID',710,700)
-        local close=f.foodButton(controls,'CloseParty','CLOSE PARTY',930,700)
-        local r=f.makeFood('Frame','Raid',hud)
-        f.makeFood('TextLabel','Header',r,'DIFFICULTY')
-        local boss=f.makeFood('TextLabel','Boss',r,'ARSENAL HORROR')
-        local twin=f.foodButton(r,'Twin','TWIN DEVILS',790,180)
-        local diff=f.makeFood('TextLabel','Mode',r,'NORMAL')
-        local nextBtn=f.foodButton(r,'Right','>>',1600,440)
-        f.foodButton(r,'Create','CREATE PARTY',1000,820)
-        f.foodButton(r,'Find','FIND PARTY',1400,820)
-        f.foodButton(r,'Auto','AUTO RAID: ON',990,910)
-        local solo=f.foodButton(r,'Solo','PLAY SOLO',470,820)
+        f.makeFood('TextLabel','Title',party,"TEST'S PARTY - 1 / 4 PLAYERS")
+        f.foodButton(party,'StartRaid','START RAID',710,700)
+        f.foodButton(party,'LeaveParty','CLOSE PARTY',930,700)
+        party.Visible=false
         r.Visible=false
         local orig=f.env.firesignal
         f.env.firesignal=function(ev,...)
             orig(ev,...)
-            if ev==close.Activated then party.Visible=false; r.Visible=true end
-            if ev==twin.Activated then boss.Text='TWIN DEVILS' end
-            if ev==nextBtn.Activated then diff.Text=diff.Text=='NORMAL' and 'NIGHTMARE' or 'ABYSS' end
-            if ev==solo.Activated then r.Visible=false end
+            if ev==view.Activated then
+                card.Visible=false
+                party.Visible=case=='party'
+                r.Visible=case~='party'
+            elseif ev==solo.Activated then
+                r.Visible=false
+                if case=='solo' then label.Text='RAID BOSS' end
+            end
         end
         f:boot()
         f:button('PLAY').Activated:Fire()
         f:button('Raid').Activated:Fire()
-        f:button('Twin Devils').Activated:Fire()
-        for _,v in ipairs({'KEEP','NORMAL','NIGHTMARE'}) do f:button('Difficulty   /   '..v).Activated:Fire() end
-        if case~='off' and case~='late' then f:button('CLOSE MY 1/4 PARTY   OFF').Activated:Fire() end
-        f:button('AUTO RAID   KEEP').Activated:Fire()
-        if case=='late' then
-            f:advance(20)
-            assert(#f.clicks==0)
-            f:button('CLOSE MY 1/4 PARTY   OFF').Activated:Fire()
-        elseif case=='joined' then
-            f.blocked=close
-            f:advance(15)
-            party:FindFirstChild('Count').Text='2 / 4 PLAYERS'
-            f.blocked=nil
+        f:button('START SOLO').Activated:Fire()
+        f:advance(30)
+        if case=='delayed' then
+            card.Visible=true
+            f:button('START SOLO').Activated:Fire()
+            label.Text='RAID BOSS'
         end
         f:advance(100)
-        assert(table.concat(f.clicks,',')==((case=='own' or case=='split' or case=='late') and 'CloseParty,Twin,Right,Right,Solo' or ''),case..table.concat(f.clicks,','))
+        assert(table.concat(f.clicks,',')==(case=='active' and '' or case=='party' and 'Go' or 'Go,PlaySolo'),case..table.concat(f.clicks,','))
     end
 end)
 check('Auto Rush follows wrapped Play, single visible card and delayed detail',function()
