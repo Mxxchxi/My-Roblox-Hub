@@ -1180,7 +1180,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.9.5 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.9.6 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1229,7 +1229,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.5 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.6 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -1718,7 +1718,7 @@ check('Rush reads the 42 minute cooldown on the Play card and resumes solo',func
     f:advance(60)
     assert(table.concat(f.clicks)== 'View',table.concat(f.clicks,','))
 end)
-check('Raid View Bosses goes directly to PlaySolo and never manages parties',function()
+check('Raid View Bosses goes directly to PlaySolo and starts an owned party',function()
     for _,case in ipairs({'solo','party','active','delayed'}) do
         local f=preferencesFixture({})
         local hud=f.roll.Parent.Parent
@@ -1733,6 +1733,7 @@ check('Raid View Bosses goes directly to PlaySolo and never manages parties',fun
         f.foodButton(r,'CreateParty','CREATE PARTY',980,790)
         f.foodButton(r,'FindParty','FIND PARTY',1450,790)
         local party=f.makeFood('Frame','Party',hud)
+        f.player.Name='Test'
         f.makeFood('TextLabel','Title',party,"TEST'S PARTY - 1 / 4 PLAYERS")
         f.foodButton(party,'StartRaid','START RAID',710,700)
         f.foodButton(party,'LeaveParty','CLOSE PARTY',930,700)
@@ -1761,7 +1762,7 @@ check('Raid View Bosses goes directly to PlaySolo and never manages parties',fun
             label.Text='RAID BOSS'
         end
         f:advance(100)
-        assert(table.concat(f.clicks,',')==(case=='active' and '' or case=='party' and 'Go' or 'Go,PlaySolo'),case..table.concat(f.clicks,','))
+        assert(table.concat(f.clicks,',')==(case=='active' and '' or case=='party' and 'Go,StartRaid' or 'Go,PlaySolo'),case..table.concat(f.clicks,','))
     end
 end)
 check('Auto Rush follows wrapped Play, single visible card and delayed detail',function()

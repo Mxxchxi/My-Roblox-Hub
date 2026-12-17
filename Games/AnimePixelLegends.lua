@@ -295,7 +295,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.5"
+    title.Text = "APL   /   V7.9.6"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -516,7 +516,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.5 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.6 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -2284,11 +2284,6 @@ do
         return target
     end
     local function raidStep(screen,list,req)
-        if has(list,"CLOSE PARTY") then
-            if req.restore then rush.phase=0; rush.resumeRaid=false; savePreferences() end
-            playDone("Solo blocked • existing party untouched")
-            return true
-        end
         local root,inside,play
         for _,line in ipairs(list) do
             if matches({"PLAY SOLO","เล่นเดี่ยว"},line.t) then
@@ -2437,6 +2432,27 @@ do
                 if req.restore then rush.phase=0; rush.resumeRaid=false; savePreferences() end
                 solo.pending=false
                 playDone("Solo | IN RAID • Raid HUD detected")
+                return
+            end
+            local screen=at(playerGui,"RollBrawl")
+            local entries=screen and scanText(screen) or {}
+            if has(entries,"CLOSE PARTY") then
+                local owned=false
+                for _,entry in ipairs(entries) do
+                    local who=entry.t:gsub("’","'"):match("^%s*([%w_]+)'S PARTY")
+                    if who then owned=who==(player.Name or ""):upper(); break end
+                end
+                if not owned then playDone("Raid | Waiting for party leader"); return end
+                if not req.partyStarted then
+                    local start=button(entries,screen,"START RAID")
+                    if rushPress(req,start,"START RAID") then
+                        req.partyStarted=true
+                        req.sent=start
+                        req.untilAt=now+15
+                    end
+                elseif now>=req.untilAt then
+                    playDone("Raid | Start unconfirmed • check game error")
+                end
                 return
             end
             if req.sent then
