@@ -287,6 +287,7 @@ local function summonFixture()
         end
         assert(self.worker)
         if not self.hub or self.useDefaults then return end
+        if not self.keepRush then self:button('AUTO RUSH   ON').Activated:Fire() end
         if not self.rewards or self.codesOnly then self:button('AUTO REWARDS   ON').Activated:Fire() end
         if not self.kitchen or self.freshKitchen then
             self:button('AUTO CRAFT   ON').Activated:Fire()
@@ -1274,7 +1275,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.12 ready'))
+    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.13 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1323,7 +1324,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.12 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.13 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -1754,7 +1755,7 @@ check('Raid opens from Play, waits for matching boss and never starts the wrong 
         assert(table.concat(f.clicks,',')==(confirm and 'Tile,Pick,Solo' or 'Tile,Pick'))
     end
 end)
-local function rushFixture(files)
+local function rushFixture(files,keepRush)
     local f=preferencesFixture(files)
     local hud=f.roll.Parent.Parent
     local menu=f.makeFood('Frame','MenuPage',hud)
@@ -1773,6 +1774,7 @@ local function rushFixture(files)
         if ev==tile.Activated then menu.Visible=false; detail.Visible=true end
         if ev==f.start.Activated then detail.Visible=false; menu.Visible=true end
     end
+    f.keepRush=keepRush
     f:boot()
     return f
 end
@@ -1973,12 +1975,12 @@ check('Rush waits for raid completion and restores KEEP after clearing',function
     f:advance(25)
     assert(table.concat(f.clicks,',')=='RaidAutoFight,Tile,StartRush,Exit,Repeat,Solo',table.concat(f.clicks,','))
 end)
-check('Boss Rush opens details, persists a custom cooldown and repeats minimized',function()
+check('Boss Rush opens details, restores the 65 minute default on reload and repeats minimized',function()
     local files={}
     local f=rushFixture(files)
     f:button('PLAY').Activated:Fire()
     local box=f.hub:FindFirstChild('AutoSummon'):FindFirstChild('PlayPage'):FindFirstChild('RushMinutes')
-    box.Text='0'; box.FocusLost:Fire(); assert(box.Text=='60')
+    box.Text='0'; box.FocusLost:Fire(); assert(box.Text=='65')
     box.Text='5'; box.FocusLost:Fire()
     f:button('AUTO RUSH   OFF').Activated:Fire()
     f:advance(60)
@@ -2011,8 +2013,8 @@ check('Boss Rush opens details, persists a custom cooldown and repeats minimized
     f:advance(50)
     assert(table.concat(f.clicks,',')=='Tile,StartRush,Auto,Continue,Exit,Solo',table.concat(f.clicks,','))
     f.hub:FindFirstChild('AutoSummon'):FindFirstChild('Minimize').Activated:Fire()
-    local g=rushFixture(files)
-    g.epoch=g.epoch+370
+    local g=rushFixture(files,true)
+    g.epoch=g.epoch+3970
     g:advance(30)
     assert(#g.clicks==0)
     g.epoch=g.epoch+110

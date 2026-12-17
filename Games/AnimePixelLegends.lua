@@ -237,7 +237,7 @@ for i,m in ipairs(ui.modes) do
 end
 ui.playNote=make("TextLabel","PlayStatus",playPage,"Choose a mode")
 place(ui.playNote,6,262,328,26)
-ui.rush={gameDue=saved.gameDue or 0,resumeRaid=saved.resumeRaid,phase=saved.phase or 0,on=saved.rush,minutes=saved.minutes or 60,last=saved.lastRush or 0,retry=0}
+ui.rush={gameDue=saved.gameDue or 0,resumeRaid=saved.resumeRaid,phase=saved.phase or 0,on=true,minutes=65,last=saved.lastRush or 0,retry=0}
 ui.rush.auto=make("TextButton","RushAuto",playPage,"")
 ui.rush.box=make("TextBox","RushMinutes",playPage,tostring(ui.rush.minutes))
 ui.rush.box.ClearTextOnFocus=false
@@ -309,7 +309,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.12"
+    title.Text = "APL   /   V7.9.13"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -535,7 +535,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.12 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.13 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
