@@ -24,6 +24,10 @@ local read = type(readfile) == "function" and readfile or settings.readfile
 local write = type(writefile) == "function" and writefile or settings.writefile
 local function decode(raw)
     if type(raw) ~= "string" or #raw > 512 then return end
+    local beforeParty,closeOwn=raw:match("^(v1 .+) ownParty=([01])$")
+    if beforeParty then raw=beforeParty end
+    local prior792,gameDue=raw:match("^(v1 .+) gameDue=(%d+)$")
+    if prior792 and #gameDue<=11 then raw=prior792 end
     local body77,servings,resumeRaid=raw:match("^(v1 .+) meals=([1-5]),([01])$")
     if body77 then raw=body77 end
     local prior77,difficulty,phase=raw:match("^(v1 .+) cycle=([0123]),([012])$")
@@ -60,7 +64,7 @@ local function decode(raw)
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
     if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Overview" and tab ~= "Settings" then return end
-    return {servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, threshold=(not body and threshold == 4500) and 4950 or threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+    return {closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, threshold=(not body and threshold == 4500) and 4950 or threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
 local verified, saved, source
@@ -221,7 +225,7 @@ for i,m in ipairs(ui.modes) do
 end
 ui.playNote=make("TextLabel","PlayStatus",playPage,"Choose a mode")
 place(ui.playNote,6,262,328,26)
-ui.rush={resumeRaid=saved.resumeRaid,phase=saved.phase or 0,on=saved.rush,minutes=saved.minutes or 60,last=saved.lastRush or 0,retry=0}
+ui.rush={gameDue=saved.gameDue or 0,resumeRaid=saved.resumeRaid,phase=saved.phase or 0,on=saved.rush,minutes=saved.minutes or 60,last=saved.lastRush or 0,retry=0}
 ui.rush.auto=make("TextButton","RushAuto",playPage,"")
 ui.rush.box=make("TextBox","RushMinutes",playPage,tostring(ui.rush.minutes))
 ui.rush.box.ClearTextOnFocus=false
@@ -229,7 +233,7 @@ ui.rush.timer=make("TextLabel","RushTimer",playPage,"min")
 place(ui.rush.auto,8,226,156,34)
 place(ui.rush.box,170,226,52,34)
 place(ui.rush.timer,224,226,112,34)
-ui.solo={difficulty=saved.difficulty or 0,index=saved.boss or 1,repeatMode=saved.repeatMode or 0,bosses={
+ui.solo={closeOwn=saved.closeOwn,difficulty=saved.difficulty or 0,index=saved.boss or 1,repeatMode=saved.repeatMode or 0,bosses={
     {"Arsenal Horror","ARSENAL HORROR","ความสยองขวัญของคลังอาวุธ"},
     {"Siege Golem","SIEGE GOLEM","โกเลมแห่งการล้อม"},
     {"Twin Devils","TWIN DEVILS","ปีศาจฝาแฝด"},
@@ -250,7 +254,9 @@ do
     r.start=make("TextButton","Solo",r.view,"START SOLO")
     r.open=make("TextButton","View",r.view,"VIEW BOSSES")
     r.note=make("TextLabel","RaidStatus",r.view,"")
-    place(r.auto,8,154,324,34)
+    r.party=make("TextButton","CloseOwn",r.view,"")
+    place(r.auto,8,154,158,34)
+    place(r.party,174,154,158,34)
     place(r.start,8,196,158,40)
     place(r.open,174,196,158,40)
     place(r.note,6,240,328,46)
@@ -291,7 +297,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.1"
+    title.Text = "APL   /   V7.9.2"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -375,6 +381,8 @@ local function layout()
     local r=ui.solo
     r.view.BackgroundColor3=ui.card.BackgroundColor3
     r.diff.Text="Difficulty   /   "..({"KEEP","NORMAL","NIGHTMARE","ABYSS"})[r.difficulty+1]
+    r.party.Text="CLOSE MY 1/4 PARTY   "..(r.closeOwn and "ON" or "OFF")
+    r.party.TextSize=10
     r.auto.Text="AUTO RAID   "..({"KEEP","ON","OFF"})[r.repeatMode+1]
     local selected=r.bosses[r.index].control
     selected.BackgroundColor3,selected.TextColor3=readyColor,rgb(17,24,35)
@@ -455,6 +463,8 @@ local function savePreferences()
     data=data..string.format(" raid=%d,%d",ui.solo.index,ui.solo.repeatMode)
     data=data..string.format(" cycle=%d,%d",ui.solo.difficulty,ui.rush.phase)
     data=data..string.format(" meals=%d,%d",food.limit,ui.rush.resumeRaid and 1 or 0)
+    if ui.rush.gameDue>os.time() then data=data.." gameDue="..tostring(ui.rush.gameDue) end
+    data=data.." ownParty="..(ui.solo.closeOwn and "1" or "0")
     settings[key] = data
     if data == verified then
         settings[key .. "_pending"] = nil
@@ -510,7 +520,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.1 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.2 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1965,7 +1975,7 @@ do
     end
     local rush=ui.rush
     local function remaining()
-        return math.max(0,rush.last+60*rush.minutes-os.time())
+        return math.max(0,math.max(rush.gameDue,rush.last+60*rush.minutes)-os.time())
     end
     rush.box.FocusLost:Connect(function()
         local n=tonumber(rush.box.Text)
@@ -2203,6 +2213,12 @@ do
     -- Only queue entry on enable or reload. The game handles subsequent rounds.
     solo.pending=solo.repeatMode==1
     solo.after=os.clock()+2
+    solo.party.Activated:Connect(function()
+        solo.closeOwn=not solo.closeOwn
+        layout()
+        savePreferences()
+        solo.note.Text=solo.closeOwn and "Only close my own 1/4 lobby" or "Keep party open"
+    end)
     solo.auto.Activated:Connect(function()
         if ui.request and not ui.request.autoSolo then return end
         if ui.request then playDone("Auto Solo cancelled") end
@@ -2245,6 +2261,39 @@ do
     solo.open.Activated:Connect(function() requestRaid(false) end)
     solo.start.Activated:Connect(function() requestRaid(true) end)
     local function raidStep(screen,list,req)
+        if has(list,"START RAID") and has(list,"CLOSE PARTY") then
+            if req.closing then return true end
+            local close=button(list,screen,"CLOSE PARTY")
+            local name=(player.Name or ""):upper()
+            local root=close and close.Parent
+            while root and root~=screen and root.Name~="HUD" do
+                local sub=scanText(root)
+                if has(sub,"START RAID") then
+                    for _,line in ipairs(sub) do
+                        local t=line.t
+                        if name~="" and t:sub(1,#name+8)==name.."'S PARTY" and t:match("%f[%d]1%s*/%s*4%s*PLAYERS") then
+                            if solo.closeOwn and rewardPress(close) then
+                                req.closing=true
+                                req.untilAt=os.clock()+12
+                                solo.note.Text="Closing my 1/4 lobby"
+                                log("Solo | Close own 1/4 party")
+                                return true
+                            end
+                            playDone("Close your 1/4 party, then START SOLO")
+                            return true
+                        end
+                    end
+                end
+                root=root.Parent
+            end
+            playDone("Party detected • close it before Solo")
+            return true
+        end
+        if req.closing then
+            req.closing,req.tile,req.opened,req.scrolled=nil,nil,nil,nil
+            req.nextAt=os.clock()+0.7
+            return true
+        end
         local root,inside,play
         for _,line in ipairs(list) do
             if matches({"PLAY SOLO","SOLO RAID","SOLO","เล่นเดี่ยว"},line.t) then
@@ -2261,6 +2310,7 @@ do
             end
         end
         if not root then return req.tile or req.detail end
+        if not req.detail then log("Solo | Raid selection open") end
         req.detail=true
         local chosen,tab
         for _,line in ipairs(inside) do
@@ -2279,7 +2329,10 @@ do
         end
         if chosen~=solo.index then
             solo.note.Text="Waiting for "..solo.bosses[solo.index][1]
-            if tab and not req.picked then req.picked=rewardPress(tab) end
+            if tab and not req.picked then
+                req.picked=rewardPress(tab)
+                if req.picked then log("Solo | Select "..solo.bosses[solo.index][1]) end
+            end
             return true
         end
         if solo.difficulty~=0 then
@@ -2307,7 +2360,11 @@ do
                         end
                     end
                 end
-                if rewardPress(arrow) then req.from=current; req.moves=(req.moves or 0)+1 end
+                if rewardPress(arrow) then
+                    req.from=current
+                    req.moves=(req.moves or 0)+1
+                    log("Solo | Difficulty "..(up and ">>" or "<<"))
+                end
                 solo.note.Text="Selecting difficulty"
                 return true
             end
@@ -2382,7 +2439,9 @@ do
             return
         end
         if now>=req.untilAt or (not req.auto and (page~="Play" or compact or launch and cooldown==0)) then
-            if req.mode==ui.modes[4] and now>=req.untilAt then
+            if req.solo and now>=req.untilAt then
+                playDone("Solo timeout • "..solo.note.Text)
+            elseif req.mode==ui.modes[4] and now>=req.untilAt then
                 if req.auto then rush.retry=now+15 end
                 playDone("Boss Rush timeout • "..(req.reason or "waiting for UI"))
             else
@@ -2427,6 +2486,17 @@ do
                 return
             end
             if req.tile then rushWait(req,"Waiting for Rush details / Best Run"); return end
+            for _,entry in ipairs(list) do
+                local minutes=tonumber(entry.t:match("BEASTS ARE BACK IN%s*(%d+)%s*M"))
+                if minutes and minutes>0 and minutes<=60 and has(list,"BOSS RUSH") then
+                    rush.gameDue=os.time()+minutes*60
+                    rush.retry=0
+                    if req.auto and (solo.repeatMode==1 or rush.resumeRaid) then rush.phase=2 end
+                    savePreferences()
+                    playDone("Boss Rush • game cooldown "..minutes.." min")
+                    return
+                end
+            end
             local tile=playTarget(screen,list,req.mode)
             if not tile then
                 if has(list,"BOSS RUSH") or has(list,"บอสรัช") then
@@ -2447,7 +2517,7 @@ do
             end
         end
         if count<2 and not req.rushTarget then
-            if not req.opened then req.opened=rewardPress(button(list,screen,"PLAY","เล่น")) end
+            if not req.opened then req.opened=rewardPress(playOpener(screen,list)) end
             return
         end
         local obj=req.rushTarget or playTarget(screen,list,req.mode)
@@ -2469,7 +2539,13 @@ do
         else
             sent=rewardPress(obj)
         end
-        if sent and req.solo then req.tile=true; solo.note.Text="Waiting for Raid details"; return end
+        if sent and req.solo then
+            req.tile=true
+            req.untilAt=now+15
+            solo.note.Text="Waiting for Raid details"
+            log("Solo | Raids > View Bosses")
+            return
+        end
         if sent and req.mode==ui.modes[4] then
             req.tile=true
             ui.playNote.Text="Waiting for Boss Rush details"

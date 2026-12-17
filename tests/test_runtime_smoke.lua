@@ -1180,7 +1180,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.9.1 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.9.2 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1229,7 +1229,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.1 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.2 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -1653,6 +1653,64 @@ local function rushFixture(files)
     f:boot()
     return f
 end
+check('Rush reads the 42 minute cooldown on the Play card and resumes solo',function()
+    local f=preferencesFixture({})
+    local hud=f.roll.Parent.Parent
+    local card=f.makeFood('Frame','Rush',hud)
+    f.makeFood('TextLabel','Title',card,'BOSS RUSH')
+    f.makeFood('TextLabel','Wait',card,'CLEARED? THE BEASTS ARE BACK IN 42M')
+    f.foodButton(card,'Start','START A RUSH',1100,670)
+    local raids=f.makeFood('Frame','Raids',hud)
+    f.makeFood('TextLabel','Title',raids,'RAIDS')
+    f.foodButton(raids,'View','VIEW BOSSES',600,670)
+    f:boot()
+    f:button('PLAY').Activated:Fire()
+    f:button('Raid').Activated:Fire()
+    f:button('AUTO RAID   KEEP').Activated:Fire()
+    f:button('< PLAY').Activated:Fire()
+    f:button('AUTO RUSH   OFF').Activated:Fire()
+    f:advance(60)
+    assert(table.concat(f.clicks)== 'View',table.concat(f.clicks,','))
+end)
+check('Solo returns from own empty lobby only when opted in, then selects Twin Devils Abyss',function()
+    for _,case in ipairs({'off','group','other','own'}) do
+        local f=preferencesFixture({})
+        f.player.Name='Test'
+        local hud=f.roll.Parent.Parent
+        local party=f.makeFood('Frame','Party',hud)
+        f.makeFood('TextLabel','Title',party,(case=='other' and "OTHER" or "TEST").."'S PARTY - TWIN DEVILS - "..(case=='group' and '2' or '1').." / 4 PLAYERS")
+        f.foodButton(party,'StartRaid','START RAID',710,700)
+        local close=f.foodButton(party,'CloseParty','CLOSE PARTY',930,700)
+        local r=f.makeFood('Frame','Raid',hud)
+        f.makeFood('TextLabel','Header',r,'DIFFICULTY')
+        local boss=f.makeFood('TextLabel','Boss',r,'ARSENAL HORROR')
+        local twin=f.foodButton(r,'Twin','TWIN DEVILS',790,180)
+        local diff=f.makeFood('TextLabel','Mode',r,'NORMAL')
+        local nextBtn=f.foodButton(r,'Right','>>',1600,440)
+        f.foodButton(r,'Create','CREATE PARTY',1000,820)
+        f.foodButton(r,'Find','FIND PARTY',1400,820)
+        f.foodButton(r,'Auto','AUTO RAID: ON',990,910)
+        local solo=f.foodButton(r,'Solo','PLAY SOLO',470,820)
+        r.Visible=false
+        local orig=f.env.firesignal
+        f.env.firesignal=function(ev,...)
+            orig(ev,...)
+            if ev==close.Activated then party.Visible=false; r.Visible=true end
+            if ev==twin.Activated then boss.Text='TWIN DEVILS' end
+            if ev==nextBtn.Activated then diff.Text=diff.Text=='NORMAL' and 'NIGHTMARE' or 'ABYSS' end
+            if ev==solo.Activated then r.Visible=false end
+        end
+        f:boot()
+        f:button('PLAY').Activated:Fire()
+        f:button('Raid').Activated:Fire()
+        f:button('Twin Devils').Activated:Fire()
+        for _,v in ipairs({'KEEP','NORMAL','NIGHTMARE'}) do f:button('Difficulty   /   '..v).Activated:Fire() end
+        if case~='off' then f:button('CLOSE MY 1/4 PARTY   OFF').Activated:Fire() end
+        f:button('AUTO RAID   KEEP').Activated:Fire()
+        f:advance(100)
+        assert(table.concat(f.clicks,',')==(case=='own' and 'CloseParty,Twin,Right,Right,Solo' or ''),case..table.concat(f.clicks,','))
+    end
+end)
 check('Auto Rush follows wrapped Play, single visible card and delayed detail',function()
     local f=preferencesFixture({})
     local hud=f.roll.Parent.Parent
