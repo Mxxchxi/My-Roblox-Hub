@@ -1180,7 +1180,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.8 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.9 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1229,7 +1229,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.8 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -1653,6 +1653,38 @@ local function rushFixture(files)
     f:boot()
     return f
 end
+check('Auto Rush handles stale Raid Boss HUD and both result dialogs before starting',function()
+    for _,countdown in ipairs({false,true,"leave"}) do
+        local f=rushFixture({})
+        local hud=f.roll.Parent.Parent
+        local state=f.makeFood('TextLabel','Label',f.makeFood('Frame','panel',hud),'RAID BOSS')
+        f.foodButton(hud,'LiveLeave','LEAVE RAID',210,110)
+        f.foodButton(hud,'OtherBack','BACK',320,270)
+        local result=f.makeFood('Frame','RaidResult',hud)
+        f.makeFood('TextLabel','Header',result,'RAID CLEARED!')
+        local stop=f.foodButton(result,'Stop','STOP AUTO',450,670)
+        local leave=f.foodButton(result,'Leave','LEAVE',660,670)
+        local back=f.foodButton(result,'Back','BACK',590,680)
+        stop.Visible,leave.Visible,back.Visible=countdown~=false,countdown~=false,not countdown
+        local orig=f.env.firesignal
+        f.env.firesignal=function(ev,...)
+            orig(ev,...)
+            if ev==stop.Activated and countdown~="leave" then
+                stop.Visible,leave.Visible,back.Visible=false,false,true
+            elseif ev==back.Activated or ev==leave.Activated then result.Visible=false end
+        end
+        f:button('PLAY').Activated:Fire()
+        f:button('Boss Rush').Activated:Fire()
+        assert(#f.clicks==0)
+        f:button('AUTO RUSH   OFF').Activated:Fire()
+        f:advance(35)
+        local expected=countdown=='leave' and 'Stop,Leave' or countdown and 'Stop,Back' or 'Back'
+        assert(table.concat(f.clicks,',')==expected,table.concat(f.clicks,','))
+        state.Text='WAVE 42'
+        f:advance(50)
+        assert(table.concat(f.clicks,',')==expected..',Tile,StartRush',table.concat(f.clicks,','))
+    end
+end)
 check('Rush waits for raid completion and restores KEEP after clearing',function()
     local f=rushFixture({})
     local hud=f.roll.Parent.Parent

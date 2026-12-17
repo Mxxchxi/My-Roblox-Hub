@@ -291,7 +291,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.8"
+    title.Text = "APL   /   V7.9"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -510,7 +510,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.8 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -2013,6 +2013,56 @@ do
         end
         return true
     end
+    -- The HUD continues to say RAID BOSS until the result dialog is dismissed.
+    -- Restrict navigation to the result container, never the live Leave Raid button.
+    local function raidResult(screen,now)
+        local title
+        for _,v in ipairs(screen:GetDescendants()) do
+            local t=rewardText(v):gsub("!+$","")
+            if t=="RAID CLEARED" or t=="RAID FAILED" or t=="เคลียร์เรดแล้ว"
+                or t=="เคลียร์การโจมตีแล้ว" or t=="การโจมตีสำเร็จ" then
+                title=v
+                break
+            end
+        end
+        if not title then
+            rush.result=nil
+            return false
+        end
+        local result=rush.result
+        if not result or result.title~=title then
+            result={title=title,started=now}
+            rush.result=result
+        end
+        local root=title.Parent
+        while root and root~=screen and root.Name~="HUD" do
+            local list=scanText(root)
+            local stop=button(list,root,"STOP AUTO","หยุดอัตโนมัติ")
+            local back=button(list,root,"BACK","กลับ")
+            local leave=button(list,root,"LEAVE","ออก")
+            local target=stop or back or leave
+            if target then
+                if stop and result["STOP AUTO"] and leave and now-result.started>1 then
+                    target=leave
+                    stop,back=nil,nil
+                end
+                local key=stop and "STOP AUTO" or back and "BACK" or "LEAVE"
+                if not result[key] and rewardPress(target) then
+                    result[key]=true
+                    if stop then rush.resumeRaid=true; savePreferences() end
+                    log("Boss Rush | Raid result • "..key)
+                    ui.playNote.Text="Closing Raid • "..key
+                elseif now-result.started>8 and not result.warned then
+                    result.warned=true
+                    log("Boss Rush | Raid result still open • "..key)
+                end
+                return true
+            end
+            root=root.Parent
+        end
+        ui.playNote.Text="Waiting for Raid result buttons"
+        return true
+    end
     function rush.queue(hud,now,busy)
         local left=remaining()
         rush.timer.Text=rush.phase==1 and "In Rush" or left>0 and string.format("min  %02d:%02d:%02d",math.floor(left/3600),math.floor(left/60)%60,left%60) or "min  •  Ready"
@@ -2040,6 +2090,12 @@ do
         if now<rush.retry or (left>0 and rush.phase==0) then return end
         if launch and cooldown==0 and gui:GetAttribute("SummonStep") and not (launch.nextAt and now>=launch.nextAt) then return end
         if running(hud) or readResults(hud,true) then return end
+        if rush.phase==0 and raidResult(screen,now) then
+            rush.settle=now+1
+            rush.reserve=now+2
+            return
+        end
+        if now<(rush.settle or 0) then return end
         local inRaid=state:find("RAID BOSS",1,true) or state:find("บอสการบุกรุก",1,true)
         if rush.phase==2 then
             rush.exit,rush.seen=nil,nil
@@ -2130,7 +2186,7 @@ do
             if ui.request.restore then solo.pending=false end
             return
         end
-        if rush.on and rush.phase~=0 then return end
+        if rush.on and (rush.phase~=0 or remaining()==0) then return end
         if launch and cooldown==0 and gui:GetAttribute("SummonStep") and not (launch.nextAt and now>=launch.nextAt) then return end
         if running(hud) or readResults(hud,true) or inputBusy(true) then return end
         local state=rewardText(at(hud,"panel","Label"))
@@ -2257,6 +2313,13 @@ do
                 layout()
                 return
             end
+            if mode==ui.modes[4] then
+                local state=rewardText(at(playerGui,"RollBrawl","HUD","panel","Label"))
+                if state:find("RAID BOSS",1,true) or state:find("บอสการบุกรุก",1,true) then
+                    playDone(rush.on and "Waiting for Raid to finish" or "Finish Raid first or enable AUTO RUSH")
+                    return
+                end
+            end
             if mode==ui.modes[4] and remaining()>0 then playDone("Boss Rush • cooldown"); return end
             if rewards.run or food.entered or food.pending or food.opened or (launch and cooldown==0) then
                 playDone("Busy • finish the current action first")
@@ -2275,6 +2338,12 @@ do
                 if req.restore then rush.phase=0; rush.resumeRaid=false; savePreferences() end
                 playDone(req.mode[1].." • start screen closed")
             elseif now>=req.untilAt then
+                if req.mode==ui.modes[4] and rush.phase==1 then
+                    rush.phase=0
+                    rush.seen=nil
+                    rush.retry=now+15
+                    savePreferences()
+                end
                 playDone(req.mode[1].." • start unconfirmed, check game")
             end
             return
@@ -2296,6 +2365,12 @@ do
         local list=scanText(screen)
         if req.solo and raidStep(screen,list,req) then return end
         if req.mode==ui.modes[4] then
+            local state=rewardText(at(screen,"HUD","panel","Label"))
+            if state:find("RAID BOSS",1,true) or state:find("บอสการบุกรุก",1,true) then
+                rush.retry=0
+                playDone("Boss Rush • Raid still active")
+                return
+            end
             local detail,start=rushDetail(screen,list)
             if detail then
                 if not start or not start.Active or not start.Interactable then return end
@@ -2799,6 +2874,7 @@ task.defer(function()
             local ok,err=pcall(ui.playTick,now)
             if not ok then ui.request=nil; ui.playNote.Text="Play scan failed"; log(tostring(err)) end
         end
+        if ready and not waiting and ui.rush.on and now<(ui.rush.reserve or 0) then playing=true end
         local rewarding=not playing and ready and not waiting and rewards.queue(hud,now,kitchenUntil or food.pending
             or food.entered or food.opened or (launch and launch.closeUntil))
         if not playing and not rewarding and ready and not waiting and hud and launch and cooldown==0 and due and not kitchenUntil
