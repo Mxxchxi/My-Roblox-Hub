@@ -48,7 +48,7 @@ local function decode(raw)
     end
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
-    if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" then return end
+    if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Overview" and tab ~= "Settings" then return end
     return {autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, threshold=(not body and threshold == 4500) and 4950 or threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
@@ -95,7 +95,7 @@ gui.DisplayOrder = 1000
 local rgb = Color3.fromRGB
 -- Name, width, background, secondary surface, highlight, text, corner radius
 local styles = {
-    {"Mint", 268, rgb(14,25,32), rgb(32,50,60), rgb(97,231,197), rgb(232,248,247), 10},
+    {"Violet", 360, rgb(21,22,34), rgb(40,42,63), rgb(170,138,255), rgb(239,237,255), 10},
     {"Pixel", 280, rgb(37,25,70), rgb(70,47,112), rgb(255,203,84), rgb(255,244,220), 0},
     {"Frost", 290, rgb(239,245,255), rgb(212,226,248), rgb(135,191,255), rgb(19,44,78), 14},
     {"Console", 300, rgb(12,17,15), rgb(30,43,37), rgb(167,238,118), rgb(213,241,218), 3},
@@ -127,6 +127,18 @@ local function place(view, x, y, w, h)
     view.Size = UDim2.fromOffset(w, h)
 end
 local launcher = make("Frame", "AutoSummon", gui)
+local ui = {}
+ui.rail=make("Frame","Sidebar",launcher)
+ui.card=make("Frame","Details",launcher)
+ui.header=make("TextLabel","Section",launcher,"")
+ui.home=make("TextButton","OverviewTab",launcher,"OVERVIEW")
+ui.settings=make("TextButton","SettingsTab",launcher,"SETTINGS")
+ui.help=make("TextLabel","Help",launcher,"Left Alt   /   Minimize or restore")
+ui.summary=make("TextLabel","Summary",launcher,"")
+ui.gems=make("TextLabel","Balance",launcher,"")
+ui.track=make("Frame","Track",launcher)
+ui.track.ClipsDescendants=true
+ui.fill=make("Frame","Progress",ui.track)
 local title = make("TextLabel", "Title", launcher, "")
 title.TextXAlignment = Enum.TextXAlignment.Left
 local style = make("TextButton", "Style", launcher, "")
@@ -171,11 +183,13 @@ local minimize = make("TextButton", "Minimize", launcher, "-")
 local restore = make("TextButton", "Restore", gui, "APL  +")
 local playPage = make("Frame", "PlayPage", launcher)
 local rewards={on=saved.autoReward or false,due=saved.rewardDue or 0}
-rewards.toggle=make("TextButton","AutoRewards",playPage,"")
-rewards.status=make("TextLabel","RewardStatus",playPage,rewards.on and "Queued" or "Daily / Quests / Achievements")
+rewards.tab=make("TextButton","RewardsTab",launcher,"REWARDS")
+rewards.view=make("Frame","RewardsPage",launcher)
+rewards.toggle=make("TextButton","AutoRewards",rewards.view,"")
+rewards.status=make("TextLabel","RewardStatus",rewards.view,rewards.on and "Queued" or "Daily / Quests / Achievements")
 local codes={on=saved.autoCode or false,sent=saved.sent or {},poll=0}
-codes.toggle=make("TextButton","AutoCodes",playPage,"")
-codes.status=make("TextLabel","CodesStatus",playPage,codes.on and "Queued" or "More / Rewards / Codes")
+codes.toggle=make("TextButton","AutoCodes",rewards.view,"")
+codes.status=make("TextLabel","CodesStatus",rewards.view,codes.on and "Queued" or "More / Rewards / Codes")
 local stage = make("TextLabel", "Stage", playPage, "Waiting for HUD")
 local level = make("TextLabel", "Level", playPage, "")
 local battle = make("TextLabel", "Mode", playPage, "")
@@ -192,25 +206,27 @@ food.use = make("TextButton","AutoEat",food.view,"")
 food.state = make("TextLabel","FoodStatus",food.view,"Kitchen idle")
 food.hint = make("TextLabel","Hint",food.view,"MAX  /  Stack to 5h  /  Repeat 1h")
 local page, compact, logOpen = saved.tab or "Summon", saved.mini or false, saved.opened or false
-toggle.Text = logOpen and "CLOSE" or "LOG"
+toggle.Text = logOpen and page=="Summon" and "CLOSE" or "LOG"
 local readyColor
 local function layout()
     local skin = styles[styleIndex]
-    local w = skin[2]
-    local tall = styleIndex == 5
-    local isFood = page == "Food"
-    local hideSummon = page ~= "Summon"
-    local w3 = math.floor((w-32)/3)
-    local h = isFood and 258 or hideSummon and 330 or ({110,128,120,106,152})[styleIndex] + 160
-    launcher.Visible, restore.Visible = not compact, compact
-    panel.Visible = logOpen and not hideSummon
-    playPage.Visible = page == "Play"
-    action.Visible, toggle.Visible, notice.Visible = not hideSummon, not hideSummon, not hideSummon
+    local w,h = 360,366
+    local isFood,hideSummon=page=="Food",page~="Summon"
+    launcher.Visible,restore.Visible=not compact,compact
+    panel.Visible=logOpen and not hideSummon
+    playPage.Visible=page=="Play"
+    rewards.view.Visible=page=="Rewards"
+    notice.Visible,action.Visible=not hideSummon,not hideSummon
+    toggle.Text=panel.Visible and "CLOSE" or "LOG"
+    ui.header.Text=page
+    ui.summary.Visible=page=="Overview"
+    style.Visible,ui.help.Visible=page=="Settings",page=="Settings"
+    ui.track.Visible=not hideSummon
     gui:SetAttribute("Page", page)
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.2"
+    title.Text = "APL   /   V7.3"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -226,20 +242,39 @@ local function layout()
     title.TextSize = styleIndex == 2 and 12 or 14
     action.BackgroundColor3, action.TextColor3 = readyColor, rgb(17,24,35)
     local height = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize.Y or 1080
-    place(launcher, 12, math.max(4, math.min(240, height-h-(panel.Visible and 315 or 50))), w, h)
-    place(panel, 0, h+6, 300, 260)
-    place(title, 12, 7, w-142, 24)
-    place(style, w-128, 7, 86, 24)
-    place(minimize, w-36, 7, 26, 24)
-    minimize.TextSize = 19
-    place(restore, 4, 4, 190, 28)
-    restore.BackgroundColor3, restore.TextColor3 = readyColor, rgb(17,24,35)
-    local half = math.floor((w-26)/2)
-    for i, tab in ipairs({summonTab,playTab,food.tab}) do place(tab,10+(i-1)*(w3+6),37,w3,27) end
-    local activeTab = isFood and food.tab or hideSummon and playTab or summonTab
+    place(launcher,12,math.max(4,math.min(180,height-h-50)),516,h)
+    place(ui.rail,0,0,132,h)
+    ui.rail.BackgroundColor3=styleIndex==1 and rgb(16,17,27) or skin[4]
+    place(ui.card,144,52,w,302)
+    ui.card.BackgroundColor3=styleIndex==1 and rgb(29,31,48) or skin[3]
+    place(title,14,12,116,28)
+    place(ui.header,156,8,140,36)
+    ui.header.TextXAlignment=Enum.TextXAlignment.Left
+    ui.header.TextSize=20
+    place(ui.gems,296,10,166,32)
+    ui.gems.TextColor3=styleIndex==1 and rgb(108,204,255) or skin[6]
+    place(minimize,470,10,34,32)
+    minimize.TextSize=19
+    place(restore,4,4,190,28)
+    restore.BackgroundColor3,restore.TextColor3=readyColor,rgb(17,24,35)
+    place(ui.summary,156,63,336,276)
+    place(style,164,82,320,44)
+    place(ui.help,164,140,320,40)
+    place(panel,522,0,300,260)
+    for i,t in ipairs({ui.home,summonTab,playTab,food.tab,rewards.tab,toggle,ui.settings}) do
+        place(t,10,52+(i-1)*43,112,36)
+        t.BackgroundTransparency=0.65
+        if t.Name==page.."Tab" or (t==toggle and panel.Visible) then
+            t.BackgroundTransparency=0
+            t.BackgroundColor3,t.TextColor3=readyColor,rgb(17,24,35)
+        end
+    end
+    place(ui.track,160,101,328,6)
+    ui.track.BackgroundColor3,ui.fill.BackgroundColor3=skin[4],readyColor
+    local half=161
     food.view.Visible = isFood
     food.view.BackgroundColor3 = skin[3]
-    place(food.view,10,73,w-20,178)
+    place(food.view,154,95,w-20,178)
     place(food.back,0,0,26,32)
     place(food.name,28,0,w-76,32)
     place(food.forward,w-46,0,26,32)
@@ -254,60 +289,54 @@ local function layout()
     place(food.state,0,109,w-20,39)
     place(food.hint,0,148,w-20,25)
     food.hint.TextSize = 11
-    activeTab.BackgroundColor3, activeTab.TextColor3 = readyColor, rgb(17,24,35)
-    place(playPage, 10, 72, w-20, 248)
-    place(codes.toggle,6,180,w-32,32)
-    place(codes.status,5,214,w-30,28)
+    place(rewards.view,154,70,340,266)
+    rewards.view.BackgroundColor3=ui.card.BackgroundColor3
+    place(playPage,154,80,340,246)
+    place(codes.toggle,6,146,w-32,44)
+    place(codes.status,5,194,w-30,40)
     codes.toggle.Text=codes.on and "AUTO CODES   ON" or "AUTO CODES   OFF"
     codes.toggle.BackgroundColor3=codes.on and readyColor or skin[3]
     if codes.on then codes.toggle.TextColor3=rgb(17,24,35) end
-    place(rewards.toggle,6,115,w-32,32)
-    place(rewards.status,5,150,w-30,27)
+    place(rewards.toggle,6,22,w-32,44)
+    place(rewards.status,5,70,w-30,40)
     rewards.toggle.Text=rewards.on and "AUTO REWARDS   ON" or "AUTO REWARDS   OFF"
     rewards.toggle.BackgroundColor3=rewards.on and readyColor or skin[3]
     if rewards.on then rewards.toggle.TextColor3=rgb(17,24,35) end
     playPage.BackgroundColor3 = skin[4]
     stage.TextColor3 = title.TextColor3
     for i, row in ipairs({stage, level, battle, raid}) do
-        place(row, 4, 4+(i-1)*27, w-28, 25)
+        place(row, 4, 12+(i-1)*58, w-28, 25)
     end
     for name, control in pairs(banners) do
         control.Visible = not hideSummon
-        place(control, name == "Standard" and 10 or 16+half, 71, half, 27)
+        place(control, name == "Standard" and 160 or 166+half, 124, half, 34)
         if name == banner then
             control.BackgroundColor3, control.TextColor3 = readyColor, rgb(17,24,35)
         end
     end
     pityMeter.Visible, targetBox.Visible, route.Visible = not hideSummon, not hideSummon, not hideSummon
-    place(pityMeter, 10, 101, w-20, 22)
-    place(targetBox, 10, 125, 64, 27)
-    place(route, 80, 125, w-90, 27)
+    place(pityMeter,160,59,328,38)
+    pityMeter.TextSize=17
+    place(targetBox, 160,214,80,34)
+    place(route, 246,214,242,34)
     route.Text = switchOn and ("AT PITY → " .. destination():upper()) or "PITY SWITCH OFF"
     if switchOn then
         route.BackgroundColor3, route.TextColor3 = readyColor, rgb(17,24,35)
     end
     gui:SetAttribute("PityTarget", threshold)
     gui:SetAttribute("PitySwitch", switchOn)
-    local y = tall and 240 or h-39
-    local width = math.floor((w-32)/3)
+    local y = 166
+    local width = 105
     for i, size in ipairs({1,10,50}) do
         local choice = choices[size]
         choice.Visible = not hideSummon
-        place(choice, 10 + (i-1)*(width+6), y-34, width, 27)
+        place(choice, 160 + (i-1)*(width+6), y, width, 34)
         if size == quantity then
             choice.BackgroundColor3, choice.TextColor3 = readyColor, rgb(17,24,35)
         end
     end
-    place(notice, 10, 158, w-20, y-193)
-    place(action, 10, y, tall and w-20 or w-90, 30)
-    place(toggle, tall and 10 or w-74, tall and 275 or y, tall and w-20 or 64, 28)
-    if styleIndex == 3 then
-        place(action, 78, y, w-88, 30)
-        place(toggle, 10, y, 62, 30)
-    elseif styleIndex == 4 then
-        notice.TextXAlignment = Enum.TextXAlignment.Left
-    end
-    if styleIndex ~= 4 then notice.TextXAlignment = Enum.TextXAlignment.Center end
+    place(notice,160,252,328,44)
+    place(action,160,300,328,40)
 end
 local history, offset, started = {}, 0, os.clock()
 local function renderLog()
@@ -374,8 +403,9 @@ style.Activated:Connect(function()
     savePreferences()
 end)
 toggle.Activated:Connect(function()
-    logOpen = not logOpen
-    toggle.Text = logOpen and "CLOSE" or "LOG"
+    logOpen = page ~= "Summon" or not logOpen
+    page = "Summon"
+    toggle.Text = logOpen and page=="Summon" and "CLOSE" or "LOG"
     offset = 0
     layout()
     savePreferences()
@@ -401,7 +431,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.2 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.3 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -988,7 +1018,10 @@ local function updateMeter(roll)
     if value and switchOn and banner == sourceBanner then
         text = text .. "   |   " .. math.max(0, threshold - value) .. " left"
     end
-    if pityMeter.Text ~= text then pityMeter.Text = text end
+    if pityMeter.Text ~= text then
+        pityMeter.Text = text
+        place(ui.fill,0,0,value and cap and cap>0 and math.floor(328*math.min(1,value/cap)) or 0,6)
+    end
 end
 
 -- This runs only before a new purchase, never during confirmation.
@@ -1362,6 +1395,9 @@ local function navigate(target, minimized)
     refreshPlay()
     if panel.Visible then renderLog() end
 end
+rewards.tab.Activated:Connect(function() navigate("Rewards",false) end)
+ui.home.Activated:Connect(function() navigate("Overview",false) end)
+ui.settings.Activated:Connect(function() navigate("Settings",false) end)
 summonTab.Activated:Connect(function() navigate("Summon", false) end)
 food.tab.Activated:Connect(function() navigate("Food", false) end)
 playTab.Activated:Connect(function() navigate("Play", false) end)
@@ -2252,6 +2288,10 @@ task.defer(function()
         end
         local roll = at(hud, "Roll", "panel")
         updateMeter(roll)
+        ui.gems.Text="Blue gems   "..(visibleText(at(hud,"Gems","BlueGems","Label")) or "--")
+        if page=="Overview" then
+                ui.summary.Text=action.Text.."\n\n"..banner.."  /  "..batch.."\n\n"..pityMeter.Text.."\n\n"..dishes[food.index].."   ·   "..food.state.Text.."\n\n"..rewards.status.Text.."\n\n"..codes.status.Text
+        end
         if roll and isVisible(roll) then
             observePanel(hud, roll)
             local mode = textOf(at(roll, "AutoSummon")):gsub("%d+", "#")

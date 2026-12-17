@@ -414,7 +414,7 @@ check('Thai Auto Codes skips locked levels, persists attempts, then submits only
     local files={}
     local f=rewardsFixture(files,false)
     f:boot()
-    f:button('PLAY').Activated:Fire()
+    f:button('REWARDS').Activated:Fire()
     f:button('AUTO CODES   OFF').Activated:Fire()
     f:advance(300)
     assert(table.concat(f.entered,',')=='CONTRACTQUEEN,50KCCU,100KCCU',table.concat(f.clicks,','))
@@ -422,6 +422,7 @@ check('Thai Auto Codes skips locked levels, persists attempts, then submits only
     local g=rewardsFixture(files,false)
     g:boot()
     g:advance(130)
+    assert(g.hub:GetAttribute('Page')=='Rewards' and g.hub:FindFirstChild('AutoSummon'):FindFirstChild('RewardsPage').Visible)
     assert(#g.clicks==0 and g:button('AUTO CODES   ON'))
     g.lv.Text='55'
     g:advance(340)
@@ -431,7 +432,7 @@ check('Codes and Rewards share one visit without repeating a code or touching gr
     local f=rewardsFixture({},false)
     f.lv.Text='120'
     f:boot()
-    f:button('PLAY').Activated:Fire()
+    f:button('REWARDS').Activated:Fire()
     f:button('AUTO CODES   OFF').Activated:Fire()
     f:button('AUTO REWARDS   OFF').Activated:Fire()
     f:advance(500)
@@ -442,7 +443,7 @@ check('Codes leaves user input untouched',function()
     local f=rewardsFixture({},false)
     f.box.Text='MANUAL'
     f:boot()
-    f:button('PLAY').Activated:Fire()
+    f:button('REWARDS').Activated:Fire()
     f:button('AUTO CODES   OFF').Activated:Fire()
     f:advance(120)
     assert(#f.entered==0 and f.box.Text=='MANUAL' and not f.rewards.Visible)
@@ -456,7 +457,7 @@ check('Daily selects only the numbered login claim for each day, ignoring the gr
         f.dailyClaim.Name='Upper'
         first:FindFirstChild('Group'):FindFirstChild('PaidGroup').Name='ClaimDaily'
         f:boot()
-        f:button('PLAY').Activated:Fire()
+        f:button('REWARDS').Activated:Fire()
         f:button('AUTO REWARDS   OFF').Activated:Fire()
         f:advance(230)
         assert(table.concat(f.clicks,',')=='Tab_more,RewardTile,Upper,QuestTab,QuestAll,AchTab,AchAll,Close',table.concat(f.clicks,','))
@@ -471,7 +472,7 @@ check('Daily never falls back to generic Claim when upper button is wrong, block
         if mode=='generic' then f.dailyClaim.caption.Text='CLAIM' end
         if mode=='claimed' then f.makeFood('TextLabel','Wait',f.dailyClaim.Parent,'CLAIMED! NEXT REWARD IN 14H') end
         f:boot()
-        f:button('PLAY').Activated:Fire()
+        f:button('REWARDS').Activated:Fire()
         f:button('AUTO REWARDS   OFF').Activated:Fire()
         f:advance(240)
         assert(table.concat(f.clicks,',')=='Tab_more,RewardTile,QuestTab,QuestAll,AchTab,AchAll,Close',mode)
@@ -481,7 +482,7 @@ check('Rewards visits all pages hourly, excluding group and codes, and restores 
     local files={}
     local f=rewardsFixture(files,false)
     f:boot()
-    f:button('PLAY').Activated:Fire()
+    f:button('REWARDS').Activated:Fire()
     f:button('AUTO REWARDS   OFF').Activated:Fire()
     f:button('-').Activated:Fire()
     f:advance(230)
@@ -503,7 +504,7 @@ check('Rewards skips disabled claims, releases Summon, and OFF persists',functio
     f.qa.Interactable=false
     f.aa.Visible=false
     f:boot(oneLineAuto)
-    f:button('PLAY').Activated:Fire()
+    f:button('REWARDS').Activated:Fire()
     f:button('AUTO REWARDS   OFF').Activated:Fire()
     f:advance(170)
     assert(table.concat(f.clicks,',')=='Tab_more,RewardTile,QuestTab,AchTab,Close,Summon,AutoSummon,Pull10',table.concat(f.clicks,','))
@@ -517,7 +518,7 @@ end)
 check('Rewards restarts from Daily after one hour even when previous tab stayed selected',function()
     local f=rewardsFixture({},false)
     f:boot()
-    f:button('PLAY').Activated:Fire()
+    f:button('REWARDS').Activated:Fire()
     f:button('AUTO REWARDS   OFF').Activated:Fire()
     f:advance(220)
     assert(#f.clicks==7)
@@ -529,7 +530,7 @@ check('Rewards never substitutes group claim when no daily reward is available',
     local f=rewardsFixture({},false)
     f.rewards:FindFirstChild('Daily'):FindFirstChild('Wait').Visible=false
     f:boot()
-    f:button('PLAY').Activated:Fire()
+    f:button('REWARDS').Activated:Fire()
     f:button('AUTO REWARDS   OFF').Activated:Fire()
     f:advance(220)
     assert(not table.concat(f.clicks,','):find('PaidGroup') and #f.clicks==7)
@@ -1151,7 +1152,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.2 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.3 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1200,7 +1201,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.2 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.3 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -1442,6 +1443,11 @@ check('Play dashboard, left Alt and restore retain tab and log state without gam
     local restore = f.hub:FindFirstChild('Restore')
     local alt = {KeyCode=f.env.Enum.KeyCode.LeftAlt}
     f:button('LOG').Activated:Fire()
+    f:button('PLAY').Activated:Fire()
+    local rewards=main:FindFirstChild('RewardsPage')
+    assert(not rewards.Visible and not play:FindFirstChild('AutoCodes') and not play:FindFirstChild('AutoRewards'))
+    f:button('REWARDS').Activated:Fire()
+    assert(rewards.Visible and not play.Visible and rewards:FindFirstChild('AutoCodes') and rewards:FindFirstChild('AutoRewards'))
     f:button('PLAY').Activated:Fire()
     assert(play.Visible and play:FindFirstChild('Mode').Text:find('2x'))
     assert(not main:FindFirstChild('Log').Visible and not main:FindFirstChild('Launch').Visible)
