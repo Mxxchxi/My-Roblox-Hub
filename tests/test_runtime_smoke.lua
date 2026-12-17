@@ -535,6 +535,24 @@ check('Rewards never substitutes group claim when no daily reward is available',
     f:advance(220)
     assert(not table.concat(f.clicks,','):find('PaidGroup') and #f.clicks==7)
 end)
+check('Battle defaults recover after a reset and leave correct settings alone',function()
+    local f=preferencesFixture({})
+    local hud=f.roll.Parent.Parent
+    local speed=f.foodButton(hud,'Speed','1x',800,100)
+    local mode=f.foodButton(hud,'AutoMode','MANUAL',980,100)
+    local original=f.env.firesignal
+    f.env.firesignal=function(ev,...)
+        original(ev,...)
+        if ev==speed.Activated then speed.caption.Text='2x' end
+        if ev==mode.Activated then mode.caption.Text='AUTO' end
+    end
+    f:boot()
+    f:advance(60)
+    assert(table.concat(f.clicks,',')=='Speed,AutoMode',table.concat(f.clicks,','))
+    mode.caption.Text='MANUAL'
+    f:advance(60)
+    assert(table.concat(f.clicks,',')=='Speed,AutoMode,AutoMode')
+end)
 local function kitchenFixture(files)
     local f=preferencesFixture(files or {})
     local make,button=f.makeFood,f.foodButton
@@ -1207,7 +1225,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.9.9 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.9.10 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1256,7 +1274,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.9 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.10 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)

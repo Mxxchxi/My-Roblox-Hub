@@ -303,7 +303,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.9"
+    title.Text = "APL   /   V7.9.10"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -525,7 +525,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.9 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.10 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1917,6 +1917,26 @@ do
             or obj.AbsoluteSize.X<8 or obj.AbsoluteSize.Y<8 or not overButton(obj,buttonCenter(obj)) then return false end
         return pcall(firesignal,obj.Activated,nil,1)
     end
+    local battleDefaults={
+        {name="Speed", target="2x", change={["1X"]=true,["1×"]=true,["X1"]=true}},
+        {name="AutoMode", target="AUTO", change={MANUAL=true,["แมนนวล"]=true,["ด้วยตนเอง"]=true,["กำหนดเอง"]=true}}
+    }
+    function ui.applyBattleDefaults(hud,now)
+        if not hud or now<(ui.battlePoll or 0) then return end
+        ui.battlePoll=now+0.4
+        if inputBusy(true) then return end
+        for _,setting in ipairs(battleDefaults) do
+            local control=at(hud,setting.name)
+            local value=rewardText(at(control,"Label")):gsub("%s","")
+            if not setting.change[value] then
+                setting.retry=nil
+            elseif now>=(setting.retry or 0) and rewardPress(openerInside(control)) then
+                setting.retry=now+4
+                log("Play | "..setting.name.." requested "..setting.target)
+                return
+            end
+        end
+    end
     -- Bind an action only within its own card. Raid and Element share a caption.
     local function matches(names,text)
         for _,name in ipairs(names) do if name==text then return true end end
@@ -3086,6 +3106,10 @@ task.defer(function()
         end
         if ready and not waiting then
             local busy=rewards.run or kitchenUntil or food.entered or food.opened or food.pending or (launch and launch.closeUntil)
+            if not busy and not ui.request then
+                local applied,problem=pcall(ui.applyBattleDefaults,hud,now)
+                if not applied then log("Play | "..tostring(problem)) end
+            end
             local ok,err=pcall(ui.rush.queue,hud,now,busy)
             local success,failure=pcall(ui.solo.queue,hud,now,busy)
             if not success then ui.solo.after=now+5; log("Solo | "..tostring(failure)) end
