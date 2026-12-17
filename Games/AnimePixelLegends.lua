@@ -291,7 +291,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.7"
+    title.Text = "APL   /   V7.8"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -510,7 +510,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.7 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.8 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1952,7 +1952,7 @@ do
             rush.paused=nil
         end
         if not rush.on then rush.resumeRaid=false; rush.phase=0; rush.round=nil; rush.exit=nil end
-        if not rush.on and ui.request and ui.request.auto then playDone("Auto Rush stopped") end
+        if not rush.on and ui.request and ui.request.auto and not ui.request.autoSolo then playDone("Auto Rush stopped") end
         rush.retry=0
         layout()
         savePreferences()
@@ -2092,7 +2092,7 @@ do
     end
     local solo=ui.solo
     solo.back.Activated:Connect(function()
-        if ui.request and ui.request.solo then playDone("Raid cancelled") end
+        if ui.request and ui.request.solo and not ui.request.auto then playDone("Raid cancelled") end
         solo.show=false
         layout()
     end)
@@ -2111,17 +2111,45 @@ do
         layout()
         savePreferences()
     end)
+    -- Only queue entry on enable or reload. The game handles subsequent rounds.
+    solo.pending=solo.repeatMode==1
+    solo.after=os.clock()+2
     solo.auto.Activated:Connect(function()
-        if ui.request then return end
+        if ui.request and not ui.request.autoSolo then return end
+        if ui.request then playDone("Auto Solo cancelled") end
         solo.repeatMode=(solo.repeatMode+1)%3
+        solo.pending=solo.repeatMode==1
+        solo.after=os.clock()+0.5
+        solo.note.Text=solo.pending and "Solo Raid queued" or "Automatic entry off"
         layout()
         savePreferences()
     end)
+    function solo.queue(hud,now,busy)
+        if not solo.pending or now<solo.after or busy or not hud then return end
+        if ui.request then
+            if ui.request.restore then solo.pending=false end
+            return
+        end
+        if rush.on and rush.phase~=0 then return end
+        if launch and cooldown==0 and gui:GetAttribute("SummonStep") and not (launch.nextAt and now>=launch.nextAt) then return end
+        if running(hud) or readResults(hud,true) or inputBusy(true) then return end
+        local state=rewardText(at(hud,"panel","Label"))
+        if state:find("BOSS RUSH",1,true) or state:find("บอสรัช",1,true) then return end
+        if state:find("RAID BOSS",1,true) or state:find("บอสการบุกรุก",1,true) then
+            solo.note.Text="Waiting for current Raid to end"
+            return
+        end
+        solo.pending=false
+        ui.request={mode=ui.modes[3],solo=true,auto=true,autoSolo=true,nextAt=0,untilAt=now+18}
+        solo.note.Text="Auto Solo • "..solo.bosses[solo.index][1]
+        log(solo.note.Text)
+    end
     local function requestRaid(start)
         if ui.request or rewards.run or food.entered or food.pending or food.opened or (launch and cooldown==0) then
             solo.note.Text="Busy • finish the current action first"
             return
         end
+        if start then solo.pending=false end
         ui.request={mode=ui.modes[3],solo=start,nextAt=0,untilAt=os.clock()+15}
         solo.note.Text="Opening Raid"
     end
@@ -2130,7 +2158,7 @@ do
     local function raidStep(screen,list,req)
         local root,inside,play
         for _,line in ipairs(list) do
-            if matches({"PLAY SOLO","SOLO","เล่นเดี่ยว"},line.t) then
+            if matches({"PLAY SOLO","SOLO RAID","SOLO","เล่นเดี่ยว"},line.t) then
                 local node=line.v.Parent
                 while node and node~=screen do
                     local sub=scanText(node)
@@ -2760,7 +2788,10 @@ task.defer(function()
             kitchenUntil,closingRoll=nil,nil
         end
         if ready and not waiting then
-            local ok,err=pcall(ui.rush.queue,hud,now,rewards.run or kitchenUntil or food.entered or food.opened or food.pending or (launch and launch.closeUntil))
+            local busy=rewards.run or kitchenUntil or food.entered or food.opened or food.pending or (launch and launch.closeUntil)
+            local ok,err=pcall(ui.rush.queue,hud,now,busy)
+            local success,failure=pcall(ui.solo.queue,hud,now,busy)
+            if not success then ui.solo.after=now+5; log("Solo | "..tostring(failure)) end
             if not ok then ui.rush.poll=now+5; log("Rush | "..tostring(err)) end
         end
         local playing=ui.request and ready and not waiting
