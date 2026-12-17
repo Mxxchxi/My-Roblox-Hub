@@ -23,7 +23,9 @@ local path = key .. ".txt"
 local read = type(readfile) == "function" and readfile or settings.readfile
 local write = type(writefile) == "function" and writefile or settings.writefile
 local function decode(raw)
-    if type(raw) ~= "string" or #raw > 100 then return end
+    if type(raw) ~= "string" or #raw > 140 then return end
+    local legacy,autoReward,rewardDue=raw:match("^(v1 .+) rewards=([01]),(%d+)$")
+    if legacy then raw=legacy end
     local baseFood, due = raw:match("^(v1 .+) kitchen=(%d+)$")
     if baseFood then raw=baseFood end
     local prefs, dish, craft, eat = raw:match("^(v1 .+) food=(%d+),([01]),([01])$")
@@ -41,7 +43,7 @@ local function decode(raw)
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
     if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" then return end
-    return {due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, threshold=(not body and threshold == 4500) and 4950 or threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+    return {autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, threshold=(not body and threshold == 4500) and 4950 or threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
 local verified, saved, source
@@ -162,6 +164,9 @@ local playTab = make("TextButton", "PlayTab", launcher, "PLAY")
 local minimize = make("TextButton", "Minimize", launcher, "-")
 local restore = make("TextButton", "Restore", gui, "APL  +")
 local playPage = make("Frame", "PlayPage", launcher)
+local rewards={on=saved.autoReward or false,due=saved.rewardDue or 0}
+rewards.toggle=make("TextButton","AutoRewards",playPage,"")
+rewards.status=make("TextLabel","RewardStatus",playPage,rewards.on and "Queued" or "Daily / Quests / Achievements")
 local stage = make("TextLabel", "Stage", playPage, "Waiting for HUD")
 local level = make("TextLabel", "Level", playPage, "")
 local battle = make("TextLabel", "Mode", playPage, "")
@@ -187,7 +192,7 @@ local function layout()
     local isFood = page == "Food"
     local hideSummon = page ~= "Summon"
     local w3 = math.floor((w-32)/3)
-    local h = isFood and 258 or hideSummon and 196 or ({110,128,120,106,152})[styleIndex] + 160
+    local h = isFood and 258 or hideSummon and 264 or ({110,128,120,106,152})[styleIndex] + 160
     launcher.Visible, restore.Visible = not compact, compact
     panel.Visible = logOpen and not hideSummon
     playPage.Visible = page == "Play"
@@ -196,7 +201,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V6.9"
+    title.Text = "APL   /   V7.0"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -241,7 +246,12 @@ local function layout()
     place(food.hint,0,148,w-20,25)
     food.hint.TextSize = 11
     activeTab.BackgroundColor3, activeTab.TextColor3 = readyColor, rgb(17,24,35)
-    place(playPage, 10, 72, w-20, 114)
+    place(playPage, 10, 72, w-20, 182)
+    place(rewards.toggle,6,115,w-32,32)
+    place(rewards.status,5,150,w-30,27)
+    rewards.toggle.Text=rewards.on and "AUTO REWARDS   ON" or "AUTO REWARDS   OFF"
+    rewards.toggle.BackgroundColor3=rewards.on and readyColor or skin[3]
+    if rewards.on then rewards.toggle.TextColor3=rgb(17,24,35) end
     playPage.BackgroundColor3 = skin[4]
     stage.TextColor3 = title.TextColor3
     for i, row in ipairs({stage, level, battle, raid}) do
@@ -317,6 +327,7 @@ local function savePreferences()
     data = data .. " cd=" .. tostring(cooldown)
     data = data .. string.format(" food=%d,%d,%d",food.index,food.craft and 1 or 0,food.eat and 1 or 0)
     data = data .. " kitchen=" .. tostring(food.due)
+    data=data..string.format(" rewards=%d,%d",rewards.on and 1 or 0,rewards.due)
     settings[key] = data
     if data == verified then
         settings[key .. "_pending"] = nil
@@ -372,7 +383,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V6.9 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.0 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1404,6 +1415,10 @@ do
     food.cook.Activated:Connect(function() food.craft=not food.craft; changed() end)
     food.use.Activated:Connect(function() food.eat=not food.eat; changed() end)
     local thaiFood={
+        ["เพิ่มเติม"]="MORE",["รางวัล"]="REWARDS",["รายวัน"]="DAILY",["ประจำวัน"]="DAILY",
+        ["ภารกิจ"]="QUESTS",["เควส"]="QUESTS",["ความสำเร็จ"]="ACHIEVEMENTS",["ผลงาน"]="ACHIEVEMENTS",
+        ["รับทั้งหมด"]="CLAIM ALL",["รับทั้งหมด!"]="CLAIM ALL",["รับรางวัลทั้งหมด"]="CLAIM ALL",
+        ["รับรางวัลรายวัน"]="CLAIM DAILY",["รับ"]="CLAIM",["รับรางวัล"]="CLAIM",
         ["สูตรอาหาร"]="RECIPES", ["ถุงอาหาร"]="FOOD BAG", ["กระเป๋าอาหาร"]="FOOD BAG",
         ["ต้องการ"]="NEEDED", ["จำเป็น"]="NEEDED", ["ที่ต้องการ"]="NEEDED",
         ["เป็นเจ้าของ"]="OWNED", ["มีอยู่"]="OWNED", ["ที่มี"]="OWNED", ["มี"]="OWNED",
@@ -1704,6 +1719,205 @@ do
             log("Food | Waiting for "..stages[step].." | "..table.concat(seen,", "))
         end
     end
+    -- Use the Rewards window containing all three tabs, never HUD-wide Claim buttons.
+    local rewardTabs={"DAILY","QUESTS","ACHIEVEMENTS"}
+    local function rewardNote(msg)
+        if rewards.status.Text~=msg then
+            rewards.status.Text=msg
+            log("Rewards | "..msg)
+        end
+    end
+    local function rewardWindow(screen,items)
+        for _,item in ipairs(items) do
+            if item.t=="QUESTS" then
+                local p=item.v.Parent
+                while p and p~=screen do
+                    local list=scanText(p)
+                    if has(list,"REWARDS") and has(list,"DAILY") and has(list,"ACHIEVEMENTS") then
+                        return p,list
+                    end
+                    p=p.Parent
+                end
+            end
+        end
+    end
+    local function rewardPress(obj)
+        if not obj or not obj:IsA("GuiButton") or not obj.Active or not obj.Interactable or not isVisible(obj)
+            or obj.AbsoluteSize.X<8 or obj.AbsoluteSize.Y<8 or not overButton(obj,buttonCenter(obj)) then return false end
+        return pcall(firesignal,obj.Activated,nil,1)
+    end
+    local function activeRewardPage(list)
+        for _,r in ipairs(list) do
+            local s=r.t
+            if s:find("LOGIN STREAK",1,true) or s:find("NEXT REWARD IN",1,true)
+                or s:find("เข้าสู่ระบบต่อเนื่อง",1,true) or s:find("รางวัลถัดไป",1,true) then return 1 end
+            if s:find("NEW MISSIONS IN",1,true) or s:find("ภารกิจใหม่",1,true) then return 2 end
+            if s:find("ACHIEVEMENTS CLAIMED",1,true) or s:find("รับความสำเร็จ",1,true) then return 3 end
+        end
+    end
+    local function dailyReward(root,list)
+        local found
+        for _,r in ipairs(list) do
+            if r.t:find("CLAIMED!",1,true) or r.t:find("NEXT REWARD IN",1,true)
+                or r.t:find("รางวัลถัดไป",1,true) or r.t:find("รับแล้ว",1,true) then return end
+            if r.t=="CLAIM DAILY" or r.t=="CLAIM DAILY REWARD" or r.t=="CLAIM!" or r.t=="CLAIM" then
+                local obj=owner(r.v,root)
+                if obj then
+                    local explicit=r.t:find("DAILY",1,true) or obj.Name:upper():find("DAILY",1,true)
+                    local daily=explicit
+                    local group=false
+                    local p=obj
+                    while p and p~=root do
+                        local key=p.Name:upper()
+                        if key:find("GROUP") or key:find("PAID") then group=true end
+                        if key:find("DAILY") or key:find("LOGIN") or key:find("STREAK") then daily=true end
+                        if p==obj.Parent and not explicit then
+                            for _,line in ipairs(scanText(p)) do
+                                if line.t:find("GROUP",1,true) or line.t:find("PAID GEMS",1,true)
+                                    or line.t:find("กลุ่ม",1,true) then group=true end
+                                if line.t:find("LOGIN STREAK",1,true) then daily=true end
+                            end
+                        end
+                        p=p.Parent
+                    end
+                    if daily and not group then
+                        if found and found~=obj then return end
+                        found=obj
+                    end
+                end
+            end
+        end
+        return found
+    end
+    local function finishRewards(run)
+        rewards.run=nil
+        rewards.due=os.time()+3600
+        savePreferences()
+        rewardNote("Checked "..run.checked.."/3  /  Next in 1h")
+    end
+    local function endRewards(run,root)
+        if not root or not isVisible(root) then finishRewards(run); return end
+        local close
+        for _,b in ipairs(root:GetDescendants()) do
+            if b:IsA("GuiButton") and isVisible(b) then
+                local k=navKey(b.Name)
+                if k=="CLOSE" or k=="CLOSEBUTTON" or k=="CLOSEBTN" or k=="BTNCLOSE"
+                    or k=="X" or textOf(b)=="X" or textOf(b)=="×" then
+                    if close then close=nil; break end
+                    close=b
+                end
+            end
+        end
+        if not run.closeSent then run.closeSent=rewardPress(close) end
+        run.closing=run.closing or os.clock()
+        if os.clock()-run.closing>=4 then
+            log("Rewards | Close not confirmed")
+            finishRewards(run)
+        end
+    end
+    local function rewardTick(hud,run,now)
+        if now<run.nextAt then return end
+        run.nextAt=now+0.8
+        if now-run.started>55 then finishRewards(run); return end
+        if inputBusy(true) then rewardNote("Waiting for game input"); return end
+        if run.closing then endRewards(run,run.root); return end
+        if not hud then return end
+        local roll=at(hud,"Roll","panel")
+        if roll and isVisible(roll) then
+            if not run.closedRoll then run.closedRoll=closeRoll(hud) end
+            rewardNote("Waiting for Summon to close")
+            return
+        end
+        if launch and launch.nextAt and cooldown==0 then startLaunch(nil) end
+        local screen=at(playerGui,"RollBrawl") or hud
+        local all=scanText(screen)
+        local root,list=rewardWindow(screen,all)
+        if not root then
+            if run.root then finishRewards(run); return end
+            local tile=button(all,screen,"REWARDS","REWARD")
+            if not tile then
+                for _,line in ipairs(all) do
+                    if line.t=="REWARDS" and line.v.Parent~=screen and line.v.Parent~=hud then
+                        local inner=openerInside(line.v.Parent)
+                        if inner and navKey(inner.Name):find("REWARD",1,true) then tile=inner; break end
+                    end
+                end
+            end
+            if tile and not run.opened then
+                run.opened=rewardPress(tile)
+                rewardNote("Opening Rewards")
+            elseif not run.more and not run.opened then
+                run.more=rewardPress(button(all,screen,"MORE") or at(hud,"Menu","Tab_more"))
+                rewardNote("More > Rewards")
+            end
+            return
+        end
+        run.root=root
+        local tab=rewardTabs[run.index]
+        if not tab or now-run.started>48 then endRewards(run,root); return end
+        run.since=run.since or now
+        local current=activeRewardPage(list)
+        if not run.sent and current~=run.index and now-run.since<7 then
+            if not run.selected then run.selected=rewardPress(button(list,root,tab)) end
+            rewardNote("Opening "..tab)
+            return
+        end
+        if not run.sent and current==run.index then
+            local claim
+            if run.index==1 then claim=dailyReward(root,list)
+            else claim=button(list,root,"CLAIM ALL","CLAIM ALL!") end
+            if claim and rewardPress(claim) then
+                run.sent=now
+                rewardNote(tab.." / claim sent")
+                return
+            end
+            if now-run.since<2 then return end
+        end
+        if run.sent and now-run.sent<1.5 then return end
+        if current==run.index or run.sent then run.checked=run.checked+1 end
+        rewardNote(tab..(run.sent and " / requested" or current==run.index and " / no available claim" or " / page not detected"))
+        run.index=run.index+1
+        run.since,run.sent,run.selected=nil,nil,nil
+    end
+    rewards.toggle.Activated:Connect(function()
+        rewards.on=not rewards.on
+        rewards.due=0
+        if not rewards.on then
+            local run=rewards.run
+            if run and run.root and isVisible(run.root) and not inputBusy(true) then
+                endRewards(run,run.root)
+            end
+            rewards.run=nil
+        end
+        layout()
+        savePreferences()
+        rewardNote(rewards.on and "Queued" or "Off")
+    end)
+    function rewards.queue(hud,now,busy)
+        if not rewards.on then return false end
+        if rewards.run then return true end
+        local left=rewards.due-os.time()
+        if left>0 then
+            rewards.status.Text=string.format("Next check  %02d:%02d:%02d",math.floor(left/3600),math.floor(left/60)%60,left%60)
+            return false
+        end
+        if busy or not hud or now<(rewards.poll or 0) then return false end
+        rewards.status.Text="Queued / waiting for game"
+        rewards.poll=now+1
+        if launch and cooldown==0 and gui:GetAttribute("SummonStep") and
+            not (launch.nextAt and now>=launch.nextAt) then return false end
+        if readResults(hud,true) or running(hud) or inputBusy(true) then return false end
+        rewards.run={started=now,nextAt=now,index=1,checked=0}
+        return true
+    end
+    function rewards.tick(hud,now)
+        local ok,err=pcall(rewardTick,hud,rewards.run,now)
+        if not ok then
+            log("Rewards | "..tostring(err))
+            finishRewards(rewards.run)
+        end
+    end
+
     function food.tick(hud)
         if not (food.craft or food.eat) or not hud or os.clock()<food.nextAt then return end
         food.nextAt=os.clock()+1
@@ -1864,7 +2078,9 @@ task.defer(function()
             if due and launch then retryKitchen=now+60 end
             kitchenUntil,closingRoll=nil,nil
         end
-        if ready and not waiting and hud and launch and cooldown==0 and due and not kitchenUntil
+        local rewarding=ready and not waiting and rewards.queue(hud,now,kitchenUntil or food.pending
+            or food.entered or food.opened or (launch and launch.closeUntil))
+        if not rewarding and ready and not waiting and hud and launch and cooldown==0 and due and not kitchenUntil
             and now>=(retryKitchen or 0) and (not gui:GetAttribute("SummonStep") or
                 (launch.nextAt and now>=launch.nextAt)) and not readResults(hud,true) and not running(hud) then
             kitchenUntil=now+60
@@ -1876,6 +2092,8 @@ task.defer(function()
             welcome.failed = true
         elseif waiting then
             -- Keep the existing summon worker paused until the modal disappears.
+        elseif rewarding then
+            rewards.tick(hud,now)
         elseif kitchenUntil then
             local popup=at(hud,"Roll","panel")
             if popup and isVisible(popup) then
@@ -1903,7 +2121,7 @@ task.defer(function()
                 showActive()
             end
         end
-        if ready and not waiting and (kitchenUntil or food.due>os.time() or not launch or (cooldown > 0 and not launch.closeUntil)) then
+        if not rewarding and ready and not waiting and (kitchenUntil or food.due>os.time() or not launch or (cooldown > 0 and not launch.closeUntil)) then
             local ok,err=pcall(food.tick,hud)
             if not ok then
                 food.nextAt=os.clock()+30

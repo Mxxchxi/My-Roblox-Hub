@@ -355,6 +355,106 @@ local function preferencesFixture(files, user)
     f.env.writefile = function(path, value) files[path] = value end
     return f
 end
+local function rewardsFixture(files,available)
+    local f=preferencesFixture(files)
+    local make,btn=f.makeFood,f.foodButton
+    local hud=f.roll.Parent.Parent
+    local more=btn(hud,'Tab_more','MORE',120,700)
+    local rewards=btn(hud,'RewardTile','REWARDS',250,280)
+    local frame=make('Frame','RewardsFrame',hud)
+    f.rewards=frame
+    make('TextLabel','Header',frame,'REWARDS')
+    local daily=btn(frame,'DailyTab','DAILY',310,160)
+    local quests=btn(frame,'QuestTab','QUESTS',580,160)
+    local achievements=btn(frame,'AchTab','ACHIEVEMENTS',820,160)
+    btn(frame,'Codes','CODES',1040,160)
+    local close=btn(frame,'Close','X',1510,85)
+    local first=make('Frame','Daily',frame)
+    make('TextLabel','Streak',first,'LOGIN STREAK: DAY 2 OF 5')
+    local group=make('Frame','Group',first)
+    make('TextLabel','Join',group,'JOIN OUR GROUP +900 PAID GEMS')
+    btn(group,'PaidGroup','CLAIM',1420,805)
+    local login=btn(first,'ClaimDaily','CLAIM',1020,600)
+    login.Visible=available
+    if not available then make('TextLabel','Wait',first,'CLAIMED! NEXT REWARD IN 14H 36M') end
+    local second=make('Frame','Quests',frame)
+    make('TextLabel','Reset',second,'NEW MISSIONS IN 14H 36M')
+    btn(second,'QuestOne','CLAIM!',1180,315)
+    local qa=btn(second,'QuestAll','CLAIM ALL',1230,840)
+    local third=make('Frame','Achievements',frame)
+    make('TextLabel','Count',third,'ACHIEVEMENTS CLAIMED 12 / 55')
+    local aa=btn(third,'AchAll','CLAIM ALL',1370,840)
+    f.qa,f.aa=qa,aa
+    second.Visible,third.Visible,rewards.Visible,frame.Visible=false,false,false,false
+    local orig=f.env.firesignal
+    f.env.firesignal=function(ev,...)
+        orig(ev,...)
+        if ev==more.Activated then rewards.Visible=true
+        elseif ev==rewards.Activated then rewards.Visible=false;frame.Visible=true
+        elseif ev==daily.Activated then first.Visible,second.Visible,third.Visible=true,false,false
+        elseif ev==quests.Activated then first.Visible,second.Visible,third.Visible=false,true,false
+        elseif ev==achievements.Activated then first.Visible,second.Visible,third.Visible=false,false,true
+        elseif ev==close.Activated then frame.Visible=false end
+    end
+    return f
+end
+check('Rewards visits all pages hourly, excluding group and codes, and restores after restart',function()
+    local files={}
+    local f=rewardsFixture(files,false)
+    f:boot()
+    f:button('PLAY').Activated:Fire()
+    f:button('AUTO REWARDS   OFF').Activated:Fire()
+    f:button('-').Activated:Fire()
+    f:advance(230)
+    local expected='Tab_more,RewardTile,QuestTab,QuestAll,AchTab,AchAll,Close'
+    assert(table.concat(f.clicks,',')==expected,table.concat(f.clicks,','))
+    assert(not f.rewards.Visible)
+    local g=rewardsFixture(files,true)
+    g.epoch=g.epoch+3500
+    g:boot()
+    g:advance(80)
+    assert(#g.clicks==0 and g:button('AUTO REWARDS   ON'))
+    g.epoch=g.epoch+180
+    g:advance(230)
+    assert(table.concat(g.clicks,',')=='Tab_more,RewardTile,ClaimDaily,QuestTab,QuestAll,AchTab,AchAll,Close',table.concat(g.clicks,','))
+end)
+check('Rewards skips disabled claims, releases Summon, and OFF persists',function()
+    local files={}
+    local f=rewardsFixture(files,false)
+    f.qa.Interactable=false
+    f.aa.Visible=false
+    f:boot(oneLineAuto)
+    f:button('PLAY').Activated:Fire()
+    f:button('AUTO REWARDS   OFF').Activated:Fire()
+    f:advance(170)
+    assert(table.concat(f.clicks,',')=='Tab_more,RewardTile,QuestTab,AchTab,Close,Summon,AutoSummon,Pull10',table.concat(f.clicks,','))
+    f:button('AUTO REWARDS   ON').Activated:Fire()
+    local g=rewardsFixture(files,true)
+    g.epoch=g.epoch+3900
+    g:boot()
+    g:advance(140)
+    assert(not table.concat(g.clicks):find('Tab_more'))
+end)
+check('Rewards restarts from Daily after one hour even when previous tab stayed selected',function()
+    local f=rewardsFixture({},false)
+    f:boot()
+    f:button('PLAY').Activated:Fire()
+    f:button('AUTO REWARDS   OFF').Activated:Fire()
+    f:advance(220)
+    assert(#f.clicks==7)
+    f.epoch=f.epoch+3600
+    f:advance(225)
+    assert(table.concat(f.clicks,',',8)=='Tab_more,RewardTile,DailyTab,QuestTab,QuestAll,AchTab,AchAll,Close',table.concat(f.clicks,','))
+end)
+check('Rewards never substitutes group claim when no daily reward is available',function()
+    local f=rewardsFixture({},false)
+    f.rewards:FindFirstChild('Daily'):FindFirstChild('Wait').Visible=false
+    f:boot()
+    f:button('PLAY').Activated:Fire()
+    f:button('AUTO REWARDS   OFF').Activated:Fire()
+    f:advance(220)
+    assert(not table.concat(f.clicks,','):find('PaidGroup') and #f.clicks==7)
+end)
 local function kitchenFixture(files)
     local f=preferencesFixture(files or {})
     local make,button=f.makeFood,f.foodButton
@@ -972,7 +1072,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V6.9 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.0 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1021,7 +1121,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V6.9 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.0 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
