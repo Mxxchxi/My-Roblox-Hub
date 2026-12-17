@@ -604,6 +604,47 @@ check('hourly kitchen uses existing food without ingredients and never retries u
     f:advance(400)
     assert(table.concat(f.clicks,',')=='Fish,Bag,EatFish',table.concat(f.clicks,','))
 end)
+check('ingredient shortage closes Kitchen once and stays on cooldown after restart',function()
+    for _,mode in ipairs({'noMax','noCook','zero','blank','blocked','disabled','warning','ignored'}) do
+        local files={}
+        local f=kitchenFixture(files)
+        f.closeFood=f.foodButton(f.kitchen,'Close','X',1540,80)
+        if mode=='noMax' then f.max.Visible=false end
+        if mode=='noCook' then f.cookBtn.Visible=false end
+        if mode=='zero' then f.cookQty=0 end
+        if mode=='blank' then f.cookQty='--' end
+        if mode=='blocked' then f.blocked=f.max end
+        if mode=='disabled' then f.cookBtn.Interactable=false end
+        if mode=='warning' then f.cookBtn.caption.Text='วัตถุดิบไม่พอ' end
+        if mode=='ignored' then f.delayCook=true end
+        f:boot()
+        f:button('FOOD').Activated:Fire()
+        f:button('AUTO CRAFT   OFF').Activated:Fire()
+        f:button('AUTO EAT   OFF').Activated:Fire()
+        f:advance(310)
+        local clicks=table.concat(f.clicks,',')
+        assert(not f.kitchen.Visible and clicks:match('Close$'),mode..' '..clicks)
+        assert(not clicks:find('EatFish') and (mode=='ignored' or not clicks:find('Cook')),mode)
+        local g=kitchenFixture(files)
+        g.epoch=g.epoch+3500
+        g:boot()
+        g:advance(30)
+        assert(#g.clicks==0,mode)
+    end
+end)
+check('missing Cook uses leftover stock and closes Kitchen',function()
+    local f=kitchenFixture()
+    f.closeFood=f.foodButton(f.kitchen,'Close','X',1540,80)
+    f.cookBtn.Visible=false
+    f.stock.Text='ในกระเป๋า: 2'
+    f.qty.Text='x2 ในกระเป๋า'
+    f:boot()
+    f:button('FOOD').Activated:Fire()
+    f:button('AUTO CRAFT   OFF').Activated:Fire()
+    f:button('AUTO EAT   OFF').Activated:Fire()
+    f:advance(250)
+    assert(table.concat(f.clicks,',')=='Fish,Bag,EatFish,EatFish,Close',table.concat(f.clicks,','))
+end)
 check('hourly Kitchen runs in background before saved Summon then yields back',function()
     local files={}
     local f=kitchenFixture(files)
@@ -931,7 +972,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V6.8 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V6.9 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -980,7 +1021,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V6.8 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V6.9 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)

@@ -196,7 +196,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V6.8"
+    title.Text = "APL   /   V6.9"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -372,7 +372,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V6.8 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V6.9 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1385,6 +1385,7 @@ do
     end
     local function changed()
         if not (food.craft or food.eat) then
+            food.entered,food.bagAt=nil,nil
             food.due,food.eaten,food.cooked,food.maxAt,food.closing=0,0,nil,nil,nil
             food.pending,food.step,food.opened,food.since,food.reported=nil,nil,nil,nil,nil
         end
@@ -1542,7 +1543,7 @@ do
             if obj:IsA("GuiButton") and isVisible(obj) then
                 local key=obj.Name:lower():gsub("[_%- ]","")
                 local label=textOf(obj)
-                if key=="close" or key=="closebutton" or key=="closebtn" or key=="btnclose"
+                if key=="close" or key=="closebutton" or key=="closebtn" or key=="btnclose" or key=="exit" or key=="xbutton" or key=="closekitchen"
                     or key=="x" or label=="X" or label=="×" then
                     if close then return false end
                     close=obj
@@ -1554,6 +1555,7 @@ do
     local function rest(root,why)
         food.due=os.time()+3600
         food.closing,food.closedAt=root,os.clock()
+        food.entered,food.bagAt=nil,nil
         food.closeSent=closeKitchen(root)
         food.opened,food.last,food.pending,food.cooked,food.maxAt,food.eaten=false,nil,nil,nil,nil,0
         food.step,food.waitSince=nil,nil
@@ -1708,8 +1710,11 @@ do
         if food.due>os.time() then
             if food.closing and not inputBusy(true) then
                 if not isVisible(food.closing) then food.closing=nil
-                elseif os.clock()-food.closedAt<8 then
-                    if not food.closeSent then food.closeSent=closeKitchen(food.closing) end
+                elseif os.clock()-food.closedAt<10 then
+                    if not food.closeSent or (food.closeSent==true and os.clock()-food.closedAt>=4) then
+                        local retry=food.closeSent
+                        if closeKitchen(food.closing) then food.closeSent=retry and "retried" or true end
+                    end
                 else
                     log("Food | Kitchen close not confirmed")
                     food.closing=nil
@@ -1735,6 +1740,12 @@ do
             return
         end
         food.step,food.since,food.reported=nil,nil,nil
+        local now=os.clock()
+        food.entered=food.entered or now
+        if now-food.entered>=45 then
+            rest(root,"Kitchen timeout")
+            return
+        end
         local name=dishes[food.index]
         local row,sub,stock,bag,card=findRow(root,list,name)
         if food.pending then
@@ -1761,37 +1772,45 @@ do
             end
             return
         end
-        if not row then
-            if not has(list,"COOK") then send(button(list,root,"RECIPES"),"RECIPES")
-            else note("Find "..name.." in Kitchen") end
-            return
-        end
+        -- Some builds replace COOK with an ingredient warning, remove MAX
+        -- or leave the amount blank. A missing control must not stall the loop.
         if food.craft and not food.cooked then
-            if bag then send(button(list,root,"RECIPES"),"RECIPES"); return end
             local cook=button(list,root,"COOK")
             local max,n=recipe(root,cook,name)
-            if not max then
-                if card and food.last~=card then send(card,"Select "..name)
-                else note("Check "..name.." / MAX") end
-                return
-            end
-            if not cook.Active or not cook.Interactable or n==0 or (not food.maxAt and (not max.Active or not max.Interactable) and not n) then
+            local shortage=has(list,"NOT ENOUGH INGREDIENTS") or has(list,"MISSING INGREDIENTS")
+                or has(list,"วัตถุดิบไม่พอ") or has(list,"ส่วนผสมไม่พอ")
+            local unavailable=max and (n==0 or not cook.Active or not cook.Interactable
+                or (not food.maxAt and (not max.Active or not max.Interactable)))
+            if (row and not bag and (shortage or unavailable)) or now-food.entered>=10 then
                 food.cooked=true
-                note("No ingredients / checking bag")
+                food.last=nil
+                note((shortage or unavailable) and "Ingredients unavailable / checking bag" or "Craft timeout / checking bag")
+            elseif bag or not row then
+                if not has(list,"COOK") then send(button(list,root,"RECIPES"),"RECIPES")
+                else note("Find "..name.." in Kitchen") end
+                return
+            elseif not max then
+                if card and food.last~=card then send(card,"Select "..name)
+                else note("Waiting for recipe / MAX") end
+                return
             elseif not food.maxAt then
-                if (not max.Interactable or not max.Active) and n and n>0 then
-                    note("MAX unavailable / using existing stock")
-                    food.cooked=true
-                elseif send(max,"MAX / "..name) then food.maxAt=os.clock() end
+                if send(max,"MAX / "..name) then food.maxAt=now end
+                return
             elseif not n then
                 note("Waiting for MAX quantity")
-            elseif os.clock()-food.maxAt>=0.9 then
-                send(cook,"Cook MAX x"..n.." "..name,"cook",stock)
+                return
+            else
+                if now-food.maxAt>=0.9 then send(cook,"Cook MAX x"..n.." "..name,"cook",stock) end
+                return
             end
+        end
+        if not food.eat or stock==0 then rest(root,name.." x"..tostring(stock or 0)); return end
+        if not bag then
+            food.bagAt=food.bagAt or now
+            if now-food.bagAt>=8 then rest(root,"Bag unavailable"); return end
+            send(button(list,root,"FOOD BAG"),"FOOD BAG")
             return
         end
-        if not food.eat or stock==0 then rest(root,name.." x"..stock); return end
-        if not bag then send(button(list,root,"FOOD BAG"),"FOOD BAG"); return end
         local remaining=buffSeconds(list,sub,name)
         local eat=button(sub,row,"EAT")
         if not remaining or remaining>4*3600 or food.eaten>=5 or not eat or not eat.Active or not eat.Interactable then
