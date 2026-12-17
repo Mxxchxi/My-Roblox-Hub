@@ -155,6 +155,12 @@ ui.header=make("TextLabel","Section",launcher,"")
 ui.home=make("TextButton","OverviewTab",launcher,"OVERVIEW")
 ui.settings=make("TextButton","SettingsTab",launcher,"SETTINGS")
 ui.help=make("TextLabel","Help",launcher,"Left Alt   /   Minimize or restore")
+ui.hook=make("TextBox","DiscordURL",launcher,"")
+ui.hook.PlaceholderText="Paste Discord webhook URL"
+ui.hook.TextWrapped=false
+ui.hook.ClipsDescendants=true
+ui.alert=make("TextButton","SecretAlerts",launcher,"SECRET ALERTS   OFF")
+ui.alertStatus=make("TextLabel","AlertStatus",launcher,"Discord / session only")
 ui.summary=make("TextLabel","Summary",launcher,"")
 ui.gems=make("TextLabel","Balance",launcher,"")
 ui.track=make("Frame","Track",launcher)
@@ -303,7 +309,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.11"
+    title.Text = "APL   /   V7.9.12"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -337,6 +343,10 @@ local function layout()
     place(ui.summary,156,63,336,276)
     place(style,164,82,320,44)
     place(ui.help,164,140,320,40)
+    for i,item in ipairs({ui.hook,ui.alert,ui.alertStatus}) do
+        item.Visible=activePage=="Settings"
+        place(item,164,143+i*46,320,38)
+    end
     place(panel,174,73,300,260)
     for i,t in ipairs({ui.home,summonTab,playTab,food.tab,rewards.tab,toggle,ui.settings}) do
         place(t,10,52+(i-1)*43,112,36)
@@ -525,7 +535,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.11 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.12 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1516,6 +1526,72 @@ gui.AncestryChanged:Connect(function()
 end)
 gui:SetAttribute("SummonStep", previousStep)
 if restart then log("Auto resume | " .. (restart == "1" and "ON" or "OFF") .. " / " .. source) end
+do
+    local endpoint,listener
+    local seen={}
+    local function disconnect()
+        if listener then listener:Disconnect() end
+        listener,endpoint=nil,nil
+        ui.alert.Text="SECRET ALERTS   OFF"
+    end
+    gui.Destroying:Connect(disconnect)
+    ui.hook.FocusLost:Connect(function()
+        local url=ui.hook.Text:match("^%s*(.-)%s*$")
+        ui.hook.Text=""
+        if url=="" then return end
+        disconnect()
+        if not url:match("^https://discord%.com/api/webhooks/%d+/[%w_%-%.]+$") then
+            ui.alertStatus.Text="Invalid Discord webhook URL"
+            return
+        end
+        endpoint=url
+        ui.alertStatus.Text="URL ready / enable alerts"
+    end)
+    ui.alert.Activated:Connect(function()
+        if listener then
+            disconnect()
+            ui.alertStatus.Text="Off / URL cleared"
+            return
+        end
+        if not endpoint then ui.alertStatus.Text="Paste webhook URL first"; return end
+        local post=request or http_request or settings.request
+        if type(post)~="function" then ui.alertStatus.Text="HTTP request unavailable"; return end
+        local function receive(message)
+            if message.TextSource or not endpoint then return end
+            local line=message.Text:gsub("<[^>]*>",""):gsub("%s+"," ")
+            local who,item=line:match("^%s*%[SECRET%]%s*([%w_]+) just got (.+)$")
+            if not who or who:lower()~=player.Name:lower() then return end
+            local id=message.MessageId
+            local now=os.clock()
+            local key=id and id~="" and id or line
+            for k,expiry in pairs(seen) do if now>=expiry then seen[k]=nil end end
+            if seen[key] then return end
+            seen[key]=now+(key==line and 3 or 120)
+            local url=endpoint
+            task.spawn(function()
+                if endpoint~=url then return end
+                local ok,response=pcall(function()
+                    local body=game:GetService("HttpService"):JSONEncode({
+                        content="Anime Pixel Legends | SECRET | "..who.." | "..item:sub(1,500),
+                        allowed_mentions={parse={}}
+                    })
+                    return post({Url=url,Method="POST",Headers={["Content-Type"]="application/json"},Body=body})
+                end)
+                if endpoint~=url then return end
+                local status=ok and response and tonumber(response.StatusCode)
+                ui.alertStatus.Text=status and status>=200 and status<300 and "Secret alert sent" or "Delivery failed / "..tostring(status or "HTTP")
+                log("Discord | "..ui.alertStatus.Text)
+            end)
+        end
+        local ok,connection=pcall(function()
+            return game:GetService("TextChatService").MessageReceived:Connect(receive)
+        end)
+        if not ok then ui.alertStatus.Text="Game chat unavailable"; return end
+        listener=connection
+        ui.alert.Text="SECRET ALERTS   ON"
+        ui.alertStatus.Text="Watching your SECRET announcements"
+    end)
+end
 local autoDefault = mode == "auto" or settings.MyRobloxHubAutoSummon == true
 if restart == "1" or (restart == nil and autoDefault) then
     if cooldown > os.time() then

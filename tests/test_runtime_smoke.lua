@@ -376,6 +376,30 @@ check('Every launch enables rewards, craft and eat and selects Taiyaki',function
         assert(food:FindFirstChild('Dish').Text=='ONIGIRI' and next(files))
     end
 end)
+check('Discord filters player chat, other users and duplicate Secret announcements',function()
+    local f=preferencesFixture({})
+    f.player.Name='Test'
+    f:boot()
+    local previous=f.env.game.GetService
+    local receive,count=nil,0
+    f.env.game.GetService=function(self,name)
+        if name=='TextChatService' then return {MessageReceived={Connect=function(_,fn) receive=fn; return {Disconnect=function() receive=nil end} end}} end
+        if name=='HttpService' then return {JSONEncode=function(_,body) return body.content end} end
+        return previous(self,name)
+    end
+    f.env.request=function(req) assert(req.Body:find('TEST | STAR')); count=count+1; return {StatusCode=204} end
+    f.env.task.spawn=function(fn) fn() end
+    local box=f.hub:FindFirstChild('AutoSummon'):FindFirstChild('DiscordURL')
+    box.Text='https://discord.com/api/webhooks/123/fake'
+    box.FocusLost:Fire()
+    f:button('SECRET ALERTS   OFF').Activated:Fire()
+    receive({Text='[SECRET] TEST just got STAR',TextSource={}})
+    receive({Text='[SECRET] OTHER just got STAR'})
+    for i=1,2 do receive({Text='[SECRET] TEST just got STAR',MessageId='abc'}) end
+    assert(count==1 and box.Text=='')
+    f:button('SECRET ALERTS   ON').Activated:Fire()
+    assert(not receive)
+end)
 local function rewardsFixture(files,available)
     local f=preferencesFixture(files)
     local make,btn=f.makeFood,f.foodButton
@@ -1250,7 +1274,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.11 ready'))
+    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.12 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1299,7 +1323,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.11 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.12 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
