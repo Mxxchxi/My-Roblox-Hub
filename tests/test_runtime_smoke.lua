@@ -1152,7 +1152,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.4 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.5 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1201,7 +1201,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.4 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.5 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -1482,6 +1482,55 @@ check('Play shortcuts use matching cards and respect disabled controls',function
         f:advance(90)
         assert(table.concat(f.clicks)==(case[4] and '' or 'Target'),case[1])
     end
+end)
+local function rushFixture(files)
+    local f=preferencesFixture(files)
+    local hud=f.roll.Parent.Parent
+    local menu=f.makeFood('Frame','MenuPage',hud)
+    f.makeFood('TextLabel','Other',menu,'RAIDS')
+    local card=f.makeFood('Frame','RushCard',menu)
+    f.makeFood('TextLabel','Title',card,'บอสรัช')
+    local tile=f.foodButton(card,'Tile','เริ่มการเร่งด่วน',900,400)
+    local detail=f.makeFood('Frame','Detail',hud)
+    f.makeFood('TextLabel','Title',detail,'บอสรัช')
+    f.makeFood('TextLabel','Best',detail,'การวิ่งที่ดีที่สุด: 0 / 10')
+    f.start=f.foodButton(detail,'StartRush','เริ่มการเร่งด่วน',1300,700)
+    detail.Visible=false
+    local orig=f.env.firesignal
+    f.env.firesignal=function(ev,...)
+        orig(ev,...)
+        if ev==tile.Activated then menu.Visible=false; detail.Visible=true end
+        if ev==f.start.Activated then detail.Visible=false; menu.Visible=true end
+    end
+    f:boot()
+    return f
+end
+check('Boss Rush opens details, persists a custom cooldown and repeats minimized',function()
+    local files={}
+    local f=rushFixture(files)
+    f:button('PLAY').Activated:Fire()
+    local box=f.hub:FindFirstChild('AutoSummon'):FindFirstChild('PlayPage'):FindFirstChild('RushMinutes')
+    box.Text='0'; box.FocusLost:Fire(); assert(box.Text=='60')
+    box.Text='5'; box.FocusLost:Fire()
+    f:button('AUTO RUSH   OFF').Activated:Fire()
+    f:advance(60)
+    assert(table.concat(f.clicks,',')=='Tile,StartRush',table.concat(f.clicks,','))
+    f.hub:FindFirstChild('AutoSummon'):FindFirstChild('Minimize').Activated:Fire()
+    local g=rushFixture(files)
+    g.epoch=g.epoch+200
+    g:advance(30)
+    assert(#g.clicks==0)
+    g.epoch=g.epoch+110
+    g:advance(60)
+    assert(table.concat(g.clicks,',')=='Tile,StartRush')
+end)
+check('Boss Rush skips disabled detail action',function()
+    local f=rushFixture({})
+    f.start.Interactable=false
+    f:button('PLAY').Activated:Fire()
+    f:button('Boss Rush').Activated:Fire()
+    f:advance(150)
+    assert(table.concat(f.clicks)== 'Tile')
 end)
 check('Play dashboard, left Alt and restore retain tab and log state without game input',function()
     local f = summonFixture()
