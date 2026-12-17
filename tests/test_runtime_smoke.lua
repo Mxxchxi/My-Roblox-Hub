@@ -708,6 +708,33 @@ check('Thai Heroes uses Gear-Upgrade-Index row, never the yellow Upgrade next to
         assert(table.concat(f.clicks,',')=='Tab_heroes,Blue,Hit,Fish,Max,Cook,Bag,EatFish',table.concat(f.clicks,','))
     end
 end)
+check('Food stock cap skips full bags and limits partial batches after reload',function()
+    local files={}
+    local f=kitchenFixture(files)
+    f:boot()
+    f:button('FOOD').Activated:Fire()
+    local box=f.hub:FindFirstChild('AutoSummon'):FindFirstChild('FoodPage'):FindFirstChild('StockLimit')
+    box.Text='200'
+    box.FocusLost:Fire()
+    f.stock.Text='IN BAG: 200'
+    f:button('AUTO CRAFT   OFF').Activated:Fire()
+    f:advance(80)
+    assert(not table.concat(f.clicks):find('Cook'))
+    local g=kitchenFixture(files)
+    g.stock.Text='IN BAG: 190'
+    g.n.Text='1'
+    local plus=g.foodButton(g.n.Parent,'Increase','+',980,85)
+    local original=g.env.firesignal
+    g.env.firesignal=function(ev,...)
+        original(ev,...)
+        if ev==plus.Activated then g.n.Text=tostring(tonumber(g.n.Text)+1) end
+        if ev==g.cookBtn.Activated then assert(g.n.Text=='10') end
+    end
+    g:boot()
+    g.epoch=g.epoch+3700
+    g:advance(100)
+    assert(table.concat(g.clicks):find('Fish'..string.rep('Increase',9)..'Cook'),table.concat(g.clicks))
+end)
 check('Kitchen selects MAX then eats only selected food and persists both flags',function()
     local files={}
     local f=kitchenFixture(files)
@@ -1180,7 +1207,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.9.8 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.9.9 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1229,7 +1256,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.8 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.9 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)

@@ -23,7 +23,13 @@ local path = key .. ".txt"
 local read = type(readfile) == "function" and readfile or settings.readfile
 local write = type(writefile) == "function" and writefile or settings.writefile
 local function decode(raw)
-    if type(raw) ~= "string" or #raw > 512 then return end
+    if type(raw) ~= "string" or #raw > 768 then return end
+    local prior,caps=raw:match("^(v1 .+) caps=([%d,]+)$")
+    local limits={}
+    if prior then
+        raw=prior
+        for value in caps:gmatch("%d+") do limits[#limits+1]=tonumber(value) end
+    end
     local beforeParty,closeOwn=raw:match("^(v1 .+) ownParty=([01])$")
     if beforeParty then raw=beforeParty end
     local prior792,gameDue=raw:match("^(v1 .+) gameDue=(%d+)$")
@@ -64,7 +70,7 @@ local function decode(raw)
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
     if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Overview" and tab ~= "Settings" then return end
-    return {closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, threshold=(not body and threshold == 4500) and 4950 or threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+    return {limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, threshold=(not body and threshold == 4500) and 4950 or threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
 local verified, saved, source
@@ -267,9 +273,13 @@ food.forward = make("TextButton","Next",food.view,">")
 food.cook = make("TextButton","AutoCraft",food.view,"")
 food.use = make("TextButton","AutoEat",food.view,"")
 food.state = make("TextLabel","FoodStatus",food.view,"Kitchen idle")
+food.caps=saved.limits or {}
+for i=1,#dishes do food.caps[i]=food.caps[i] or 0 end
+food.cap=make("TextBox","StockLimit",food.view,tostring(food.caps[food.index]))
+food.cap.ClearTextOnFocus=false
 food.limit=saved.servings or 5
 food.amount=make("TextButton","Servings",food.view,"")
-food.hint = make("TextLabel","Hint",food.view,"MAX  /  Stack to 5h  /  Repeat 1h")
+food.hint = make("TextLabel","Hint",food.view,"MAX IN BAG   (0 = unlimited)")
 local page, compact, logOpen = saved.tab or "Summon", saved.mini or false, saved.opened or false
 toggle.Text = logOpen and "CLOSE" or "LOG"
 local readyColor
@@ -293,7 +303,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.8"
+    title.Text = "APL   /   V7.9.9"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -356,7 +366,8 @@ local function layout()
     place(food.amount,0,112,w-20,30)
     food.amount.Text="EAT PER CYCLE   x"..food.limit
     place(food.state,0,148,w-20,39)
-    place(food.hint,0,187,w-20,25)
+    place(food.hint,0,187,210,30)
+    place(food.cap,216,187,116,30)
     food.hint.TextSize = 11
     place(rewards.view,154,70,340,266)
     rewards.view.BackgroundColor3=ui.card.BackgroundColor3
@@ -458,6 +469,7 @@ local function savePreferences()
     data=data..string.format(" meals=%d,%d",food.limit,ui.rush.resumeRaid and 1 or 0)
     if ui.rush.gameDue>os.time() then data=data.." gameDue="..tostring(ui.rush.gameDue) end
     data=data.." ownParty="..(ui.solo.closeOwn and "1" or "0")
+    data=data.." caps="..table.concat(food.caps,",")
     settings[key] = data
     if data == verified then
         settings[key .. "_pending"] = nil
@@ -513,7 +525,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.8 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.9 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1549,8 +1561,17 @@ do
     local function selectDish(delta)
         if food.craft or food.eat then note("Turn off both switches to change food"); return end
         food.index=(food.index-1+delta)%#dishes+1
+        food.cap.Text=tostring(food.caps[food.index])
         changed()
     end
+    food.cap.FocusLost:Connect(function()
+        local n=tonumber(food.cap.Text)
+        if n and n>=0 and n<=999999 and n%1==0 then
+            food.caps[food.index]=math.floor(n)
+            savePreferences()
+        end
+        food.cap.Text=tostring(food.caps[food.index])
+    end)
     food.back.Activated:Connect(function() selectDish(-1) end)
     food.forward.Activated:Connect(function() selectDish(1) end)
     food.cook.Activated:Connect(function() food.craft=not food.craft; changed() end)
@@ -1680,14 +1701,14 @@ do
                             if v.t=="-" or v.t=="−" then minus=v.v end
                             if v.t=="+" then plus=v.v end
                         end
-                        if count==1 then return max,num end
+                        if count==1 then return max,num,group end
                         if minus and plus and minus.AbsoluteSize and plus.AbsoluteSize then
                             local a,y=buttonCenter(minus)
                             local b=buttonCenter(plus)
                             for _,v in ipairs(controls) do
                                 if numberFrom(v.t) and v.v.AbsoluteSize then
                                     local x,cy=buttonCenter(v.v)
-                                    if x>a and x<b and math.abs(y-cy)<20 then return max,numberFrom(v.t) end
+                                    if x>a and x<b and math.abs(y-cy)<20 then return max,numberFrom(v.t),group end
                                 end
                             end
                         end
@@ -2941,12 +2962,17 @@ do
         -- or leave the amount blank. A missing control must not stall the loop.
         if food.craft and not food.cooked then
             local cook=button(list,root,"COOK")
-            local max,n=recipe(root,cook,name)
+            local max,n,group=recipe(root,cook,name)
+            local cap=food.caps[food.index]
+            local room=cap>0 and stock and cap-stock
             local shortage=has(list,"NOT ENOUGH INGREDIENTS") or has(list,"MISSING INGREDIENTS")
                 or has(list,"วัตถุดิบไม่พอ") or has(list,"ส่วนผสมไม่พอ")
             local unavailable=max and (n==0 or not cook.Active or not cook.Interactable
                 or (not food.maxAt and (not max.Active or not max.Interactable)))
-            if (row and not bag and (shortage or unavailable)) or now-food.entered>=10 then
+            if room and room<=0 then
+                food.cooked=true
+                note("Stock full / "..stock.." of "..cap)
+            elseif (row and not bag and (shortage or unavailable)) or now-food.entered>=10 then
                 food.cooked=true
                 food.last=nil
                 note((shortage or unavailable) and "Ingredients unavailable / checking bag" or "Craft timeout / checking bag")
@@ -2957,6 +2983,30 @@ do
             elseif not max then
                 if card and food.last~=card then send(card,"Select "..name)
                 else note("Waiting for recipe / MAX") end
+                return
+            elseif room and n and n~=room and (not food.maxAt or n>room) then
+                local controls=scanText(group)
+                local step
+                if n>room then step=button(controls,group,"-","−")
+                else step=button(controls,group,"+") end
+                if n<room and (not step or not step.Active or not step.Interactable) then
+                    if send(max,"MAX / "..name) then food.maxAt=now end
+                elseif step and step.Active and step.Interactable and overButton(step,buttonCenter(step)) then
+                    for i=1,math.min(12,math.abs(room-n)) do
+                        if not pcall(firesignal,step.Activated,nil,1) then break end
+                        local _,updated=recipe(root,cook,name)
+                        if updated==n and n<room then
+                            if send(max,"MAX / "..name) then food.maxAt=now end
+                            break
+                        end
+                        if not updated or updated==room then break end
+                        n=updated
+                    end
+                    food.nextAt=now+0.15
+                end
+                return
+            elseif room and n and n==room then
+                send(cook,"Cook x"..n.." "..name,"cook",stock)
                 return
             elseif not food.maxAt then
                 if send(max,"MAX / "..name) then food.maxAt=now end
