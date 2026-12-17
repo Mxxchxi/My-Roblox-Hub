@@ -235,27 +235,28 @@ food.use = make("TextButton","AutoEat",food.view,"")
 food.state = make("TextLabel","FoodStatus",food.view,"Kitchen idle")
 food.hint = make("TextLabel","Hint",food.view,"MAX  /  Stack to 5h  /  Repeat 1h")
 local page, compact, logOpen = saved.tab or "Summon", saved.mini or false, saved.opened or false
-toggle.Text = logOpen and page=="Summon" and "CLOSE" or "LOG"
+toggle.Text = logOpen and "CLOSE" or "LOG"
 local readyColor
 local function layout()
     local skin = styles[styleIndex]
     local w,h = 360,366
-    local isFood,hideSummon=page=="Food",page~="Summon"
+    local activePage=logOpen and "Log" or page
+    local isFood,hideSummon=activePage=="Food",activePage~="Summon"
     launcher.Visible,restore.Visible=not compact,compact
-    panel.Visible=logOpen and not hideSummon
-    playPage.Visible=page=="Play"
-    rewards.view.Visible=page=="Rewards"
+    panel.Visible=logOpen
+    playPage.Visible=activePage=="Play"
+    rewards.view.Visible=activePage=="Rewards"
     notice.Visible,action.Visible=not hideSummon,not hideSummon
     toggle.Text=panel.Visible and "CLOSE" or "LOG"
-    ui.header.Text=page
-    ui.summary.Visible=page=="Overview"
-    style.Visible,ui.help.Visible=page=="Settings",page=="Settings"
+    ui.header.Text=activePage
+    ui.summary.Visible=activePage=="Overview"
+    style.Visible,ui.help.Visible=activePage=="Settings",activePage=="Settings"
     ui.track.Visible=not hideSummon
-    gui:SetAttribute("Page", page)
+    gui:SetAttribute("Page", activePage)
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.5"
+    title.Text = "APL   /   V7.5.1"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -289,11 +290,11 @@ local function layout()
     place(ui.summary,156,63,336,276)
     place(style,164,82,320,44)
     place(ui.help,164,140,320,40)
-    place(panel,522,0,300,260)
+    place(panel,174,73,300,260)
     for i,t in ipairs({ui.home,summonTab,playTab,food.tab,rewards.tab,toggle,ui.settings}) do
         place(t,10,52+(i-1)*43,112,36)
         t.BackgroundTransparency=0.65
-        if t.Name==page.."Tab" or (t==toggle and panel.Visible) then
+        if t.Name==activePage.."Tab" or (t==toggle and panel.Visible) then
             t.BackgroundTransparency=0
             t.BackgroundColor3,t.TextColor3=readyColor,rgb(17,24,35)
         end
@@ -435,9 +436,8 @@ style.Activated:Connect(function()
     savePreferences()
 end)
 toggle.Activated:Connect(function()
-    logOpen = page ~= "Summon" or not logOpen
-    page = "Summon"
-    toggle.Text = logOpen and page=="Summon" and "CLOSE" or "LOG"
+    logOpen = not logOpen
+    toggle.Text = logOpen and "CLOSE" or "LOG"
     offset = 0
     layout()
     savePreferences()
@@ -463,7 +463,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.5 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.5.1 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1420,7 +1420,8 @@ local function refreshPlay()
     local raidState = field("RaidAutoFight", "Label")
     raid.Text = raidState == "--" and "AUTO RAID  --" or raidState
 end
-local function navigate(target, minimized)
+local function navigate(target, minimized, keepLog)
+    if not keepLog then logOpen=false end
     page, compact = target, minimized
     layout()
     savePreferences()
@@ -1433,15 +1434,15 @@ ui.settings.Activated:Connect(function() navigate("Settings",false) end)
 summonTab.Activated:Connect(function() navigate("Summon", false) end)
 food.tab.Activated:Connect(function() navigate("Food", false) end)
 playTab.Activated:Connect(function() navigate("Play", false) end)
-minimize.Activated:Connect(function() navigate(page, true) end)
-restore.Activated:Connect(function() navigate(page, false) end)
+minimize.Activated:Connect(function() navigate(page, true, true) end)
+restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
     if processed or key.KeyCode ~= Enum.KeyCode.LeftAlt or not gui.Parent then return end
     if input:GetFocusedTextBox() or guiService.MenuIsOpen then return end
-    navigate(page, not compact)
+    navigate(page, not compact, true)
 end)
 gui.Destroying:Connect(function() hotkey:Disconnect() end)
 gui.AncestryChanged:Connect(function()
