@@ -293,7 +293,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.7"
+    title.Text = "APL   /   V7.9.8"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -513,7 +513,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.7 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.8 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -2218,33 +2218,34 @@ do
     end)
     -- Only queue entry on enable or reload. The game handles subsequent rounds.
     solo.pending=solo.repeatMode==1
-    solo.after=os.clock()+2
+    solo.after=0
     solo.auto.Activated:Connect(function()
         if ui.request and not ui.request.autoSolo then return end
         if ui.request then playDone("Auto Solo cancelled") end
         solo.repeatMode=solo.repeatMode==1 and 2 or 1
         solo.pending=solo.repeatMode==1
-        solo.after=os.clock()+0.5
+        solo.after=0
         solo.note.Text=solo.pending and "Solo Raid queued" or "Automatic entry off"
         layout()
         savePreferences()
     end)
     function solo.queue(hud,now,busy)
-        if not solo.pending or now<solo.after or busy or not hud then return end
-        if ui.request then
-            if ui.request.solo then solo.pending=false end
-            return
-        end
-        if rush.on and (rush.phase~=0 or remaining()==0) then return end
+        if solo.repeatMode~=1 or busy or not hud or ui.request then return end
+        if rush.on and (rush.phase~=0 or (remaining()==0 and now>=rush.retry)) then return end
         if launch and cooldown==0 and gui:GetAttribute("SummonStep") and not (launch.nextAt and now>=launch.nextAt) then return end
         if running(hud) or readResults(hud,true) or inputBusy(true) then return end
         local state=rewardText(at(hud,"panel","Label"))
         if state:find("BOSS RUSH",1,true) or state:find("บอสรัช",1,true) then return end
         if state:find("RAID BOSS",1,true) or state:find("บอสการบุกรุก",1,true) then
-            solo.note.Text="Waiting for current Raid to end"
+            solo.after=0
+            solo.pending=true
+            solo.note.Text="In Raid"
             return
         end
+        if now<solo.after then return end
+        if not solo.pending and not (state:find("WAVE",1,true) or state:find("คลื่น",1,true)) then return end
         solo.pending=false
+        solo.after=now+25
         ui.request={mode=ui.modes[3],solo=true,auto=true,autoSolo=true,nextAt=0,untilAt=now+18}
         solo.note.Text="Auto Solo • "..solo.bosses[solo.index][1]
         log(solo.note.Text)
@@ -2254,7 +2255,7 @@ do
         local busy=ui.request and ui.request.mode[1] or rewards.run and "Rewards"
             or (food.entered or food.pending or food.opened) and "Food" or (launch and cooldown==0) and "Summon"
         if busy then
-            if start then solo.pending=true; solo.after=os.clock()+0.5 end
+            if start then solo.pending=true; solo.after=0 end
             solo.note.Text=(start and "Solo queued • " or "Waiting for ")..busy
             log("Solo | "..solo.note.Text)
             return
@@ -2426,7 +2427,8 @@ do
             local title=rewardText(at(hud,"panel","Label"))
             if title:find("RAID BOSS",1,true) or title:find("บอสการบุกรุก",1,true) then
                 if req.restore then rush.phase=0; rush.resumeRaid=false; savePreferences() end
-                solo.pending=false
+                solo.pending=solo.repeatMode==1
+                solo.after=0
                 playDone("Solo | IN RAID • Raid HUD detected")
                 return
             end
