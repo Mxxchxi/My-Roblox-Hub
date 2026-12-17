@@ -1180,7 +1180,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.9 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.9.1 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1229,7 +1229,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.1 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -1653,6 +1653,50 @@ local function rushFixture(files)
     f:boot()
     return f
 end
+check('Auto Rush follows wrapped Play, single visible card and delayed detail',function()
+    local f=preferencesFixture({})
+    local hud=f.roll.Parent.Parent
+    local menu=f.makeFood('Frame','Menu',hud)
+    local wrap=f.makeFood('Frame','Tab_play',menu)
+    f.makeFood('TextLabel','Title',wrap,'PLAY')
+    local open=f.foodButton(wrap,'Open','',100,205)
+    local card=f.makeFood('Frame','Card',hud)
+    f.makeFood('TextLabel','Title',card,'BOSS RUSH')
+    local hit=f.makeFood('Frame','Action',card)
+    f.makeFood('TextLabel','Caption',hit,'START A RUSH')
+    local tile=f.foodButton(hit,'Tile','',820,690)
+    local detail=f.makeFood('Frame','RushPage',hud)
+    f.makeFood('TextLabel','Title',detail,'BOSS RUSH')
+    f.makeFood('TextLabel','Best',detail,'BEST RUN: 10 / 10')
+    local start=f.foodButton(detail,'Start','START RUSH',1400,720)
+    card.Visible,detail.Visible=false,false
+    local orig=f.env.firesignal
+    f.env.firesignal=function(ev,...)
+        orig(ev,...)
+        if ev==open.Activated then wrap.Visible=false end
+        if ev==tile.Activated then card.Visible=false end
+        if ev==start.Activated then detail.Visible=false end
+    end
+    f:boot()
+    f:button('PLAY').Activated:Fire()
+    f:button('AUTO RUSH   OFF').Activated:Fire()
+    f:advance(75)
+    card.Visible=true
+    f:advance(75)
+    detail.Visible=true
+    f:advance(40)
+    assert(table.concat(f.clicks,',')=='Open,Tile,Start',table.concat(f.clicks,','))
+end)
+check('Auto Rush diagnoses a missing Play button without pressing unrelated controls',function()
+    local f=preferencesFixture({})
+    f:boot()
+    f:button('PLAY').Activated:Fire()
+    f:button('AUTO RUSH   OFF').Activated:Fire()
+    f:advance(135)
+    f:button('LOG').Activated:Fire()
+    local line=f.hub:FindFirstChild('AutoSummon'):FindFirstChild('Log'):FindFirstChild('Entry1').Text
+    assert(#f.clicks==0 and line:find('timeout') and line:find('PLAY missing'),line)
+end)
 check('Auto Rush handles stale Raid Boss HUD and both result dialogs before starting',function()
     for _,countdown in ipairs({false,true,"leave"}) do
         local f=rushFixture({})

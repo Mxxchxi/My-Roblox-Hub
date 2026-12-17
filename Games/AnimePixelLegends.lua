@@ -291,7 +291,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9"
+    title.Text = "APL   /   V7.9.1"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -510,7 +510,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.1 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1892,11 +1892,44 @@ do
     local function matches(names,text)
         for _,name in ipairs(names) do if name==text then return true end end
     end
+    local function rushWait(req,reason)
+        if req.mode~=ui.modes[4] or req.reason==reason then return end
+        req.reason=reason
+        ui.playNote.Text=reason
+        log("Rush | "..reason)
+    end
+    local function rushButton(label,root)
+        local obj=owner(label,root)
+        if obj then return obj end
+        local wrap=label.Parent
+        if wrap and wrap~=root then return openerInside(wrap) end
+    end
+    local function rushPress(req,obj,step)
+        if not obj then rushWait(req,step.." missing or ambiguous"); return false end
+        if not obj.Active or not obj.Interactable or not isVisible(obj) then
+            rushWait(req,step.." disabled: "..obj.Name); return false
+        end
+        local ok,block=overButton(obj,buttonCenter(obj))
+        if not ok then
+            rushWait(req,step.." blocked: "..(block and block.Name or "outside view"))
+            return false
+        end
+        if not rewardPress(obj) then rushWait(req,step.." activation failed"); return false end
+        req.untilAt=os.clock()+12
+        rushWait(req,step.." sent: "..obj.Name)
+        return true
+    end
+    local function playOpener(screen,list)
+        local direct=at(screen,"HUD","Menu","Tab_play") or at(screen,"HUD","Menu","Tab_Play")
+        if direct and isVisible(direct) then return openerInside(direct) end
+        return button(list,screen,"PLAY","เล่น")
+    end
     local function playTarget(screen,list,mode)
         local found
         for _,line in ipairs(list) do
             if matches(mode[3],line.t) then
                 local obj=owner(line.v,screen)
+                if mode==ui.modes[4] and not obj then obj=rushButton(line.v,screen) end
                 local node=obj
                 while node and node~=screen do
                     local titles,correct={},#mode[2]==0
@@ -2133,7 +2166,7 @@ do
                             local target
                             for _,entry in ipairs(inside) do
                                 if matches(ui.modes[4][3],entry.t) or entry.t=="START BOSS RUSH" then
-                                    local b=owner(entry.v,root)
+                                    local b=rushButton(entry.v,root)
                                     if b and target and target~=b then return true end
                                     target=b or target
                                 end
@@ -2349,15 +2382,22 @@ do
             return
         end
         if now>=req.untilAt or (not req.auto and (page~="Play" or compact or launch and cooldown==0)) then
-            playDone(req.mode[1].." • cancelled or unavailable")
+            if req.mode==ui.modes[4] and now>=req.untilAt then
+                if req.auto then rush.retry=now+15 end
+                playDone("Boss Rush timeout • "..(req.reason or "waiting for UI"))
+            else
+                playDone(req.mode[1].." • cancelled or unavailable")
+            end
             return
         end
         local screen=at(playerGui,"RollBrawl")
-        if not screen or inputBusy(true) then return end
+        if not screen then rushWait(req,"RollBrawl not loaded"); return end
+        if inputBusy(true) then rushWait(req,"Waiting for input release"); return end
         if req.auto then
             local hud=at(screen,"HUD")
             local roll=at(hud,"Roll","panel")
             if roll and isVisible(roll) then
+                rushWait(req,"Waiting for Summon to close")
                 if not req.closed then req.closed=closeRoll(hud) end
                 return
             end
@@ -2373,8 +2413,7 @@ do
             end
             local detail,start=rushDetail(screen,list)
             if detail then
-                if not start or not start.Active or not start.Interactable then return end
-                if rewardPress(start) then
+                if rushPress(req,start,"START RUSH") then
                     if rush.on then
                         rush.phase=1
                         rush.seen=now
@@ -2384,12 +2423,22 @@ do
                     req.untilAt=now+5
                     log("Play | Boss Rush • start sent")
                     ui.playNote.Text="Checking Boss Rush"
-                else
-                    playDone(req.mode[1].." • start blocked")
                 end
                 return
             end
-            if req.tile then return end
+            if req.tile then rushWait(req,"Waiting for Rush details / Best Run"); return end
+            local tile=playTarget(screen,list,req.mode)
+            if not tile then
+                if has(list,"BOSS RUSH") or has(list,"บอสรัช") then
+                    rushWait(req,"Rush title found • no matching action")
+                elseif not req.opened then
+                    req.opened=rushPress(req,playOpener(screen,list),"PLAY")
+                else
+                    rushWait(req,"PLAY sent • waiting for Boss Rush card")
+                end
+                return
+            end
+            req.rushTarget=tile
         end
         local count=0
         for _,mode in ipairs(ui.modes) do
@@ -2397,11 +2446,11 @@ do
                 if matches(mode[2],line.t) then count=count+1; break end
             end
         end
-        if count<2 then
+        if count<2 and not req.rushTarget then
             if not req.opened then req.opened=rewardPress(button(list,screen,"PLAY","เล่น")) end
             return
         end
-        local obj=playTarget(screen,list,req.mode)
+        local obj=req.rushTarget or playTarget(screen,list,req.mode)
         if not obj then return end
         local scroll=obj.Parent
         while scroll and scroll~=screen do
@@ -2413,7 +2462,13 @@ do
             end
             scroll=scroll.Parent
         end
-        local sent=rewardPress(obj)
+        local sent
+        if req.rushTarget then
+            sent=rushPress(req,obj,"Rush card")
+            if not sent then return end
+        else
+            sent=rewardPress(obj)
+        end
         if sent and req.solo then req.tile=true; solo.note.Text="Waiting for Raid details"; return end
         if sent and req.mode==ui.modes[4] then
             req.tile=true
