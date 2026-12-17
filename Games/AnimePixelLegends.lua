@@ -23,7 +23,13 @@ local path = key .. ".txt"
 local read = type(readfile) == "function" and readfile or settings.readfile
 local write = type(writefile) == "function" and writefile or settings.writefile
 local function decode(raw)
-    if type(raw) ~= "string" or #raw > 140 then return end
+    if type(raw) ~= "string" or #raw > 512 then return end
+    local prior,autoCode,attempts=raw:match("^(v1 .+) codes=([01]),([%w,]*)$")
+    local sent={}
+    if prior then
+        raw=prior
+        for token in attempts:gmatch("%w+") do sent[token]=true end
+    end
     local legacy,autoReward,rewardDue=raw:match("^(v1 .+) rewards=([01]),(%d+)$")
     if legacy then raw=legacy end
     local baseFood, due = raw:match("^(v1 .+) kitchen=(%d+)$")
@@ -43,7 +49,7 @@ local function decode(raw)
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
     if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" then return end
-    return {autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, threshold=(not body and threshold == 4500) and 4950 or threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+    return {autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, threshold=(not body and threshold == 4500) and 4950 or threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
 local verified, saved, source
@@ -167,6 +173,9 @@ local playPage = make("Frame", "PlayPage", launcher)
 local rewards={on=saved.autoReward or false,due=saved.rewardDue or 0}
 rewards.toggle=make("TextButton","AutoRewards",playPage,"")
 rewards.status=make("TextLabel","RewardStatus",playPage,rewards.on and "Queued" or "Daily / Quests / Achievements")
+local codes={on=saved.autoCode or false,sent=saved.sent or {},poll=0}
+codes.toggle=make("TextButton","AutoCodes",playPage,"")
+codes.status=make("TextLabel","CodesStatus",playPage,codes.on and "Queued" or "More / Rewards / Codes")
 local stage = make("TextLabel", "Stage", playPage, "Waiting for HUD")
 local level = make("TextLabel", "Level", playPage, "")
 local battle = make("TextLabel", "Mode", playPage, "")
@@ -192,7 +201,7 @@ local function layout()
     local isFood = page == "Food"
     local hideSummon = page ~= "Summon"
     local w3 = math.floor((w-32)/3)
-    local h = isFood and 258 or hideSummon and 264 or ({110,128,120,106,152})[styleIndex] + 160
+    local h = isFood and 258 or hideSummon and 330 or ({110,128,120,106,152})[styleIndex] + 160
     launcher.Visible, restore.Visible = not compact, compact
     panel.Visible = logOpen and not hideSummon
     playPage.Visible = page == "Play"
@@ -201,7 +210,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.0"
+    title.Text = "APL   /   V7.1"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -246,7 +255,12 @@ local function layout()
     place(food.hint,0,148,w-20,25)
     food.hint.TextSize = 11
     activeTab.BackgroundColor3, activeTab.TextColor3 = readyColor, rgb(17,24,35)
-    place(playPage, 10, 72, w-20, 182)
+    place(playPage, 10, 72, w-20, 248)
+    place(codes.toggle,6,180,w-32,32)
+    place(codes.status,5,214,w-30,28)
+    codes.toggle.Text=codes.on and "AUTO CODES   ON" or "AUTO CODES   OFF"
+    codes.toggle.BackgroundColor3=codes.on and readyColor or skin[3]
+    if codes.on then codes.toggle.TextColor3=rgb(17,24,35) end
     place(rewards.toggle,6,115,w-32,32)
     place(rewards.status,5,150,w-30,27)
     rewards.toggle.Text=rewards.on and "AUTO REWARDS   ON" or "AUTO REWARDS   OFF"
@@ -328,6 +342,10 @@ local function savePreferences()
     data = data .. string.format(" food=%d,%d,%d",food.index,food.craft and 1 or 0,food.eat and 1 or 0)
     data = data .. " kitchen=" .. tostring(food.due)
     data=data..string.format(" rewards=%d,%d",rewards.on and 1 or 0,rewards.due)
+    local attempted={}
+    for token in pairs(codes.sent) do attempted[#attempted+1]=token end
+    table.sort(attempted)
+    data=data..string.format(" codes=%d,%s",codes.on and 1 or 0,table.concat(attempted,","))
     settings[key] = data
     if data == verified then
         settings[key .. "_pending"] = nil
@@ -383,7 +401,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.0 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.1 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1415,6 +1433,7 @@ do
     food.cook.Activated:Connect(function() food.craft=not food.craft; changed() end)
     food.use.Activated:Connect(function() food.eat=not food.eat; changed() end)
     local thaiFood={
+        ["รหัส"]="CODES",["โค้ด"]="CODES",["แลก"]="REDEEM",["แลกรหัส"]="REDEEM",
         ["เพิ่มเติม"]="MORE",["รางวัล"]="REWARDS",["รายวัน"]="DAILY",["ประจำวัน"]="DAILY",
         ["ภารกิจ"]="QUESTS",["เควส"]="QUESTS",["ความสำเร็จ"]="ACHIEVEMENTS",["ผลงาน"]="ACHIEVEMENTS",
         ["รับทั้งหมด"]="CLAIM ALL",["รับทั้งหมด!"]="CLAIM ALL",["รับรางวัลทั้งหมด"]="CLAIM ALL",
@@ -1789,11 +1808,108 @@ do
         end
         return found
     end
+    -- Public promo list, checked 2026-12-17. Track attempts by exact code per account.
+    local promos={{"CONTRACTQUEEN",0},{"50KCCU",30},{"100KCCU",40},{"150KCCU",50},{"200KCCU",50},{"310KCCU",55}}
+    local function promoQueue(hud)
+        local raw=visibleText(at(hud,"PlayerLevel","LevelNum")) or ""
+        local lv=tonumber(raw:match("%d+"))
+        local result,locked={},0
+        for _,entry in ipairs(promos) do
+            if not codes.sent[entry[1]] then
+                if lv and lv<entry[2] then locked=locked+1
+                else result[#result+1]=entry[1] end
+            end
+        end
+        return result,locked,lv
+    end
+    local function codeNote(msg)
+        if codes.status.Text~=msg then codes.status.Text=msg; log("Codes | "..msg) end
+    end
+    local function codeResponse(list)
+        for _,r in ipairs(list) do
+            if not r.v:IsA("TextBox") then
+                local t=r.t
+                if t:find("ALREADY REDEEM",1,true) or t:find("ALREADY USED",1,true) or t:find("ใช้ไปแล้ว",1,true) then return "Used",t end
+                if t:find("INVALID CODE",1,true) or t:find("EXPIRED",1,true) or t:find("หมดอายุ",1,true) or t:find("รหัสไม่ถูกต้อง",1,true) then return "Invalid/expired",t end
+                if t:find("REQUIRED LEVEL",1,true) or t:find("REQUIRES LEVEL",1,true) or t:find("ต้องมีเลเวล",1,true) then return "Level locked",t end
+                if t:find("SUCCESSFULLY REDEEMED",1,true) or t:find("CODE REDEEMED",1,true) or t:find("แลกสำเร็จ",1,true) then return "Redeemed",t end
+            end
+        end
+    end
+    local function codeTick(run,root,list,now)
+        local code=run.codes[1]
+        if not codes.on or not code then return false end
+        if not run.submitted and not run.tabAt and not button(list,root,"REDEEM","REDEEM!") then
+            if rewardPress(button(list,root,"CODES","CODE")) then run.tabAt=now end
+            codeNote("Opening Codes")
+            return true
+        end
+        local redeem=button(list,root,"REDEEM","REDEEM!")
+        local box
+        for _,v in ipairs(root:GetDescendants()) do
+            if v:IsA("TextBox") and isVisible(v) and v.TextEditable~=false then
+                if box then codeNote("Multiple fields / skipped"); return false end
+                box=v
+            end
+        end
+        if run.submitted then
+            local result,reply=codeResponse(list)
+            if not reply or reply==run.prior then
+                if now-run.submitted<3 then return true end
+                result="Sent / unconfirmed"
+            elseif now-run.submitted<1.5 then return true end
+            codeNote(code.." / "..result)
+            if result=="Level locked" then
+                codes.sent[code]=nil
+                codes.lockLevel=run.level or -1
+                savePreferences()
+            end
+            table.remove(run.codes,1)
+            run.submitted,run.filled=nil,nil
+            return #run.codes>0
+        end
+        if not redeem or not box then
+            codeNote("Waiting for code field / Redeem")
+            return true
+        end
+        if not run.filled then
+            if box.Text~="" and box.Text~=run.previous and box.Text~=code then
+                codeNote("Field occupied / skipped")
+                return false
+            end
+            box.Text=code
+            run.filled=box
+            codeNote("Entering "..code)
+            return true
+        end
+        if box~=run.filled or box.Text~=code then codeNote("Field changed / stopped"); return false end
+        local _,prior=codeResponse(list)
+        if rewardPress(redeem) then
+            run.prior,run.previous,run.submitted=prior,code,now
+            codes.sent[code]=true
+            savePreferences()
+            codeNote("Sent "..code)
+        end
+        return true
+    end
+    codes.toggle.Activated:Connect(function()
+        codes.on=not codes.on
+        codes.poll,codes.lockLevel=0,nil
+        layout()
+        savePreferences()
+        codeNote(codes.on and "Queued" or "Off")
+    end)
     local function finishRewards(run)
         rewards.run=nil
-        rewards.due=os.time()+3600
+        if run.collect and rewards.on then
+            rewards.due=os.time()+3600
+            rewardNote("Checked "..run.checked.."/3  /  Next in 1h")
+        elseif not rewards.on then rewards.status.Text="Off" end
+        if run.codes and #run.codes>0 and codes.on then
+            codes.poll=os.clock()+60
+            codeNote("Incomplete / retry in 1m")
+        end
         savePreferences()
-        rewardNote("Checked "..run.checked.."/3  /  Next in 1h")
     end
     local function endRewards(run,root)
         if not root or not isVisible(root) then finishRewards(run); return end
@@ -1853,7 +1969,8 @@ do
             return
         end
         run.root=root
-        local tab=rewardTabs[run.index]
+        local tab=run.collect and rewards.on and rewardTabs[run.index]
+        if not tab and run.codes and now-run.started<=48 and codeTick(run,root,list,now) then return end
         if not tab or now-run.started>48 then endRewards(run,root); return end
         run.since=run.since or now
         local current=activeRewardPage(list)
@@ -1882,7 +1999,7 @@ do
     rewards.toggle.Activated:Connect(function()
         rewards.on=not rewards.on
         rewards.due=0
-        if not rewards.on then
+        if not rewards.on and not (rewards.run and rewards.run.codes) then
             local run=rewards.run
             if run and run.root and isVisible(run.root) and not inputBusy(true) then
                 endRewards(run,run.root)
@@ -1894,20 +2011,30 @@ do
         rewardNote(rewards.on and "Queued" or "Off")
     end)
     function rewards.queue(hud,now,busy)
-        if not rewards.on then return false end
         if rewards.run then return true end
-        local left=rewards.due-os.time()
-        if left>0 then
-            rewards.status.Text=string.format("Next check  %02d:%02d:%02d",math.floor(left/3600),math.floor(left/60)%60,left%60)
-            return false
+        if not rewards.on and not codes.on then return false end
+        local queue,locked,lv
+        if codes.on and now>=codes.poll and hud then
+            queue,locked,lv=promoQueue(hud)
+            if codes.lockLevel==(lv or -1) then queue={}; locked=locked+1 end
+            if #queue==0 then
+                codes.poll=now+10
+                codes.status.Text=locked>0 and ("Waiting for level / "..locked) or "No new codes / see Log"
+                queue=nil
+            end
         end
+        local left=rewards.due-os.time()
+        if rewards.on and left>0 then
+            rewards.status.Text=string.format("Next check  %02d:%02d:%02d",math.floor(left/3600),math.floor(left/60)%60,left%60)
+        end
+        if not queue and (not rewards.on or left>0) then return false end
         if busy or not hud or now<(rewards.poll or 0) then return false end
-        rewards.status.Text="Queued / waiting for game"
+        if rewards.on and left<=0 then rewards.status.Text="Queued / waiting for game" end
         rewards.poll=now+1
         if launch and cooldown==0 and gui:GetAttribute("SummonStep") and
             not (launch.nextAt and now>=launch.nextAt) then return false end
         if readResults(hud,true) or running(hud) or inputBusy(true) then return false end
-        rewards.run={started=now,nextAt=now,index=1,checked=0}
+        rewards.run={started=now,nextAt=now,index=1,checked=0,collect=rewards.on and left<=0,codes=queue,level=lv}
         return true
     end
     function rewards.tick(hud,now)

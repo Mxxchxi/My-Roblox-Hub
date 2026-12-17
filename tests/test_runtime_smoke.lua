@@ -367,7 +367,13 @@ local function rewardsFixture(files,available)
     local daily=btn(frame,'DailyTab','DAILY',310,160)
     local quests=btn(frame,'QuestTab','QUESTS',580,160)
     local achievements=btn(frame,'AchTab','ACHIEVEMENTS',820,160)
-    btn(frame,'Codes','CODES',1040,160)
+    local codes=btn(frame,'Codes','รหัส',1040,160)
+    local view=make('Frame','CodeView',frame)
+    view.Visible=false
+    f.box=make('TextBox','Input',view,'')
+    local redeem=btn(view,'Redeem','แลก',1111,720)
+    f.entered={}
+    f.lv=make('TextLabel','LevelNum',make('Frame','PlayerLevel',hud),'41')
     local close=btn(frame,'Close','X',1510,85)
     local first=make('Frame','Daily',frame)
     make('TextLabel','Streak',first,'LOGIN STREAK: DAY 2 OF 5')
@@ -389,7 +395,12 @@ local function rewardsFixture(files,available)
     local orig=f.env.firesignal
     f.env.firesignal=function(ev,...)
         orig(ev,...)
-        if ev==more.Activated then rewards.Visible=true
+        if ev==codes.Activated then
+            view.Visible,first.Visible,second.Visible,third.Visible=true,false,false,false
+        elseif ev==redeem.Activated then
+            table.insert(f.entered,f.box.Text)
+            f.box.Text=''
+        elseif ev==more.Activated then rewards.Visible=true
         elseif ev==rewards.Activated then rewards.Visible=false;frame.Visible=true
         elseif ev==daily.Activated then first.Visible,second.Visible,third.Visible=true,false,false
         elseif ev==quests.Activated then first.Visible,second.Visible,third.Visible=false,true,false
@@ -398,6 +409,43 @@ local function rewardsFixture(files,available)
     end
     return f
 end
+check('Thai Auto Codes skips locked levels, persists attempts, then submits only newly eligible codes',function()
+    local files={}
+    local f=rewardsFixture(files,false)
+    f:boot()
+    f:button('PLAY').Activated:Fire()
+    f:button('AUTO CODES   OFF').Activated:Fire()
+    f:advance(300)
+    assert(table.concat(f.entered,',')=='CONTRACTQUEEN,50KCCU,100KCCU',table.concat(f.clicks,','))
+    assert(table.concat(f.clicks,',')=='Tab_more,RewardTile,Codes,Redeem,Redeem,Redeem,Close')
+    local g=rewardsFixture(files,false)
+    g:boot()
+    g:advance(130)
+    assert(#g.clicks==0 and g:button('AUTO CODES   ON'))
+    g.lv.Text='55'
+    g:advance(340)
+    assert(table.concat(g.entered,',')=='150KCCU,200KCCU,310KCCU',table.concat(g.clicks,','))
+end)
+check('Codes and Rewards share one visit without repeating a code or touching group claim',function()
+    local f=rewardsFixture({},false)
+    f.lv.Text='120'
+    f:boot()
+    f:button('PLAY').Activated:Fire()
+    f:button('AUTO CODES   OFF').Activated:Fire()
+    f:button('AUTO REWARDS   OFF').Activated:Fire()
+    f:advance(500)
+    assert(#f.entered==6 and not f.rewards.Visible,table.concat(f.clicks,','))
+    assert(table.concat(f.clicks,',')=='Tab_more,RewardTile,QuestTab,QuestAll,AchTab,AchAll,Codes'..string.rep(',Redeem',6)..',Close')
+end)
+check('Codes leaves user input untouched',function()
+    local f=rewardsFixture({},false)
+    f.box.Text='MANUAL'
+    f:boot()
+    f:button('PLAY').Activated:Fire()
+    f:button('AUTO CODES   OFF').Activated:Fire()
+    f:advance(120)
+    assert(#f.entered==0 and f.box.Text=='MANUAL' and not f.rewards.Visible)
+end)
 check('Rewards visits all pages hourly, excluding group and codes, and restores after restart',function()
     local files={}
     local f=rewardsFixture(files,false)
@@ -1072,7 +1120,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.0 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.1 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1121,7 +1169,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.0 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.1 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
