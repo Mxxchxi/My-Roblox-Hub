@@ -286,6 +286,12 @@ local function summonFixture()
             end
         end
         assert(self.worker)
+        if not self.hub or self.useDefaults then return end
+        if not self.rewards or self.codesOnly then self:button('AUTO REWARDS   ON').Activated:Fire() end
+        if not self.kitchen or self.freshKitchen then
+            self:button('AUTO CRAFT   ON').Activated:Fire()
+            self:button('AUTO EAT   ON').Activated:Fire()
+        end
     end
     function f:advance(count)
         for _ = 1, count do
@@ -355,6 +361,21 @@ local function preferencesFixture(files, user)
     f.env.writefile = function(path, value) files[path] = value end
     return f
 end
+check('Every launch enables rewards, craft and eat and selects Taiyaki',function()
+    local files={}
+    for i=1,2 do
+        local f=preferencesFixture(files)
+        f.useDefaults=true
+        f:boot()
+        local food=f.hub:FindFirstChild('AutoSummon'):FindFirstChild('FoodPage')
+        assert(food:FindFirstChild('Dish').Text=='TAIYAKI')
+        f:button('AUTO REWARDS   ON').Activated:Fire()
+        f:button('AUTO CRAFT   ON').Activated:Fire()
+        f:button('AUTO EAT   ON').Activated:Fire()
+        food:FindFirstChild('Next').Activated:Fire()
+        assert(food:FindFirstChild('Dish').Text=='ONIGIRI' and next(files))
+    end
+end)
 local function rewardsFixture(files,available)
     local f=preferencesFixture(files)
     local make,btn=f.makeFood,f.foodButton
@@ -413,6 +434,7 @@ end
 check('Thai Auto Codes skips locked levels, persists attempts, then submits only newly eligible codes',function()
     local files={}
     local f=rewardsFixture(files,false)
+    f.codesOnly=true
     f:boot()
     f:button('REWARDS').Activated:Fire()
     f:button('AUTO CODES   OFF').Activated:Fire()
@@ -420,6 +442,7 @@ check('Thai Auto Codes skips locked levels, persists attempts, then submits only
     assert(table.concat(f.entered,',')=='CONTRACTQUEEN,50KCCU,100KCCU',table.concat(f.clicks,','))
     assert(table.concat(f.clicks,',')=='Tab_more,RewardTile,Codes,Redeem,Redeem,Redeem,Close')
     local g=rewardsFixture(files,false)
+    g.codesOnly=true
     g:boot()
     g:advance(130)
     assert(g.hub:GetAttribute('Page')=='Rewards' and g.hub:FindFirstChild('AutoSummon'):FindFirstChild('RewardsPage').Visible)
@@ -434,7 +457,7 @@ check('Codes and Rewards share one visit without repeating a code or touching gr
     f:boot()
     f:button('REWARDS').Activated:Fire()
     f:button('AUTO CODES   OFF').Activated:Fire()
-    f:button('AUTO REWARDS   OFF').Activated:Fire()
+    assert(f:button('AUTO REWARDS   ON'))
     f:advance(500)
     assert(#f.entered==6 and not f.rewards.Visible,table.concat(f.clicks,','))
     assert(table.concat(f.clicks,',')=='Tab_more,RewardTile,QuestTab,QuestAll,AchTab,AchAll,Codes'..string.rep(',Redeem',6)..',Close')
@@ -442,6 +465,7 @@ end)
 check('Codes leaves user input untouched',function()
     local f=rewardsFixture({},false)
     f.box.Text='MANUAL'
+    f.codesOnly=true
     f:boot()
     f:button('REWARDS').Activated:Fire()
     f:button('AUTO CODES   OFF').Activated:Fire()
@@ -458,7 +482,7 @@ check('Daily selects only the numbered login claim for each day, ignoring the gr
         first:FindFirstChild('Group'):FindFirstChild('PaidGroup').Name='ClaimDaily'
         f:boot()
         f:button('REWARDS').Activated:Fire()
-        f:button('AUTO REWARDS   OFF').Activated:Fire()
+        assert(f:button('AUTO REWARDS   ON'))
         f:advance(230)
         assert(table.concat(f.clicks,',')=='Tab_more,RewardTile,Upper,QuestTab,QuestAll,AchTab,AchAll,Close',table.concat(f.clicks,','))
     end
@@ -473,7 +497,7 @@ check('Daily never falls back to generic Claim when upper button is wrong, block
         if mode=='claimed' then f.makeFood('TextLabel','Wait',f.dailyClaim.Parent,'CLAIMED! NEXT REWARD IN 14H') end
         f:boot()
         f:button('REWARDS').Activated:Fire()
-        f:button('AUTO REWARDS   OFF').Activated:Fire()
+        assert(f:button('AUTO REWARDS   ON'))
         f:advance(240)
         assert(table.concat(f.clicks,',')=='Tab_more,RewardTile,QuestTab,QuestAll,AchTab,AchAll,Close',mode)
     end
@@ -483,7 +507,7 @@ check('Rewards visits all pages hourly, excluding group and codes, and restores 
     local f=rewardsFixture(files,false)
     f:boot()
     f:button('REWARDS').Activated:Fire()
-    f:button('AUTO REWARDS   OFF').Activated:Fire()
+    assert(f:button('AUTO REWARDS   ON'))
     f:button('-').Activated:Fire()
     f:advance(230)
     local expected='Tab_more,RewardTile,QuestTab,QuestAll,AchTab,AchAll,Close'
@@ -505,7 +529,7 @@ check('Rewards skips disabled claims, releases Summon, and OFF persists',functio
     f.aa.Visible=false
     f:boot(oneLineAuto)
     f:button('REWARDS').Activated:Fire()
-    f:button('AUTO REWARDS   OFF').Activated:Fire()
+    assert(f:button('AUTO REWARDS   ON'))
     f:advance(170)
     assert(table.concat(f.clicks,',')=='Tab_more,RewardTile,QuestTab,AchTab,Close,Summon,AutoSummon,Pull10',table.concat(f.clicks,','))
     f:button('AUTO REWARDS   ON').Activated:Fire()
@@ -513,13 +537,13 @@ check('Rewards skips disabled claims, releases Summon, and OFF persists',functio
     g.epoch=g.epoch+3900
     g:boot()
     g:advance(140)
-    assert(not table.concat(g.clicks):find('Tab_more'))
+    assert(table.concat(g.clicks):find('Tab_more'))
 end)
 check('Rewards restarts from Daily after one hour even when previous tab stayed selected',function()
     local f=rewardsFixture({},false)
     f:boot()
     f:button('REWARDS').Activated:Fire()
-    f:button('AUTO REWARDS   OFF').Activated:Fire()
+    assert(f:button('AUTO REWARDS   ON'))
     f:advance(220)
     assert(#f.clicks==7)
     f.epoch=f.epoch+3600
@@ -531,7 +555,7 @@ check('Rewards never substitutes group claim when no daily reward is available',
     f.rewards:FindFirstChild('Daily'):FindFirstChild('Wait').Visible=false
     f:boot()
     f:button('REWARDS').Activated:Fire()
-    f:button('AUTO REWARDS   OFF').Activated:Fire()
+    assert(f:button('AUTO REWARDS   ON'))
     f:advance(220)
     assert(not table.concat(f.clicks,','):find('PaidGroup') and #f.clicks==7)
 end)
@@ -559,6 +583,7 @@ local function kitchenFixture(files)
     local hud=f.roll.Parent.Parent
     local root=make('Frame','KitchenPanel',hud)
     f.kitchen=root
+    f.freshKitchen=not files or not next(files)
     make('TextLabel','Title',root,'KITCHEN')
     f.buff=make('TextLabel','Buff',root,'NO FOOD ON')
     local recipes=button(root,'Recipes','RECIPES',80,85)
@@ -1225,7 +1250,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.9.10 ready'))
+    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.11 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1274,7 +1299,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.10 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.11 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)

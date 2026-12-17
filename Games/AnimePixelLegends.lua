@@ -203,7 +203,7 @@ local playTab = make("TextButton", "PlayTab", launcher, "PLAY")
 local minimize = make("TextButton", "Minimize", launcher, "-")
 local restore = make("TextButton", "Restore", gui, "APL  +")
 local playPage = make("Frame", "PlayPage", launcher)
-local rewards={on=saved.autoReward or false,due=saved.rewardDue or 0}
+local rewards={on=true,due=saved.rewardDue or 0}
 rewards.tab=make("TextButton","RewardsTab",launcher,"REWARDS")
 rewards.view=make("Frame","RewardsPage",launcher)
 rewards.toggle=make("TextButton","AutoRewards",rewards.view,"")
@@ -264,7 +264,7 @@ do
     place(r.note,6,240,328,46)
 end
 local dishes = {"TAIYAKI","ONIGIRI","DANGO","RAMEN","MEAT ON BONE","DELUXE SUSHI","FIRE CURRY","CELESTIAL SHAVED ICE","DRAGON BUN","COSMIC PARFAIT"}
-local food = {due=saved.due or 0, eaten=0, index=dishes[saved.dish] and saved.dish or 1, craft=saved.craft or false, eat=saved.eat or false, nextAt=0}
+local food = {due=saved.due or 0, eaten=0, index=1, craft=true, eat=true, nextAt=0}
 food.tab = make("TextButton","FoodTab",launcher,"FOOD")
 food.view = make("Frame","FoodPage",launcher)
 food.back = make("TextButton","Prev",food.view,"<")
@@ -303,7 +303,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.10"
+    title.Text = "APL   /   V7.9.11"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -525,7 +525,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.10 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.11 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
