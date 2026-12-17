@@ -1180,7 +1180,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.9.2 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.9.3 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1229,7 +1229,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.2 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.3 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -1653,6 +1653,26 @@ local function rushFixture(files)
     f:boot()
     return f
 end
+check('Own Sidebar does not block Rush, but an unrelated Sidebar still does',function()
+    local f=rushFixture({})
+    local old=f.pg.GetGuiObjectsAtPosition
+    local own=f.hub:FindFirstChild('AutoSummon'):FindFirstChild('Sidebar')
+    local other=f.makeFood('TextButton','Sidebar',f.pg)
+    local covered=true
+    function f.pg:GetGuiObjectsAtPosition(x,y)
+        local hits=old(self,x,y)
+        if covered then table.insert(hits,1,other) end
+        table.insert(hits,1,own)
+        return hits
+    end
+    f:button('PLAY').Activated:Fire()
+    f:button('AUTO RUSH   OFF').Activated:Fire()
+    f:advance(35)
+    assert(#f.clicks==0)
+    covered=false
+    f:advance(50)
+    assert(table.concat(f.clicks,',')=='Tile,StartRush')
+end)
 check('Rush reads the 42 minute cooldown on the Play card and resumes solo',function()
     local f=preferencesFixture({})
     local hud=f.roll.Parent.Parent
@@ -1673,14 +1693,21 @@ check('Rush reads the 42 minute cooldown on the Play card and resumes solo',func
     assert(table.concat(f.clicks)== 'View',table.concat(f.clicks,','))
 end)
 check('Solo returns from own empty lobby only when opted in, then selects Twin Devils Abyss',function()
-    for _,case in ipairs({'off','group','other','own'}) do
+    for _,case in ipairs({'off','group','other','own','split','late','joined'}) do
         local f=preferencesFixture({})
         f.player.Name='Test'
         local hud=f.roll.Parent.Parent
         local party=f.makeFood('Frame','Party',hud)
         f.makeFood('TextLabel','Title',party,(case=='other' and "OTHER" or "TEST").."'S PARTY - TWIN DEVILS - "..(case=='group' and '2' or '1').." / 4 PLAYERS")
-        f.foodButton(party,'StartRaid','START RAID',710,700)
-        local close=f.foodButton(party,'CloseParty','CLOSE PARTY',930,700)
+        if case=='split' then f.makeFood('TextLabel','Label',f.makeFood('Frame','panel',hud),'RAID BOSS') end
+        local controls=party
+        if case=='split' or case=='joined' then
+            party:FindFirstChild('Title').Text="TEST’S PARTY - TWIN DEVILS"
+            f.makeFood('TextLabel','Count',party,'1 / 4 PLAYERS')
+            controls=f.makeFood('Frame','Buttons',party)
+        end
+        f.foodButton(controls,'StartRaid','START RAID',710,700)
+        local close=f.foodButton(controls,'CloseParty','CLOSE PARTY',930,700)
         local r=f.makeFood('Frame','Raid',hud)
         f.makeFood('TextLabel','Header',r,'DIFFICULTY')
         local boss=f.makeFood('TextLabel','Boss',r,'ARSENAL HORROR')
@@ -1705,10 +1732,20 @@ check('Solo returns from own empty lobby only when opted in, then selects Twin D
         f:button('Raid').Activated:Fire()
         f:button('Twin Devils').Activated:Fire()
         for _,v in ipairs({'KEEP','NORMAL','NIGHTMARE'}) do f:button('Difficulty   /   '..v).Activated:Fire() end
-        if case~='off' then f:button('CLOSE MY 1/4 PARTY   OFF').Activated:Fire() end
+        if case~='off' and case~='late' then f:button('CLOSE MY 1/4 PARTY   OFF').Activated:Fire() end
         f:button('AUTO RAID   KEEP').Activated:Fire()
+        if case=='late' then
+            f:advance(20)
+            assert(#f.clicks==0)
+            f:button('CLOSE MY 1/4 PARTY   OFF').Activated:Fire()
+        elseif case=='joined' then
+            f.blocked=close
+            f:advance(15)
+            party:FindFirstChild('Count').Text='2 / 4 PLAYERS'
+            f.blocked=nil
+        end
         f:advance(100)
-        assert(table.concat(f.clicks,',')==(case=='own' and 'CloseParty,Twin,Right,Right,Solo' or ''),case..table.concat(f.clicks,','))
+        assert(table.concat(f.clicks,',')==((case=='own' or case=='split' or case=='late') and 'CloseParty,Twin,Right,Right,Solo' or ''),case..table.concat(f.clicks,','))
     end
 end)
 check('Auto Rush follows wrapped Play, single visible card and delayed detail',function()

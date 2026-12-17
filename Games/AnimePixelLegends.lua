@@ -297,7 +297,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.2"
+    title.Text = "APL   /   V7.9.3"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -520,7 +520,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.2 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.3 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -789,11 +789,15 @@ end
 -- AbsolutePosition and the PlayerGui hit test use inset-relative coordinates.
 local function overButton(button, x, y)
     for _, object in ipairs(playerGui:GetGuiObjectsAtPosition(x, y)) do
-        if object == button then return true end
-        if object:IsA("GuiButton") or object:IsA("TextBox") then return false, object end
-        if not object:IsDescendantOf(button) and
-            (object.Active or object.BackgroundTransparency < 1) then
-            return false, object
+        -- Activated targets the game button directly. Only skip this hub's own
+        -- overlay, never another ScreenGui with a similar name or a game modal.
+        if not object:IsDescendantOf(gui) then
+            if object == button then return true end
+            if object:IsA("GuiButton") or object:IsA("TextBox") then return false, object end
+            if not object:IsDescendantOf(button) and
+                (object.Active or object.BackgroundTransparency < 1) then
+                return false, object
+            end
         end
     end
     return false
@@ -1816,7 +1820,8 @@ do
                 end
                 if tab then weight=weight+5 end
             end
-            if not overButton(obj,buttonCenter(obj)) then blocked[n]=true; return end
+            local hit,cover=overButton(obj,buttonCenter(obj))
+            if not hit then blocked[n]=cover and cover.Name or "outside view"; return end
             if not score[n] or weight>score[n] then
                 choices[n],score[n],ambiguous[n]=obj,weight,false
             elseif weight==score[n] and choices[n]~=obj then ambiguous[n]=true end
@@ -1855,7 +1860,7 @@ do
                 end
                 return
             end
-            if blocked[n] then note(stages[n].." is covered"); return end
+            if blocked[n] then note(stages[n].." is covered by "..blocked[n]); return end
         end
         note("Waiting for "..stages[step])
         if food.since and os.clock()-food.since>6 and food.reported~=step then
@@ -1903,7 +1908,14 @@ do
         for _,name in ipairs(names) do if name==text then return true end end
     end
     local function rushWait(req,reason)
-        if req.mode~=ui.modes[4] or req.reason==reason then return end
+        if req.reason==reason then return end
+        if req.solo then
+            req.reason=reason
+            ui.solo.note.Text=reason
+            log("Solo | "..reason)
+            return
+        end
+        if req.mode~=ui.modes[4] then return end
         req.reason=reason
         ui.playNote.Text=reason
         log("Rush | "..reason)
@@ -2145,6 +2157,7 @@ do
             if inRaid then rush.phase=0; savePreferences(); return end
             rush.retry=now+30
             ui.request={mode=ui.modes[3],solo=true,auto=true,restore=true,nextAt=0,untilAt=now+18}
+            ui.solo.note.Text="Opening Play for Solo Raid"
             log("Boss Rush | Returning to "..ui.solo.bosses[ui.solo.index][1])
             return
         end
@@ -2215,6 +2228,10 @@ do
     solo.after=os.clock()+2
     solo.party.Activated:Connect(function()
         solo.closeOwn=not solo.closeOwn
+        if solo.closeOwn and solo.repeatMode==1 and not ui.request then
+            solo.pending=true
+            solo.after=os.clock()+0.5
+        end
         layout()
         savePreferences()
         solo.note.Text=solo.closeOwn and "Only close my own 1/4 lobby" or "Keep party open"
@@ -2229,10 +2246,22 @@ do
         layout()
         savePreferences()
     end)
+    function solo.recoverLobby(hud,now,busy)
+        if busy or not hud or not solo.pending or not solo.closeOwn or now<solo.after
+            or ui.request or now<(solo.lobbyPoll or 0) or inputBusy(true) then return end
+        solo.lobbyPoll=now+1
+        local list=scanText(at(playerGui,"RollBrawl") or hud)
+        if not has(list,"START RAID") or not has(list,"CLOSE PARTY") then return end
+        solo.pending=false
+        ui.request={mode=ui.modes[3],solo=true,auto=true,autoSolo=true,
+            restore=rush.phase==2,nextAt=0,untilAt=now+18}
+        solo.note.Text="Checking existing party"
+        log("Solo | Checking existing party before Raid HUD")
+    end
     function solo.queue(hud,now,busy)
         if not solo.pending or now<solo.after or busy or not hud then return end
         if ui.request then
-            if ui.request.restore then solo.pending=false end
+            if ui.request.solo then solo.pending=false end
             return
         end
         if rush.on and (rush.phase~=0 or remaining()==0) then return end
@@ -2250,8 +2279,13 @@ do
         log(solo.note.Text)
     end
     local function requestRaid(start)
-        if ui.request or rewards.run or food.entered or food.pending or food.opened or (launch and cooldown==0) then
-            solo.note.Text="Busy • finish the current action first"
+        if ui.request and ui.request.solo then return end
+        local busy=ui.request and ui.request.mode[1] or rewards.run and "Rewards"
+            or (food.entered or food.pending or food.opened) and "Food" or (launch and cooldown==0) and "Summon"
+        if busy then
+            if start then solo.pending=true; solo.after=os.clock()+0.5 end
+            solo.note.Text=(start and "Solo queued • " or "Waiting for ")..busy
+            log("Solo | "..solo.note.Text)
             return
         end
         if start then solo.pending=false end
@@ -2264,24 +2298,41 @@ do
         if has(list,"START RAID") and has(list,"CLOSE PARTY") then
             if req.closing then return true end
             local close=button(list,screen,"CLOSE PARTY")
+            if not close then
+                for _,line in ipairs(list) do
+                    if line.t=="CLOSE PARTY" then
+                        local hit=rushButton(line.v,screen)
+                        if hit and close and close~=hit then playDone("Ambiguous Close Party"); return true end
+                        close=hit or close
+                    end
+                end
+            end
             local name=(player.Name or ""):upper()
             local root=close and close.Parent
             while root and root~=screen and root.Name~="HUD" do
                 local sub=scanText(root)
                 if has(sub,"START RAID") then
+                    local ownerName,count,conflict
                     for _,line in ipairs(sub) do
-                        local t=line.t
-                        if name~="" and t:sub(1,#name+8)==name.."'S PARTY" and t:match("%f[%d]1%s*/%s*4%s*PLAYERS") then
-                            if solo.closeOwn and rewardPress(close) then
-                                req.closing=true
-                                req.untilAt=os.clock()+12
-                                solo.note.Text="Closing my 1/4 lobby"
-                                log("Solo | Close own 1/4 party")
-                                return true
-                            end
-                            playDone("Close your 1/4 party, then START SOLO")
-                            return true
+                        local t=line.t:gsub("<[^>]+>",""):gsub("’","'")
+                        local who=t:match("^%s*([%w_]+)'S PARTY")
+                        local n=t:match("(%d+)%s*/%s*4%s*PLAYERS?")
+                        if who and ownerName and ownerName~=who then conflict=true end
+                        if n and count and count~=n then conflict=true end
+                        ownerName,count=who or ownerName,n or count
+                    end
+                    if conflict or (count and count~="1") or (ownerName and ownerName~=name) then
+                        playDone("Party not solo or not yours • kept open")
+                        return true
+                    end
+                    if ownerName and count and name~="" then
+                        if not solo.closeOwn then playDone("Close your 1/4 party, then START SOLO"); return true end
+                        if rushPress(req,close,"Close own 1/4 party") then
+                            req.closing=true
+                            req.untilAt=os.clock()+12
+                            solo.note.Text="Closing my 1/4 lobby"
                         end
+                        return true
                     end
                 end
                 root=root.Parent
@@ -2440,7 +2491,7 @@ do
         end
         if now>=req.untilAt or (not req.auto and (page~="Play" or compact or launch and cooldown==0)) then
             if req.solo and now>=req.untilAt then
-                playDone("Solo timeout • "..solo.note.Text)
+                playDone("Solo timeout • "..(solo.note.Text~="" and solo.note.Text or "waiting for Play menu"))
             elseif req.mode==ui.modes[4] and now>=req.untilAt then
                 if req.auto then rush.retry=now+15 end
                 playDone("Boss Rush timeout • "..(req.reason or "waiting for UI"))
@@ -2516,12 +2567,13 @@ do
                 if matches(mode[2],line.t) then count=count+1; break end
             end
         end
-        if count<2 and not req.rushTarget then
-            if not req.opened then req.opened=rewardPress(playOpener(screen,list)) end
+        local raidCard=req.solo and playTarget(screen,list,req.mode)
+        if count<2 and not req.rushTarget and not raidCard then
+            if not req.opened then req.opened=rushPress(req,playOpener(screen,list),"PLAY") end
             return
         end
-        local obj=req.rushTarget or playTarget(screen,list,req.mode)
-        if not obj then return end
+        local obj=req.rushTarget or raidCard or playTarget(screen,list,req.mode)
+        if not obj then rushWait(req,"Waiting for Raids > View Bosses"); return end
         local scroll=obj.Parent
         while scroll and scroll~=screen do
             if scroll:IsA("ScrollingFrame") and not req.scrolled then
@@ -2533,7 +2585,10 @@ do
             scroll=scroll.Parent
         end
         local sent
-        if req.rushTarget then
+        if req.solo then
+            sent=rushPress(req,obj,"Raids card")
+            if not sent then return end
+        elseif req.rushTarget then
             sent=rushPress(req,obj,"Rush card")
             if not sent then return end
         else
@@ -2995,6 +3050,8 @@ task.defer(function()
         end
         if ready and not waiting then
             local busy=rewards.run or kitchenUntil or food.entered or food.opened or food.pending or (launch and launch.closeUntil)
+            local checked,problem=pcall(ui.solo.recoverLobby,hud,now,busy)
+            if not checked then ui.solo.lobbyPoll=now+5; log("Solo lobby | "..tostring(problem)) end
             local ok,err=pcall(ui.rush.queue,hud,now,busy)
             local success,failure=pcall(ui.solo.queue,hud,now,busy)
             if not success then ui.solo.after=now+5; log("Solo | "..tostring(failure)) end
