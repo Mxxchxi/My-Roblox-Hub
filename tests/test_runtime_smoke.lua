@@ -1180,7 +1180,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.9.6 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.9.7 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1229,7 +1229,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.6 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.7 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -1534,7 +1534,7 @@ check('Raid selects a Thai boss, confirms auto, starts solo once and restores se
     f:button('PLAY').Activated:Fire()
     f:button('Raid').Activated:Fire()
     f:button('Twin Devils').Activated:Fire()
-    f:button('AUTO RAID   KEEP').Activated:Fire()
+    f:button('AUTO RAID   OFF').Activated:Fire()
     f:button('-').Activated:Fire()
     f:advance(100)
     assert(table.concat(f.clicks,',')=='Twin,Repeat,Solo',table.concat(f.clicks,','))
@@ -1549,7 +1549,7 @@ check('Auto Raid restores solo entry once on reload and never enters party',func
     f:boot()
     f:button('PLAY').Activated:Fire()
     f:button('Raid').Activated:Fire()
-    f:button('AUTO RAID   KEEP').Activated:Fire()
+    f:button('AUTO RAID   OFF').Activated:Fire()
     local g=preferencesFixture(files)
     local hud=g.roll.Parent.Parent
     local panel=g.makeFood('Frame','panel',hud)
@@ -1574,7 +1574,7 @@ check('Auto Raid OFF cancels queued entry',function()
     f:boot()
     f:button('PLAY').Activated:Fire()
     f:button('Raid').Activated:Fire()
-    f:button('AUTO RAID   KEEP').Activated:Fire()
+    f:button('AUTO RAID   OFF').Activated:Fire()
     f:button('AUTO RAID   ON').Activated:Fire()
     f:advance(50)
     assert(#f.clicks==0)
@@ -1584,6 +1584,7 @@ check('Solo presses only the explicit solo control and ignores party or ambiguou
         local f=preferencesFixture({})
         local r=f.makeFood('Frame','Raid',f.roll.Parent.Parent)
         f.makeFood('TextLabel','Difficulty',r,'DIFFICULTY')
+        f.foodButton(r,'Repeat','AUTO RAID: ON',980,900)
         f.makeFood('TextLabel','Name',r,'ARSENAL HORROR')
         f.foodButton(r,'CreateParty','CREATE PARTY',900,770)
         f.foodButton(r,'FindParty','FIND PARTY',1440,770)
@@ -1600,7 +1601,7 @@ check('Solo presses only the explicit solo control and ignores party or ambiguou
         f:boot()
         f:button('PLAY').Activated:Fire()
         f:button('Raid').Activated:Fire()
-        f:button('START SOLO').Activated:Fire()
+        f:button('AUTO RAID   OFF').Activated:Fire()
         f:advance(165)
         assert(table.concat(f.clicks)==(variant=='wrapped' and 'SoloHit' or ''),variant..table.concat(f.clicks))
     end
@@ -1610,6 +1611,7 @@ check('Raid steps through Nightmare to Abyss and waits for each difficulty chang
     local hud=f.roll.Parent.Parent
     local root=f.makeFood('Frame','Raid',hud)
     f.makeFood('TextLabel','Header',root,'DIFFICULTY')
+    f.foodButton(root,'Repeat','AUTO RAID: ON',980,900)
     f.makeFood('TextLabel','Boss',root,'ARSENAL HORROR')
     local diff=f.makeFood('TextLabel','Mode',root,'NORMAL')
     f.foodButton(root,'Next','>>',900,500)
@@ -1618,7 +1620,7 @@ check('Raid steps through Nightmare to Abyss and waits for each difficulty chang
     f:button('PLAY').Activated:Fire()
     f:button('Raid').Activated:Fire()
     for _,v in ipairs({'KEEP','NORMAL','NIGHTMARE'}) do f:button('Difficulty   /   '..v).Activated:Fire() end
-    f:button('START SOLO').Activated:Fire()
+    f:button('AUTO RAID   OFF').Activated:Fire()
     f:advance(20)
     assert(table.concat(f.clicks)=='Next')
     diff.Text='NIGHTMARE'
@@ -1639,6 +1641,7 @@ check('Raid opens from Play, waits for matching boss and never starts the wrong 
         local tile=f.foodButton(card,'Tile','VIEW BOSSES',750,400)
         local root=f.makeFood('Frame','RaidWindow',hud)
         f.makeFood('TextLabel','Difficulty',root,'DIFFICULTY')
+        f.foodButton(root,'Repeat','AUTO RAID: ON',980,900)
         local name=f.makeFood('TextLabel','Boss',root,'SIEGE GOLEM')
         local pick=f.foodButton(root,'Pick','ARSENAL HORROR',800,180)
         f.foodButton(root,'Solo','PLAY SOLO',450,790)
@@ -1652,7 +1655,7 @@ check('Raid opens from Play, waits for matching boss and never starts the wrong 
         f:boot()
         f:button('PLAY').Activated:Fire()
         f:button('Raid').Activated:Fire()
-        f:button('START SOLO').Activated:Fire()
+        f:button('AUTO RAID   OFF').Activated:Fire()
         f:advance(190)
         assert(table.concat(f.clicks,',')==(confirm and 'Tile,Pick,Solo' or 'Tile,Pick'))
     end
@@ -1712,7 +1715,7 @@ check('Rush reads the 42 minute cooldown on the Play card and resumes solo',func
     f:boot()
     f:button('PLAY').Activated:Fire()
     f:button('Raid').Activated:Fire()
-    f:button('AUTO RAID   KEEP').Activated:Fire()
+    f:button('AUTO RAID   OFF').Activated:Fire()
     f:button('< PLAY').Activated:Fire()
     f:button('AUTO RUSH   OFF').Activated:Fire()
     f:advance(60)
@@ -1728,6 +1731,7 @@ check('Raid View Bosses goes directly to PlaySolo and starts an owned party',fun
         local view=f.foodButton(card,'Go','VIEW BOSSES',750,400)
         local r=f.makeFood('Frame','RaidWindow',hud)
         f.makeFood('TextLabel','Difficulty',r,'DIFFICULTY')
+        f.foodButton(r,'Repeat','AUTO RAID: ON',980,900)
         f.makeFood('TextLabel','Name',r,'ARSENAL HORROR')
         local solo=f.foodButton(r,'PlaySolo','PLAY SOLO',450,790)
         f.foodButton(r,'CreateParty','CREATE PARTY',980,790)
@@ -1754,11 +1758,10 @@ check('Raid View Bosses goes directly to PlaySolo and starts an owned party',fun
         f:boot()
         f:button('PLAY').Activated:Fire()
         f:button('Raid').Activated:Fire()
-        f:button('START SOLO').Activated:Fire()
+        f:button('AUTO RAID   OFF').Activated:Fire()
         f:advance(30)
         if case=='delayed' then
             card.Visible=true
-            f:button('START SOLO').Activated:Fire()
             label.Text='RAID BOSS'
         end
         f:advance(100)
@@ -1896,6 +1899,7 @@ check('Boss Rush opens details, persists a custom cooldown and repeats minimized
     local orig=f.env.firesignal
     local raid=f.makeFood('Frame','Raid',hud)
     f.makeFood('TextLabel','Difficulty',raid,'DIFFICULTY')
+    f.foodButton(raid,'Repeat','AUTO RAID: OFF',980,900)
     f.makeFood('TextLabel','Name',raid,'ARSENAL HORROR')
     local solo=f.foodButton(raid,'Solo','PLAY SOLO',450,790)
     raid.Visible=false

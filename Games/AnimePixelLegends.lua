@@ -233,7 +233,7 @@ ui.rush.timer=make("TextLabel","RushTimer",playPage,"min")
 place(ui.rush.auto,8,226,156,34)
 place(ui.rush.box,170,226,52,34)
 place(ui.rush.timer,224,226,112,34)
-ui.solo={closeOwn=saved.closeOwn,difficulty=saved.difficulty or 0,index=saved.boss or 1,repeatMode=saved.repeatMode or 0,bosses={
+ui.solo={closeOwn=saved.closeOwn,difficulty=saved.difficulty or 0,index=saved.boss or 1,repeatMode=saved.repeatMode==1 and 1 or 2,bosses={
     {"Arsenal Horror","ARSENAL HORROR","ความสยองขวัญของคลังอาวุธ"},
     {"Siege Golem","SIEGE GOLEM","โกเลมแห่งการล้อม"},
     {"Twin Devils","TWIN DEVILS","ปีศาจฝาแฝด"},
@@ -251,12 +251,10 @@ do
         place(b.control,8,40+(i-1)*37,324,32)
     end
     r.auto=make("TextButton","Repeat",r.view,"")
-    r.start=make("TextButton","Solo",r.view,"START SOLO")
     r.open=make("TextButton","View",r.view,"VIEW BOSSES")
     r.note=make("TextLabel","RaidStatus",r.view,"")
     place(r.auto,8,154,324,34)
-    place(r.start,8,196,158,40)
-    place(r.open,174,196,158,40)
+    place(r.open,8,196,324,40)
     place(r.note,6,240,328,46)
 end
 local dishes = {"TAIYAKI","ONIGIRI","DANGO","RAMEN","MEAT ON BONE","DELUXE SUSHI","FIRE CURRY","CELESTIAL SHAVED ICE","DRAGON BUN","COSMIC PARFAIT"}
@@ -295,7 +293,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.6"
+    title.Text = "APL   /   V7.9.7"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -382,7 +380,6 @@ local function layout()
     r.auto.Text="AUTO RAID   "..({"KEEP","ON","OFF"})[r.repeatMode+1]
     local selected=r.bosses[r.index].control
     selected.BackgroundColor3,selected.TextColor3=readyColor,rgb(17,24,35)
-    r.start.BackgroundColor3,r.start.TextColor3=readyColor,rgb(17,24,35)
     stage.TextColor3 = title.TextColor3
     for i, row in ipairs({stage, level, battle, raid}) do
         place(row, 4, 2+(i-1)*20, w-28, 19)
@@ -516,7 +513,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.6 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.7 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -2225,7 +2222,7 @@ do
     solo.auto.Activated:Connect(function()
         if ui.request and not ui.request.autoSolo then return end
         if ui.request then playDone("Auto Solo cancelled") end
-        solo.repeatMode=(solo.repeatMode+1)%3
+        solo.repeatMode=solo.repeatMode==1 and 2 or 1
         solo.pending=solo.repeatMode==1
         solo.after=os.clock()+0.5
         solo.note.Text=solo.pending and "Solo Raid queued" or "Automatic entry off"
@@ -2267,7 +2264,6 @@ do
         solo.note.Text="Opening Raid"
     end
     solo.open.Activated:Connect(function() requestRaid(false) end)
-    solo.start.Activated:Connect(function() requestRaid(true) end)
     -- Only accept an explicit solo action. A shared container may also
     -- include Create Party and Find Party, so never press its first button.
     local function soloButton(label,root)
@@ -2370,7 +2366,7 @@ do
             end
         end
         local desired=solo.repeatMode
-        if req.restore and desired==0 and rush.resumeRaid then desired=1 end
+        if req.restore and rush.resumeRaid then desired=1 end
         if desired~=0 then
             local state,toggleButton
             for _,line in ipairs(inside) do
@@ -2401,7 +2397,7 @@ do
             if ui.request then return end
             if mode==ui.modes[3] then
                 solo.show=true
-                solo.note.Text="Select boss • KEEP preserves game Auto Raid"
+                solo.note.Text="Select boss and turn Auto Raid ON"
                 layout()
                 return
             end
