@@ -1152,7 +1152,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.3 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.4 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1201,7 +1201,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.3 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.4 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -1431,6 +1431,58 @@ local function repeatFixture(n)
     assert(table.concat(f.clicks) == 'Pull' .. n)
     return f, child
 end
+check('Play separates two identical Thai boss actions and sends once',function()
+    local f=summonFixture()
+    local hud=f.roll.Parent.Parent
+    local tab=f.foodButton(hud,'Tab_play','เล่น',120,700)
+    local panel=f.makeFood('Frame','PlayMenu',hud)
+    local function tile(title,name,x)
+        local card=f.makeFood('Frame',name..'Card',panel)
+        f.makeFood('TextLabel','Title',card,title)
+        return f.foodButton(card,name,'ดูบอส',x,400)
+    end
+    tile('การโจมตี','RaidTile',500)
+    tile('การเร่งธาตุ','ElementTile',900)
+    panel.Visible=false
+    local orig=f.env.firesignal
+    f.env.firesignal=function(event,...)
+        orig(event,...)
+        if event==tab.Activated then panel.Visible=true end
+    end
+    f:boot()
+    f:button('PLAY').Activated:Fire()
+    f:button('Element Rush').Activated:Fire()
+    f:advance(90)
+    assert(table.concat(f.clicks,',')=='Tab_play,ElementTile',table.concat(f.clicks,',')..f.hub:FindFirstChild('AutoSummon'):FindFirstChild('PlayPage'):FindFirstChild('PlayStatus').Text)
+end)
+check('Play shortcuts use matching cards and respect disabled controls',function()
+    local cases={
+        {'Story','ดำเนินเรื่องต่อ','ดำเนินการต่อ'},
+        {'Infinite','อินฟินิตี้','เล่นแบบไม่มีที่สิ้นสุด'},
+        {'Raid','RAIDS','VIEW BOSSES'},
+        {'Boss Rush','BOSS RUSH','START RUSH'},
+        {'World Boss','บอสโลก','ต่อสู้'},
+        {'DPS Dummy','หุ่นจำลอง DPS','ทดสอบ'},
+        {'Back to Battle','ACTIVE','กลับสู่การต่อสู้'},
+        {'World Boss','WORLD BOSS','FIGHT',true},
+    }
+    for _,case in ipairs(cases) do
+        local f=summonFixture()
+        local hud=f.roll.Parent.Parent
+        local panel=f.makeFood('Frame','PlayMenu',hud)
+        f.makeFood('TextLabel','Other',panel,'ELEMENT RUSH')
+        f.makeFood('TextLabel','StoryHeader',panel,'STORY')
+        local card=f.makeFood('Frame','Card',panel)
+        f.makeFood('TextLabel','Title',card,case[2])
+        local target=f.foodButton(card,'Target',case[3],900,400)
+        target.Interactable=not case[4]
+        f:boot()
+        f:button('PLAY').Activated:Fire()
+        f:button(case[1]).Activated:Fire()
+        f:advance(90)
+        assert(table.concat(f.clicks)==(case[4] and '' or 'Target'),case[1])
+    end
+end)
 check('Play dashboard, left Alt and restore retain tab and log state without game input',function()
     local f = summonFixture()
     local speed = f.env.Instance.new('Frame')

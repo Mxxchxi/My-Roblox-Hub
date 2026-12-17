@@ -194,6 +194,22 @@ local stage = make("TextLabel", "Stage", playPage, "Waiting for HUD")
 local level = make("TextLabel", "Level", playPage, "")
 local battle = make("TextLabel", "Mode", playPage, "")
 local raid = make("TextLabel", "Raid", playPage, "")
+ui.modes={
+    {"Story",{"CONTINUE STORY","STORY","ดำเนินเรื่องต่อ"},{"CONTINUE","ดำเนินการต่อ","CONTINUE STORY"}},
+    {"Infinite",{"INFINITE","INFINITY","อินฟินิตี้"},{"PLAY INFINITE","PLAY ENDLESS","เล่นแบบไม่มีที่สิ้นสุด","PLAY"}},
+    {"Raid",{"RAID","RAIDS","การโจมตี"},{"VIEW BOSSES","VIEW BOSS","ดูบอส"}},
+    {"Boss Rush",{"BOSS RUSH","บอสรัช"},{"START RUSH","START","เริ่มการเร่งด่วน","เริ่มการเร่ง"}},
+    {"Element Rush",{"ELEMENT RUSH","ELEMENTAL RUSH","การเร่งธาตุ"},{"VIEW BOSSES","VIEW BOSS","ดูบอส"}},
+    {"World Boss",{"WORLD BOSS","บอสโลก"},{"FIGHT","ต่อสู้"}},
+    {"DPS Dummy",{"DPS DUMMY","DPS TRAINING","หุ่นจำลอง DPS"},{"TEST","ทดสอบ"}},
+    {"Back to Battle",{},{"BACK TO BATTLE","RETURN TO BATTLE","BACK TO FIGHT","กลับสู่การต่อสู้"}},
+}
+for i,m in ipairs(ui.modes) do
+    m.control=make("TextButton","Mode"..i,playPage,m[1])
+    place(m.control,8+(i-1)%2*166,98+math.floor((i-1)/2)*37,158,32)
+end
+ui.playNote=make("TextLabel","PlayStatus",playPage,"Choose a mode")
+place(ui.playNote,6,246,328,38)
 local dishes = {"TAIYAKI","ONIGIRI","DANGO","RAMEN","MEAT ON BONE","DELUXE SUSHI","FIRE CURRY","CELESTIAL SHAVED ICE","DRAGON BUN","COSMIC PARFAIT"}
 local food = {due=saved.due or 0, eaten=0, index=dishes[saved.dish] and saved.dish or 1, craft=saved.craft or false, eat=saved.eat or false, nextAt=0}
 food.tab = make("TextButton","FoodTab",launcher,"FOOD")
@@ -226,7 +242,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.3"
+    title.Text = "APL   /   V7.4"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -291,7 +307,7 @@ local function layout()
     food.hint.TextSize = 11
     place(rewards.view,154,70,340,266)
     rewards.view.BackgroundColor3=ui.card.BackgroundColor3
-    place(playPage,154,80,340,246)
+    place(playPage,154,58,340,290)
     place(codes.toggle,6,146,w-32,44)
     place(codes.status,5,194,w-30,40)
     codes.toggle.Text=codes.on and "AUTO CODES   ON" or "AUTO CODES   OFF"
@@ -305,7 +321,7 @@ local function layout()
     playPage.BackgroundColor3 = skin[4]
     stage.TextColor3 = title.TextColor3
     for i, row in ipairs({stage, level, battle, raid}) do
-        place(row, 4, 12+(i-1)*58, w-28, 25)
+        place(row, 4, 4+(i-1)*23, w-28, 22)
     end
     for name, control in pairs(banners) do
         control.Visible = not hideSummon
@@ -431,7 +447,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.3 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.4 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1801,6 +1817,94 @@ do
             or obj.AbsoluteSize.X<8 or obj.AbsoluteSize.Y<8 or not overButton(obj,buttonCenter(obj)) then return false end
         return pcall(firesignal,obj.Activated,nil,1)
     end
+    -- Bind an action only within its own card. Raid and Element share a caption.
+    local function matches(names,text)
+        for _,name in ipairs(names) do if name==text then return true end end
+    end
+    local function playTarget(screen,list,mode)
+        local found
+        for _,line in ipairs(list) do
+            if matches(mode[3],line.t) then
+                local obj=owner(line.v,screen)
+                local node=obj
+                while node and node~=screen do
+                    local titles,correct={},#mode[2]==0
+                    for _,entry in ipairs(list) do
+                        if entry.v:IsDescendantOf(node) or entry.v==node then
+                            for _,other in ipairs(ui.modes) do
+                                if matches(other[2],entry.t) then
+                                    titles[other]=true
+                                    if other==mode then correct=true end
+                                end
+                            end
+                        end
+                    end
+                    if correct then
+                        for other in pairs(titles) do if other~=mode then correct=false end end
+                        if correct then
+                            if found and found~=obj then return end
+                            found=obj
+                        end
+                    end
+                    if next(titles) or correct then break end
+                    node=node.Parent
+                end
+            end
+        end
+        return found
+    end
+    local function playDone(msg)
+        ui.playNote.Text=msg
+        ui.request=nil
+        log("Play | "..msg)
+    end
+    for _,mode in ipairs(ui.modes) do
+        mode.control.Activated:Connect(function()
+            if ui.request then return end
+            if rewards.run or food.entered or food.pending or food.opened or (launch and cooldown==0) then
+                playDone("Busy • finish the current action first")
+                return
+            end
+            ui.request={mode=mode,untilAt=os.clock()+6,nextAt=0}
+            ui.playNote.Text="Opening "..mode[1]
+        end)
+    end
+    function ui.playTick(now)
+        local req=ui.request
+        if now<req.nextAt then return end
+        req.nextAt=now+0.3
+        if now>=req.untilAt or page~="Play" or compact or launch and cooldown==0 then
+            playDone(req.mode[1].." • cancelled or unavailable")
+            return
+        end
+        local screen=at(playerGui,"RollBrawl")
+        if not screen or inputBusy(true) then return end
+        local list=scanText(screen)
+        local count=0
+        for _,mode in ipairs(ui.modes) do
+            for _,line in ipairs(list) do
+                if matches(mode[2],line.t) then count=count+1; break end
+            end
+        end
+        if count<2 then
+            if not req.opened then req.opened=rewardPress(button(list,screen,"PLAY","เล่น")) end
+            return
+        end
+        local obj=playTarget(screen,list,req.mode)
+        if not obj then return end
+        local scroll=obj.Parent
+        while scroll and scroll~=screen do
+            if scroll:IsA("ScrollingFrame") and not req.scrolled then
+                req.scrolled=true
+                local y=scroll.CanvasPosition.Y+obj.AbsolutePosition.Y-scroll.AbsolutePosition.Y
+                scroll.CanvasPosition=Vector2.new(scroll.CanvasPosition.X,math.max(0,y-scroll.AbsoluteSize.Y/2))
+                return
+            end
+            scroll=scroll.Parent
+        end
+        local sent=rewardPress(obj)
+        playDone(req.mode[1]..(sent and " • action sent" or " • blocked or disabled"))
+    end
     local function activeRewardPage(list)
         for _,r in ipairs(list) do
             local s=r.t
@@ -2235,9 +2339,14 @@ task.defer(function()
             if due and launch then retryKitchen=now+60 end
             kitchenUntil,closingRoll=nil,nil
         end
-        local rewarding=ready and not waiting and rewards.queue(hud,now,kitchenUntil or food.pending
+        local playing=ui.request and ready and not waiting
+        if playing then
+            local ok,err=pcall(ui.playTick,now)
+            if not ok then ui.request=nil; ui.playNote.Text="Play scan failed"; log(tostring(err)) end
+        end
+        local rewarding=not playing and ready and not waiting and rewards.queue(hud,now,kitchenUntil or food.pending
             or food.entered or food.opened or (launch and launch.closeUntil))
-        if not rewarding and ready and not waiting and hud and launch and cooldown==0 and due and not kitchenUntil
+        if not playing and not rewarding and ready and not waiting and hud and launch and cooldown==0 and due and not kitchenUntil
             and now>=(retryKitchen or 0) and (not gui:GetAttribute("SummonStep") or
                 (launch.nextAt and now>=launch.nextAt)) and not readResults(hud,true) and not running(hud) then
             kitchenUntil=now+60
@@ -2249,6 +2358,8 @@ task.defer(function()
             welcome.failed = true
         elseif waiting then
             -- Keep the existing summon worker paused until the modal disappears.
+        elseif playing then
+            -- One request owns menu navigation for this tick.
         elseif rewarding then
             rewards.tick(hud,now)
         elseif kitchenUntil then
@@ -2278,7 +2389,7 @@ task.defer(function()
                 showActive()
             end
         end
-        if not rewarding and ready and not waiting and (kitchenUntil or food.due>os.time() or not launch or (cooldown > 0 and not launch.closeUntil)) then
+        if not playing and not rewarding and ready and not waiting and (kitchenUntil or food.due>os.time() or not launch or (cooldown > 0 and not launch.closeUntil)) then
             local ok,err=pcall(food.tick,hud)
             if not ok then
                 food.nextAt=os.clock()+30
