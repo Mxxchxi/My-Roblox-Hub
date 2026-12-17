@@ -24,6 +24,10 @@ local read = type(readfile) == "function" and readfile or settings.readfile
 local write = type(writefile) == "function" and writefile or settings.writefile
 local function decode(raw)
     if type(raw) ~= "string" or #raw > 512 then return end
+    local body77,servings,resumeRaid=raw:match("^(v1 .+) meals=([1-5]),([01])$")
+    if body77 then raw=body77 end
+    local prior77,difficulty,phase=raw:match("^(v1 .+) cycle=([0123]),([012])$")
+    if prior77 then raw=prior77 end
     local prefix,boss,repeatMode=raw:match("^(v1 .+) raid=([123]),([012])$")
     if prefix then raw=prefix end
     local baseRush,autoRush,minutes,last=raw:match("^(v1 .+) rush=([01]),(%d+),(%d+)$")
@@ -56,7 +60,7 @@ local function decode(raw)
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
     if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Overview" and tab ~= "Settings" then return end
-    return {boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, threshold=(not body and threshold == 4500) and 4950 or threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+    return {servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, threshold=(not body and threshold == 4500) and 4950 or threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
 local verified, saved, source
@@ -205,7 +209,7 @@ ui.modes={
     {"Story",{"CONTINUE STORY","STORY","ดำเนินเรื่องต่อ"},{"CONTINUE","ดำเนินการต่อ","CONTINUE STORY"}},
     {"Infinite",{"INFINITE","INFINITY","อินฟินิตี้"},{"PLAY INFINITE","PLAY ENDLESS","เล่นแบบไม่มีที่สิ้นสุด","PLAY"}},
     {"Raid",{"RAID","RAIDS","การโจมตี"},{"VIEW BOSSES","VIEW BOSS","ดูบอส"}},
-    {"Boss Rush",{"BOSS RUSH","บอสรัช"},{"START RUSH","START BOSS RUSH","START","เริ่มการเร่งด่วน","เริ่มการเร่ง"}},
+    {"Boss Rush",{"BOSS RUSH","บอสรัช"},{"START A RUSH","START RUSH","START BOSS RUSH","START","เริ่มการเร่งด่วน","เริ่มการเร่ง"}},
     {"Element Rush",{"ELEMENT RUSH","ELEMENTAL RUSH","การเร่งธาตุ"},{"VIEW BOSSES","VIEW BOSS","ดูบอส"}},
     {"World Boss",{"WORLD BOSS","บอสโลก"},{"FIGHT","ต่อสู้"}},
     {"DPS Dummy",{"DPS DUMMY","DPS TRAINING","หุ่นจำลอง DPS"},{"TEST","ทดสอบ"}},
@@ -217,7 +221,7 @@ for i,m in ipairs(ui.modes) do
 end
 ui.playNote=make("TextLabel","PlayStatus",playPage,"Choose a mode")
 place(ui.playNote,6,262,328,26)
-ui.rush={on=saved.rush,minutes=saved.minutes or 60,last=saved.lastRush or 0,retry=0}
+ui.rush={resumeRaid=saved.resumeRaid,phase=saved.phase or 0,on=saved.rush,minutes=saved.minutes or 60,last=saved.lastRush or 0,retry=0}
 ui.rush.auto=make("TextButton","RushAuto",playPage,"")
 ui.rush.box=make("TextBox","RushMinutes",playPage,tostring(ui.rush.minutes))
 ui.rush.box.ClearTextOnFocus=false
@@ -225,7 +229,7 @@ ui.rush.timer=make("TextLabel","RushTimer",playPage,"min")
 place(ui.rush.auto,8,226,156,34)
 place(ui.rush.box,170,226,52,34)
 place(ui.rush.timer,224,226,112,34)
-ui.solo={index=saved.boss or 1,repeatMode=saved.repeatMode or 0,bosses={
+ui.solo={difficulty=saved.difficulty or 0,index=saved.boss or 1,repeatMode=saved.repeatMode or 0,bosses={
     {"Arsenal Horror","ARSENAL HORROR","ความสยองขวัญของคลังอาวุธ"},
     {"Siege Golem","SIEGE GOLEM","โกเลมแห่งการล้อม"},
     {"Twin Devils","TWIN DEVILS","ปีศาจฝาแฝด"},
@@ -236,7 +240,8 @@ do
     place(r.view,154,58,340,290)
     r.back=make("TextButton","Back",r.view,"< PLAY")
     place(r.back,8,4,76,30)
-    place(make("TextLabel","Difficulty",r.view,"Solo  /  Current game difficulty"),90,4,244,30)
+    r.diff=make("TextButton","Difficulty",r.view,"")
+    place(r.diff,90,4,244,30)
     for i,b in ipairs(r.bosses) do
         b.control=make("TextButton","Boss"..i,r.view,b[1])
         place(b.control,8,40+(i-1)*37,324,32)
@@ -260,6 +265,8 @@ food.forward = make("TextButton","Next",food.view,">")
 food.cook = make("TextButton","AutoCraft",food.view,"")
 food.use = make("TextButton","AutoEat",food.view,"")
 food.state = make("TextLabel","FoodStatus",food.view,"Kitchen idle")
+food.limit=saved.servings or 5
+food.amount=make("TextButton","Servings",food.view,"")
 food.hint = make("TextLabel","Hint",food.view,"MAX  /  Stack to 5h  /  Repeat 1h")
 local page, compact, logOpen = saved.tab or "Summon", saved.mini or false, saved.opened or false
 toggle.Text = logOpen and "CLOSE" or "LOG"
@@ -284,7 +291,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.6"
+    title.Text = "APL   /   V7.7"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -332,7 +339,7 @@ local function layout()
     local half=161
     food.view.Visible = isFood
     food.view.BackgroundColor3 = skin[3]
-    place(food.view,154,95,w-20,178)
+    place(food.view,154,84,w-20,220)
     place(food.back,0,0,26,32)
     place(food.name,28,0,w-76,32)
     place(food.forward,w-46,0,26,32)
@@ -344,8 +351,10 @@ local function layout()
         b.Text = (i==1 and "AUTO CRAFT" or "AUTO EAT") .. (on and "   ON" or "   OFF")
         if on then b.BackgroundColor3,b.TextColor3=readyColor,rgb(17,24,35) end
     end
-    place(food.state,0,109,w-20,39)
-    place(food.hint,0,148,w-20,25)
+    place(food.amount,0,112,w-20,30)
+    food.amount.Text="EAT PER CYCLE   x"..food.limit
+    place(food.state,0,148,w-20,39)
+    place(food.hint,0,187,w-20,25)
     food.hint.TextSize = 11
     place(rewards.view,154,70,340,266)
     rewards.view.BackgroundColor3=ui.card.BackgroundColor3
@@ -365,6 +374,7 @@ local function layout()
     if ui.rush.on then ui.rush.auto.BackgroundColor3,ui.rush.auto.TextColor3=readyColor,rgb(17,24,35) end
     local r=ui.solo
     r.view.BackgroundColor3=ui.card.BackgroundColor3
+    r.diff.Text="Difficulty   /   "..({"KEEP","NORMAL","NIGHTMARE","ABYSS"})[r.difficulty+1]
     r.auto.Text="AUTO RAID   "..({"KEEP","ON","OFF"})[r.repeatMode+1]
     local selected=r.bosses[r.index].control
     selected.BackgroundColor3,selected.TextColor3=readyColor,rgb(17,24,35)
@@ -443,6 +453,8 @@ local function savePreferences()
     data=data..string.format(" codes=%d,%s",codes.on and 1 or 0,table.concat(attempted,","))
     data=data..string.format(" rush=%d,%d,%d",ui.rush.on and 1 or 0,ui.rush.minutes,ui.rush.last)
     data=data..string.format(" raid=%d,%d",ui.solo.index,ui.solo.repeatMode)
+    data=data..string.format(" cycle=%d,%d",ui.solo.difficulty,ui.rush.phase)
+    data=data..string.format(" meals=%d,%d",food.limit,ui.rush.resumeRaid and 1 or 0)
     settings[key] = data
     if data == verified then
         settings[key .. "_pending"] = nil
@@ -498,7 +510,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.6 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.7 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1535,6 +1547,11 @@ do
     food.back.Activated:Connect(function() selectDish(-1) end)
     food.forward.Activated:Connect(function() selectDish(1) end)
     food.cook.Activated:Connect(function() food.craft=not food.craft; changed() end)
+    food.amount.Activated:Connect(function()
+        food.limit=food.limit%5+1
+        layout()
+        savePreferences()
+    end)
     food.use.Activated:Connect(function() food.eat=not food.eat; changed() end)
     local thaiFood={
         ["รหัส"]="CODES",["โค้ด"]="CODES",["แลก"]="REDEEM",["แลกรหัส"]="REDEEM",
@@ -1702,6 +1719,8 @@ do
     end
     local function buffSeconds(list,sub,name)
         local function timer(t)
+            local hours=t:match("(%d+)%s*H") or t:match("(%d+)%s*ชั่วโมง")
+            if hours then return tonumber(hours)*3600+(tonumber(t:match("(%d+)%s*M") or t:match("(%d+)%s*นาที")) or 0)*60 end
             local h,m,s=t:match("(%d+):(%d%d):(%d%d)")
             if not h then h=0; m,s=t:match("(%d+):(%d%d)") end
             if m then return tonumber(h)*3600+tonumber(m)*60+tonumber(s) end
@@ -1927,19 +1946,120 @@ do
     end)
     rush.auto.Activated:Connect(function()
         rush.on=not rush.on
+        if not rush.on and rush.paused and rush.resumeRaid then
+            local auto=at(playerGui,"RollBrawl","HUD","RaidAutoFight")
+            if rewardText(at(auto,"Label")):gsub("%s","")=="AUTORAID:OFF" then rewardPress(auto) end
+            rush.paused=nil
+        end
+        if not rush.on then rush.resumeRaid=false; rush.phase=0; rush.round=nil; rush.exit=nil end
         if not rush.on and ui.request and ui.request.auto then playDone("Auto Rush stopped") end
         rush.retry=0
         layout()
         savePreferences()
     end)
+    -- Phase 1 watches a running Rush. Phase 2 waits for the results to close
+    -- before restoring the saved solo raid. No timer starts on a start attempt.
+    local function monitorRush(screen,now)
+        local list=scanText(screen)
+        local clear,step,stage
+        for _,line in ipairs(list) do
+            local t=line.t
+            if t:find("RUSH CLEARED",1,true) or t:find("เคลียร์บอสรัช",1,true) then clear=line.v end
+            if t:find("BEAST DEFEATED",1,true) or t:find("เอาชนะสัตว์ร้าย",1,true) then step=line.v end
+            stage=stage or t:match("BEAST (%d+)%s*/%s*10 DOWN")
+        end
+        if clear then
+            if rush.phase==1 then
+                rush.last=os.time()
+                rush.phase=2
+                rush.retry=0
+                rush.round=nil
+                savePreferences()
+                log("Boss Rush | 10/10 cleared • cooldown "..rush.minutes.." min")
+            end
+            local root=clear.Parent
+            while root and root~=screen do
+                local sub=scanText(root)
+                local exit=button(sub,root,"INFINITE","อินฟินิตี้")
+                if exit and has(sub,"HATCH EGG") then
+                    if not rush.exit then rush.exit=rewardPress(exit) end
+                    break
+                end
+                root=root.Parent
+            end
+            return true
+        end
+        if rush.phase==2 then return false end
+        if step then
+            local root=step.Parent
+            while root and root~=screen do
+                local sub=scanText(root)
+                local go=button(sub,root,"CONTINUE!","ดำเนินการต่อ!")
+                if go and (has(sub,"QUIT & BANK") or has(sub,"ออกและเก็บ")) then
+                    local off=button(sub,root,"AUTO CONTINUE: OFF","AUTO CONTINUE OFF")
+                    local key=stage or go
+                    if off and rush.enabledFor~=key then
+                        if rewardPress(off) then rush.enabledFor=key end
+                    elseif rush.round~=key and rewardPress(go) then
+                        rush.round=key
+                        log("Boss Rush | Continue "..tostring(stage or ""))
+                    end
+                    break
+                end
+                root=root.Parent
+            end
+        else
+            rush.round=nil
+        end
+        return true
+    end
     function rush.queue(hud,now,busy)
         local left=remaining()
-        rush.timer.Text=left>0 and string.format("min  %02d:%02d:%02d",math.floor(left/3600),math.floor(left/60)%60,left%60) or "min  •  Ready"
-        if not rush.on or left>0 or busy or ui.request or now<rush.retry or not hud then return end
+        rush.timer.Text=rush.phase==1 and "In Rush" or left>0 and string.format("min  %02d:%02d:%02d",math.floor(left/3600),math.floor(left/60)%60,left%60) or "min  •  Ready"
+        if not rush.on or busy or ui.request or not hud or now<(rush.poll or 0) then return end
+        rush.poll=now+0.45
+        if inputBusy(true) then return end
+        local screen=at(playerGui,"RollBrawl") or hud
+        local state=(visibleText(at(hud,"panel","Label")) or ""):upper()
+        local inRush=state:find("BOSS RUSH",1,true) or state:find("บอสรัช",1,true)
+        if inRush and rush.phase==0 then rush.phase=1; savePreferences() end
+        if rush.phase~=0 then
+            if monitorRush(screen,now) then
+                if rush.phase==1 then
+                    if inRush or rush.round then rush.seen=now end
+                    if not rush.seen then rush.seen=now end
+                    if now-rush.seen>25 and state~="" and not inRush then
+                        rush.phase=0; rush.retry=now+60; rush.seen=nil
+                        log("Boss Rush | left without confirmed clear")
+                        savePreferences()
+                    end
+                end
+                return
+            end
+        end
+        if now<rush.retry or (left>0 and rush.phase==0) then return end
         if launch and cooldown==0 and gui:GetAttribute("SummonStep") and not (launch.nextAt and now>=launch.nextAt) then return end
-        if running(hud) or readResults(hud,true) or inputBusy(true) then return end
-        local state=visibleText(at(hud,"panel","Label")) or ""
-        if state:upper():find("BOSS RUSH",1,true) or state:find("บอสรัช",1,true) then return end
+        if running(hud) or readResults(hud,true) then return end
+        local inRaid=state:find("RAID BOSS",1,true) or state:find("บอสการบุกรุก",1,true)
+        if rush.phase==2 then
+            rush.exit,rush.seen=nil,nil
+            if inRaid then rush.phase=0; savePreferences(); return end
+            rush.retry=now+30
+            ui.request={mode=ui.modes[3],solo=true,auto=true,restore=true,nextAt=0,untilAt=now+18}
+            log("Boss Rush | Returning to "..ui.solo.bosses[ui.solo.index][1])
+            return
+        end
+        if inRaid then
+            local auto=at(hud,"RaidAutoFight")
+            local label=rewardText(at(auto,"Label")):gsub("%s","")
+            if not rush.paused and (label=="AUTORAID:ON" or label=="การโจมตีอัตโนมัติ:เปิด") then
+                rush.paused=rewardPress(auto)
+                if rush.paused then rush.resumeRaid=true; savePreferences() end
+            end
+            ui.playNote.Text="Waiting for Raid to finish"
+            return
+        end
+        rush.paused=nil
         rush.retry=now+60
         ui.request={mode=ui.modes[4],auto=true,nextAt=0,untilAt=now+12}
         ui.playNote.Text="Opening Boss Rush"
@@ -1985,6 +2105,12 @@ do
             savePreferences()
         end)
     end
+    solo.diff.Activated:Connect(function()
+        if ui.request then return end
+        solo.difficulty=(solo.difficulty+1)%4
+        layout()
+        savePreferences()
+    end)
     solo.auto.Activated:Connect(function()
         if ui.request then return end
         solo.repeatMode=(solo.repeatMode+1)%3
@@ -2039,7 +2165,39 @@ do
             if tab and not req.picked then req.picked=rewardPress(tab) end
             return true
         end
-        if solo.repeatMode~=0 then
+        if solo.difficulty~=0 then
+            local current
+            for i,names in ipairs({{"NORMAL","ปกติ"},{"NIGHTMARE","ฝันร้าย"},{"ABYSS","เหว","ห้วงลึก"}}) do
+                for _,entry in ipairs(inside) do
+                    if matches(names,entry.t) then
+                        if current and current~=i then return true end
+                        current=i
+                    end
+                end
+            end
+            if not current then solo.note.Text="Waiting for difficulty"; return true end
+            if current~=solo.difficulty then
+                if req.from==current or (req.moves or 0)>=2 then return true end
+                local up=current<solo.difficulty
+                local arrow=button(inside,root,up and ">>" or "<<",up and "»" or "«")
+                if not arrow then
+                    for _,obj in ipairs(root:GetDescendants()) do
+                        if obj:IsA("GuiButton") and isVisible(obj) and matches(up and
+                            {"NextDifficulty","DifficultyNext","DiffNext","DiffRight"} or
+                            {"PrevDifficulty","DifficultyPrev","DiffPrev","DiffLeft"},obj.Name) then
+                            if arrow then return true end
+                            arrow=obj
+                        end
+                    end
+                end
+                if rewardPress(arrow) then req.from=current; req.moves=(req.moves or 0)+1 end
+                solo.note.Text="Selecting difficulty"
+                return true
+            end
+        end
+        local desired=solo.repeatMode
+        if req.restore and desired==0 and rush.resumeRaid then desired=1 end
+        if desired~=0 then
             local state,toggleButton
             for _,line in ipairs(inside) do
                 local t=line.t:gsub("%s",""):gsub(":","")
@@ -2048,7 +2206,7 @@ do
                 else t=nil end
                 if t then toggleButton=owner(line.v,root); break end
             end
-            if state~=solo.repeatMode then
+            if state~=desired then
                 solo.note.Text="Checking Auto Raid"
                 if toggleButton and not req.changed then req.changed=rewardPress(toggleButton) end
                 return true
@@ -2086,6 +2244,7 @@ do
         req.nextAt=now+0.3
         if req.sent then
             if not isVisible(req.sent) then
+                if req.restore then rush.phase=0; rush.resumeRaid=false; savePreferences() end
                 playDone(req.mode[1].." • start screen closed")
             elseif now>=req.untilAt then
                 playDone(req.mode[1].." • start unconfirmed, check game")
@@ -2113,11 +2272,14 @@ do
             if detail then
                 if not start or not start.Active or not start.Interactable then return end
                 if rewardPress(start) then
-                    rush.last=os.time()
-                    savePreferences()
+                    if rush.on then
+                        rush.phase=1
+                        rush.seen=now
+                        savePreferences()
+                    end
                     req.sent=start
                     req.untilAt=now+5
-                    log("Play | Boss Rush • start sent, cooldown "..rush.minutes.." min")
+                    log("Play | Boss Rush • start sent")
                     ui.playNote.Text="Checking Boss Rush"
                 else
                     playDone(req.mode[1].." • start blocked")
@@ -2481,8 +2643,9 @@ do
                 food.pending,food.last=nil,nil
                 if q.kind=="eat" then
                     food.eaten=food.eaten+1
+                    food.refreshUntil=now+7
                     note("Ate "..name.." / "..stock.." left")
-                    if stock==0 or food.eaten>=5 then rest(root,"Finished "..name) end
+                    if stock==0 or food.eaten>=food.limit then rest(root,"Finished "..name) end
                 else
                     food.cooked=true
                     note("Cooked "..(stock-q.before).." "..name)
@@ -2539,8 +2702,13 @@ do
             return
         end
         local remaining=buffSeconds(list,sub,name)
-        local eat=button(sub,row,"EAT")
-        if not remaining or remaining>4*3600 or food.eaten>=5 or not eat or not eat.Active or not eat.Interactable then
+        local eat=button(sub,row,"EAT") or button(sub,row,"EAT AGAIN","กินอีก")
+        if food.refreshUntil and now<food.refreshUntil and
+            (not remaining or not eat or not eat.Active or not eat.Interactable) then
+            note("Refreshing Food Bag / ate "..food.eaten)
+            return
+        end
+        if not remaining or remaining>4*3600 or food.eaten>=food.limit or not eat or not eat.Active or not eat.Interactable then
             rest(root,not remaining and "Other or unknown buff" or "Food limit reached")
             return
         end
@@ -2592,7 +2760,8 @@ task.defer(function()
             kitchenUntil,closingRoll=nil,nil
         end
         if ready and not waiting then
-            ui.rush.queue(hud,now,rewards.run or kitchenUntil or food.entered or food.opened or food.pending or (launch and launch.closeUntil))
+            local ok,err=pcall(ui.rush.queue,hud,now,rewards.run or kitchenUntil or food.entered or food.opened or food.pending or (launch and launch.closeUntil))
+            if not ok then ui.rush.poll=now+5; log("Rush | "..tostring(err)) end
         end
         local playing=ui.request and ready and not waiting
         if playing then

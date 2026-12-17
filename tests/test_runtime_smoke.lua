@@ -565,6 +565,7 @@ local function kitchenFixture(files)
     make('TextLabel','Name',row,'TAIYAKI')
     f.qty=make('TextLabel','Amount',row,'x0 IN BAG')
     local eat=button(row,'EatFish','EAT',440,85)
+    f.eatButton=eat
     local other=make('Frame','Other',inventory)
     make('TextLabel','Name',other,'ONIGIRI')
     make('TextLabel','Amount',other,'x4 IN BAG')
@@ -731,6 +732,33 @@ check('Kitchen avoids duplicate MAX cook when the response is delayed',function(
         f:advance(250)
         assert(table.concat(f.clicks,',')=='Fish,Max,Cook',table.concat(f.clicks,','))
     end
+end)
+check('Food can limit eating to two servings',function()
+    local f=kitchenFixture()
+    f:boot()
+    f.env.firesignal(f.bagTab.Activated,nil,1)
+    f.qty.Text='x8 IN BAG'
+    f:button('FOOD').Activated:Fire()
+    f:button('EAT PER CYCLE   x5').Activated:Fire()
+    f:button('EAT PER CYCLE   x1').Activated:Fire()
+    f:button('AUTO EAT   OFF').Activated:Fire()
+    f:advance(120)
+    assert(f.hours==2)
+end)
+check('Eat continues after the bag disables the button between servings',function()
+    local f=kitchenFixture()
+    f:boot()
+    f.env.firesignal(f.bagTab.Activated,nil,1)
+    f.qty.Text='x8 IN BAG'
+    f:button('FOOD').Activated:Fire()
+    f:button('AUTO EAT   OFF').Activated:Fire()
+    f:advance(6)
+    assert(f.hours==1)
+    f.eatButton.Interactable=false
+    f:advance(36)
+    f.eatButton.Interactable=true
+    f:advance(140)
+    assert(f.hours==5,tostring(f.hours))
 end)
 check('Food Bag x25 never eats over existing buff',function()
     for _,active in ipairs({true,false}) do
@@ -1152,7 +1180,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.6 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.7 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1201,7 +1229,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.6 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.7 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -1460,7 +1488,7 @@ check('Play shortcuts use matching cards and respect disabled controls',function
         {'Story','ดำเนินเรื่องต่อ','ดำเนินการต่อ'},
         {'Infinite','อินฟินิตี้','เล่นแบบไม่มีที่สิ้นสุด'},
         {'Raid','RAIDS','VIEW BOSSES'},
-        {'Boss Rush','BOSS RUSH','START RUSH'},
+        {'Boss Rush','BOSS RUSH','START A RUSH'},
         {'World Boss','บอสโลก','ต่อสู้'},
         {'DPS Dummy','หุ่นจำลอง DPS','ทดสอบ'},
         {'Back to Battle','ACTIVE','กลับสู่การต่อสู้'},
@@ -1515,6 +1543,29 @@ check('Raid selects a Thai boss, confirms auto, starts solo once and restores se
     g:button('Raid').Activated:Fire()
     assert(g:button('AUTO RAID   ON') and #g.clicks==0)
 end)
+check('Raid steps through Nightmare to Abyss and waits for each difficulty change',function()
+    local f=preferencesFixture({})
+    local hud=f.roll.Parent.Parent
+    local root=f.makeFood('Frame','Raid',hud)
+    f.makeFood('TextLabel','Header',root,'DIFFICULTY')
+    f.makeFood('TextLabel','Boss',root,'ARSENAL HORROR')
+    local diff=f.makeFood('TextLabel','Mode',root,'NORMAL')
+    f.foodButton(root,'Next','>>',900,500)
+    f.foodButton(root,'Solo','PLAY SOLO',450,790)
+    f:boot()
+    f:button('PLAY').Activated:Fire()
+    f:button('Raid').Activated:Fire()
+    for _,v in ipairs({'KEEP','NORMAL','NIGHTMARE'}) do f:button('Difficulty   /   '..v).Activated:Fire() end
+    f:button('START SOLO').Activated:Fire()
+    f:advance(20)
+    assert(table.concat(f.clicks)=='Next')
+    diff.Text='NIGHTMARE'
+    f:advance(20)
+    assert(table.concat(f.clicks)=='NextNext')
+    diff.Text='ABYSS'
+    f:advance(20)
+    assert(table.concat(f.clicks)=='NextNextSolo')
+end)
 check('Raid opens from Play, waits for matching boss and never starts the wrong raid',function()
     for _,confirm in ipairs({true,false}) do
         local f=summonFixture()
@@ -1566,6 +1617,35 @@ local function rushFixture(files)
     f:boot()
     return f
 end
+check('Rush waits for raid completion and restores KEEP after clearing',function()
+    local f=rushFixture({})
+    local hud=f.roll.Parent.Parent
+    local panel=f.makeFood('Frame','panel',hud)
+    local state=f.makeFood('TextLabel','Label',panel,'RAID BOSS')
+    local auto=f.foodButton(hud,'RaidAutoFight','AUTO RAID: ON',340,240)
+    f:button('PLAY').Activated:Fire()
+    f:button('AUTO RUSH   OFF').Activated:Fire()
+    f:advance(25)
+    assert(table.concat(f.clicks)== 'RaidAutoFight')
+    state.Text='WAVE 30'
+    f:advance(40)
+    assert(table.concat(f.clicks,',')=='RaidAutoFight,Tile,StartRush')
+    local root=f.makeFood('Frame','Result',hud)
+    f.makeFood('TextLabel','Title',root,'RUSH CLEARED!')
+    f.makeFood('TextLabel','Egg',root,'HATCH EGG')
+    f.foodButton(root,'Exit','INFINITE',970,600)
+    f:advance(15)
+    root.Visible=false
+    local r=f.makeFood('Frame','RaidMenu',hud)
+    f.makeFood('TextLabel','Difficulty',r,'DIFFICULTY')
+    f.makeFood('TextLabel','Name',r,'ARSENAL HORROR')
+    local repeatButton=f.foodButton(r,'Repeat','AUTO RAID: OFF',820,800)
+    f.foodButton(r,'Solo','PLAY SOLO',480,770)
+    f:advance(15)
+    repeatButton.caption.Text='AUTO RAID: ON'
+    f:advance(25)
+    assert(table.concat(f.clicks,',')=='RaidAutoFight,Tile,StartRush,Exit,Repeat,Solo',table.concat(f.clicks,','))
+end)
 check('Boss Rush opens details, persists a custom cooldown and repeats minimized',function()
     local files={}
     local f=rushFixture(files)
@@ -1576,9 +1656,35 @@ check('Boss Rush opens details, persists a custom cooldown and repeats minimized
     f:button('AUTO RUSH   OFF').Activated:Fire()
     f:advance(60)
     assert(table.concat(f.clicks,',')=='Tile,StartRush',table.concat(f.clicks,','))
+    local hud=f.roll.Parent.Parent
+    local result=f.makeFood('Frame','Result',hud)
+    local title=f.makeFood('TextLabel','Title',result,'BEAST DEFEATED!')
+    f.makeFood('TextLabel','Count',result,'BEAST 5 / 10 DOWN')
+    f.foodButton(result,'Bank','QUIT & BANK',1300,660)
+    f.foodButton(result,'Continue','CONTINUE!',600,660)
+    f.foodButton(result,'Auto','AUTO CONTINUE: OFF',440,700)
+    f:advance(35)
+    assert(table.concat(f.clicks,',')=='Tile,StartRush,Auto,Continue',table.concat(f.clicks,','))
+    f.epoch=f.epoch+100
+    title.Text='RUSH CLEARED!'
+    f.foodButton(result,'Egg','HATCH EGG',600,740)
+    local exit=f.foodButton(result,'Exit','INFINITE',1300,740)
+    local orig=f.env.firesignal
+    local raid=f.makeFood('Frame','Raid',hud)
+    f.makeFood('TextLabel','Difficulty',raid,'DIFFICULTY')
+    f.makeFood('TextLabel','Name',raid,'ARSENAL HORROR')
+    local solo=f.foodButton(raid,'Solo','PLAY SOLO',450,790)
+    raid.Visible=false
+    f.env.firesignal=function(ev,...)
+        orig(ev,...)
+        if ev==exit.Activated then result.Visible=false; raid.Visible=true end
+        if ev==solo.Activated then raid.Visible=false end
+    end
+    f:advance(50)
+    assert(table.concat(f.clicks,',')=='Tile,StartRush,Auto,Continue,Exit,Solo',table.concat(f.clicks,','))
     f.hub:FindFirstChild('AutoSummon'):FindFirstChild('Minimize').Activated:Fire()
     local g=rushFixture(files)
-    g.epoch=g.epoch+200
+    g.epoch=g.epoch+370
     g:advance(30)
     assert(#g.clicks==0)
     g.epoch=g.epoch+110
