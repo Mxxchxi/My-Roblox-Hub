@@ -1152,7 +1152,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.5.1 ready'))
+    assert(panel.Visible and panel:FindFirstChild('Entry1').Text:find('V7.6 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1201,7 +1201,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.5.1 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.6 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -1479,8 +1479,69 @@ check('Play shortcuts use matching cards and respect disabled controls',function
         f:boot()
         f:button('PLAY').Activated:Fire()
         f:button(case[1]).Activated:Fire()
+        if case[1]=='Raid' then f:button('VIEW BOSSES').Activated:Fire() end
         f:advance(90)
         assert(table.concat(f.clicks)==(case[4] and '' or 'Target'),case[1])
+    end
+end)
+check('Raid selects a Thai boss, confirms auto, starts solo once and restores settings',function()
+    local files={}
+    local f=preferencesFixture(files)
+    local hud=f.roll.Parent.Parent
+    local root=f.makeFood('Frame','RaidWindow',hud)
+    f.makeFood('TextLabel','Difficulty',root,'ความยาก')
+    local name=f.makeFood('TextLabel','Boss',root,'โกเลมแห่งการล้อม')
+    local pick=f.foodButton(root,'Twin','ปีศาจฝาแฝด',800,180)
+    local auto=f.foodButton(root,'Repeat','การโจมตีอัตโนมัติ: ปิด',900,920)
+    local play=f.foodButton(root,'Solo','เล่นเดี่ยว',450,790)
+    f.foodButton(root,'Party','สร้างปาร์ตี้',1000,790)
+    local orig=f.env.firesignal
+    f.env.firesignal=function(ev,...)
+        orig(ev,...)
+        if ev==pick.Activated then name.Text='ปีศาจฝาแฝด' end
+        if ev==auto.Activated then auto.caption.Text='การโจมตีอัตโนมัติ: เปิด' end
+        if ev==play.Activated then root.Visible=false end
+    end
+    f:boot()
+    f:button('PLAY').Activated:Fire()
+    f:button('Raid').Activated:Fire()
+    f:button('Twin Devils').Activated:Fire()
+    f:button('AUTO RAID   KEEP').Activated:Fire()
+    f:button('START SOLO').Activated:Fire()
+    f:advance(100)
+    assert(table.concat(f.clicks,',')=='Twin,Repeat,Solo',table.concat(f.clicks,','))
+    local g=preferencesFixture(files)
+    g:boot()
+    g:button('Raid').Activated:Fire()
+    assert(g:button('AUTO RAID   ON') and #g.clicks==0)
+end)
+check('Raid opens from Play, waits for matching boss and never starts the wrong raid',function()
+    for _,confirm in ipairs({true,false}) do
+        local f=summonFixture()
+        local hud=f.roll.Parent.Parent
+        local menu=f.makeFood('Frame','PlayMenu',hud)
+        f.makeFood('TextLabel','Other',menu,'ELEMENT RUSH')
+        local card=f.makeFood('Frame','Card',menu)
+        f.makeFood('TextLabel','Title',card,'RAID')
+        local tile=f.foodButton(card,'Tile','VIEW BOSSES',750,400)
+        local root=f.makeFood('Frame','RaidWindow',hud)
+        f.makeFood('TextLabel','Difficulty',root,'DIFFICULTY')
+        local name=f.makeFood('TextLabel','Boss',root,'SIEGE GOLEM')
+        local pick=f.foodButton(root,'Pick','ARSENAL HORROR',800,180)
+        f.foodButton(root,'Solo','PLAY SOLO',450,790)
+        root.Visible=false
+        local orig=f.env.firesignal
+        f.env.firesignal=function(ev,...)
+            orig(ev,...)
+            if ev==tile.Activated then menu.Visible=false; root.Visible=true end
+            if confirm and ev==pick.Activated then name.Text='ARSENAL HORROR' end
+        end
+        f:boot()
+        f:button('PLAY').Activated:Fire()
+        f:button('Raid').Activated:Fire()
+        f:button('START SOLO').Activated:Fire()
+        f:advance(190)
+        assert(table.concat(f.clicks,',')==(confirm and 'Tile,Pick,Solo' or 'Tile,Pick'))
     end
 end)
 local function rushFixture(files)
