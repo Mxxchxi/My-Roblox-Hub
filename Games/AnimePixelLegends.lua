@@ -297,7 +297,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.3"
+    title.Text = "APL   /   V7.9.4"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -520,7 +520,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.3 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.4 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -2294,8 +2294,23 @@ do
     end
     solo.open.Activated:Connect(function() requestRaid(false) end)
     solo.start.Activated:Connect(function() requestRaid(true) end)
+    -- Only accept an explicit solo action. A shared container may also
+    -- include Create Party and Find Party, so never press its first button.
+    local function soloButton(label,root)
+        local target=owner(label,root)
+        if not target and label.Parent and label.Parent~=root then
+            target=openerInside(label.Parent)
+        end
+        if not target then return end
+        local key=target.Name:upper():gsub("[^A-Z]","")
+        if key:find("PARTY",1,true) or key:find("LOBBY",1,true) or key=="STARTRAID" then return end
+        for _,entry in ipairs(scanText(target)) do
+            if entry.t:find("PARTY",1,true) or entry.t:find("ปาร์ตี้",1,true) or entry.t=="START RAID" then return end
+        end
+        return target
+    end
     local function raidStep(screen,list,req)
-        if has(list,"START RAID") and has(list,"CLOSE PARTY") then
+        if has(list,"START RAID") and has(list,"CLOSE PARTY") and not has(list,"PLAY SOLO") and not has(list,"เล่นเดี่ยว") then
             if req.closing then return true end
             local close=button(list,screen,"CLOSE PARTY")
             if not close then
@@ -2347,20 +2362,30 @@ do
         end
         local root,inside,play
         for _,line in ipairs(list) do
-            if matches({"PLAY SOLO","SOLO RAID","SOLO","เล่นเดี่ยว"},line.t) then
+            if matches({"PLAY SOLO","เล่นเดี่ยว"},line.t) then
                 local node=line.v.Parent
                 while node and node~=screen do
                     local sub=scanText(node)
                     if has(sub,"DIFFICULTY") or has(sub,"ความยาก") then
-                        if root and root~=node then return true end
-                        root,inside,play=node,sub,owner(line.v,node)
+                        local target=soloButton(line.v,node)
+                        if not target or (root and (root~=node or play~=target)) then
+                            rushWait(req,"PLAY SOLO missing or ambiguous")
+                            return true
+                        end
+                        root,inside,play=node,sub,target
                         break
                     end
                     node=node.Parent
                 end
             end
         end
-        if not root then return req.tile or req.detail end
+        if not root then
+            if has(list,"CREATE PARTY") or has(list,"FIND PARTY") or has(list,"สร้างปาร์ตี้") then
+                rushWait(req,"Waiting for PLAY SOLO only")
+                return true
+            end
+            return req.tile or req.detail
+        end
         if not req.detail then log("Solo | Raid selection open") end
         req.detail=true
         local chosen,tab
@@ -2437,12 +2462,12 @@ do
                 return true
             end
         end
-        if rewardPress(play) then
+        if rushPress(req,play,"PLAY SOLO") then
             req.sent=play
             req.untilAt=os.clock()+5
             solo.note.Text="Solo sent • "..solo.bosses[chosen][1]
             log(solo.note.Text)
-        else playDone("Solo blocked or disabled") end
+        end
         return true
     end
     for _,mode in ipairs(ui.modes) do
