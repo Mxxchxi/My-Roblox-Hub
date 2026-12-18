@@ -243,7 +243,7 @@ for i,m in ipairs(ui.modes) do
 end
 ui.playNote=make("TextLabel","PlayStatus",playPage,"Choose a mode")
 place(ui.playNote,6,262,328,26)
-ui.rush={gameDue=saved.gameDue or 0,resumeRaid=saved.resumeRaid,phase=saved.phase or 0,on=true,minutes=65,last=saved.lastRush or 0,retry=0}
+ui.rush={gameDue=saved.gameDue or 0,resumeRaid=saved.resumeRaid,phase=saved.phase or 0,on=true,minutes=(saved.minutes and saved.minutes>=1 and saved.minutes<=1440 and saved.minutes%1==0) and saved.minutes or 65,last=saved.lastRush or 0,retry=0}
 ui.rush.auto=make("TextButton","RushAuto",playPage,"")
 ui.rush.box=make("TextBox","RushMinutes",playPage,tostring(ui.rush.minutes))
 ui.rush.box.ClearTextOnFocus=false
@@ -2150,29 +2150,35 @@ do
     end)
     -- Phase 1 watches a running Rush. Phase 2 waits for the results to close
     -- before restoring the saved solo raid. No timer starts on a start attempt.
+    local function finishRush(reason)
+        if rush.phase~=1 then return end
+        rush.last=os.time()
+        rush.phase=2
+        rush.retry=0
+        rush.round,rush.seen,rush.enabledFor,rush.exit=nil,nil,nil,nil
+        savePreferences()
+        log("Boss Rush | "..reason.." • cooldown "..rush.minutes.." min")
+    end
     local function monitorRush(screen,now)
         local list=scanText(screen)
-        local clear,step,stage
+        local clear,step,stage,loss
         for _,line in ipairs(list) do
             local t=line.t
             if t:find("RUSH CLEARED",1,true) or t:find("เคลียร์บอสรัช",1,true) then clear=line.v end
+            if t:match("^BOSS RUSH DEFEAT") or t:match("^RUSH DEFEAT") or t:match("^BOSS RUSH FAILED")
+                or t:match("^RUSH FAILED") or t:match("^RUSH OVER") or t:match("^DEFEAT[!%s]*$")
+                or t:match("^YOU LOST[!%s]*$") or t:match("^พ่ายแพ้[!%s]*$") or t:match("^แพ้[!%s]*$")
+                or t:match("^บอสรัชล้มเหลว") then loss=line.v end
             if t:find("BEAST DEFEATED",1,true) or t:find("เอาชนะสัตว์ร้าย",1,true) then step=line.v end
             stage=stage or t:match("BEAST (%d+)%s*/%s*10 DOWN")
         end
-        if clear then
-            if rush.phase==1 then
-                rush.last=os.time()
-                rush.phase=2
-                rush.retry=0
-                rush.round=nil
-                savePreferences()
-                log("Boss Rush | 10/10 cleared • cooldown "..rush.minutes.." min")
-            end
-            local root=clear.Parent
+        if clear or (loss and not step) then
+            finishRush(clear and "10/10 cleared" or "defeat")
+            local root=(clear or loss).Parent
             while root and root~=screen do
                 local sub=scanText(root)
                 local exit=button(sub,root,"INFINITE","อินฟินิตี้")
-                if exit and has(sub,"HATCH EGG") then
+                if exit and (loss or has(sub,"HATCH EGG")) then
                     if not rush.exit then rush.exit=rewardPress(exit) end
                     break
                 end
@@ -2263,16 +2269,14 @@ do
         local screen=at(playerGui,"RollBrawl") or hud
         local state=(visibleText(at(hud,"panel","Label")) or ""):upper()
         local inRush=state:find("BOSS RUSH",1,true) or state:find("บอสรัช",1,true)
-        if inRush and rush.phase==0 then rush.phase=1; savePreferences() end
+        if inRush and rush.phase==0 and left==0 then rush.phase=1; savePreferences() end
         if rush.phase~=0 then
             if monitorRush(screen,now) then
                 if rush.phase==1 then
                     if inRush or rush.round then rush.seen=now end
                     if not rush.seen then rush.seen=now end
                     if now-rush.seen>25 and state~="" and not inRush then
-                        rush.phase=0; rush.retry=now+60; rush.seen=nil
-                        log("Boss Rush | left without confirmed clear")
-                        savePreferences()
+                        finishRush("run ended without clear")
                     end
                 end
                 return
