@@ -435,7 +435,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.15b"
+    title.Text = "APL   /   V7.9.15c"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -664,7 +664,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.15 ready · Gear + Eggs  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.15 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1645,6 +1645,7 @@ restore.Activated:Connect(function() navigate(page, false, true) end)
 gui:SetAttribute("StartupReady", true)
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
+    ui.manualUntil=os.clock()+8
     if processed or key.KeyCode ~= Enum.KeyCode.LeftAlt or not gui.Parent then return end
     if input:GetFocusedTextBox() or guiService.MenuIsOpen then return end
     navigate(page, not compact, true)
@@ -2055,6 +2056,91 @@ do
         if token and type(v)=="number" and v>=0 and v<=9007199254740991 and v%1==0 then pending[n]=v end
     end
     -- Pairing is stored locally; no Firebase configuration or credentials in git.
+    -- Reserve only a short, idle window before a scheduled upload.
+    local state,after,checkAt=nil,os.clock()+12,0
+    local function stopScan(now,reason)
+        state=nil
+        after=now+(reason=="Inventory check finished" and 300 or 30)
+        if reason then log("Vault | "..reason) end
+        return false
+    end
+    local function closeFor(screen,anchor)
+        local p=anchor and anchor.Parent
+        while p and p~=screen and p.Name~="HUD" do
+            local found
+            for _,v in ipairs(p:GetDescendants()) do
+                if v:IsA("GuiButton") and isVisible(v) then
+                    local n=v.Name:lower()
+                    if n=="close" or n=="closebtn" or n=="closebutton" or n=="x" or rewardText(v)=="X" or rewardText(v)=="×" then
+                        if found then return end
+                        found=v
+                    end
+                end
+            end
+            if found then return found end
+            p=p.Parent
+        end
+    end
+    local function activateNav(v)
+        if not v or not isVisible(v) or not overButton(v,buttonCenter(v)) then return false end
+        return pcall(firesignal,v.Activated,nil,1)
+    end
+    local function idleInventory(hud,now,free)
+        if not token or not free or not hud or now<(ui.manualUntil or 0) or inputBusy(true)
+            or type(firesignal)~="function" then
+            if state then return stopScan(now,"Scan paused") end
+            return false
+        end
+        if not state and now<after then return false end
+        if now<checkAt then return state~=nil end
+        checkAt=now+0.5
+        local screen=at(playerGui,"RollBrawl") or hud
+        local list=scanText(screen)
+        local bag,heroes,gear
+        for _,r in ipairs(list) do
+            local t=r.t
+            if t=="INVENTORY" or t=="คลัง" or t:find("EGGS & BAGS",1,true) or t:find("ไข่และถุง",1,true) then bag=r.v end
+            if t=="HEROES" or t=="ฮีโร่" or t=="ฮีโร" then
+                if not owner(r.v,screen) then heroes=r.v end
+            end
+            if t:match("^BAG%s*%d+%s*/") or t:match("^กระเป๋า%s*%d+%s*/") then gear=r.v end
+        end
+        local tab=button(list,screen,"GEAR","เกียร์")
+        if not state then
+            local roll=at(hud,"Roll","panel")
+            if bag or heroes or gear or tab or (roll and isVisible(roll)) or running(hud) or readResults(hud,true) then return false end
+            local open=button(list,screen,"BAG","กระเป๋า")
+            if not activateNav(open) then after=now+10;return false end
+            state={step="bag",since=now}
+            log("Vault | Checking Bag")
+            return true
+        end
+        local s=state
+        local age=now-s.since
+        if age>8 then return stopScan(now,"Timeout / "..s.step) end
+        local function move(step) s.step,s.since=step,now;return true end
+        if s.step=="bag" and bag and age>=4 then
+            sampleEggs(screen)
+            if activateNav(closeFor(screen,bag)) then return move("heroes") end
+        elseif s.step=="heroes" and not bag and age>=1 then
+            local open=button(list,screen,"HEROES","ฮีโร่") or button(list,screen,"HERO","ฮีโร")
+            if activateNav(open) then return move("tab") end
+        elseif s.step=="tab" and tab and not bag and not gear then
+            if activateNav(tab) then return move("gear") end
+        elseif s.step=="gear" and gear and age>=5 then
+            if activateNav(closeFor(screen,gear)) then return move("done") end
+        elseif s.step=="done" and not gear then
+            if heroes and tab then
+                if activateNav(closeFor(screen,tab)) then return move("exit") end
+            else return stopScan(now,"Inventory check finished") end
+        elseif s.step=="exit" and not tab then return stopScan(now,"Inventory check finished") end
+        return true
+    end
+    function ui.idleInventory(hud,now,free)
+        local ok,result=pcall(idleInventory,hud,now,free)
+        if not ok then return stopScan(now,"Inventory check skipped") end
+        return result
+    end
     function ui.syncVault(hud,roll)
         if not token or not config then return end
         if roll and isVisible(roll) then ui.observeQty("Pity",readPity(roll)) end
@@ -3580,6 +3666,11 @@ task.defer(function()
             if due and launch then retryKitchen=now+60 end
             kitchenUntil,closingRoll=nil,nil
         end
+        local checking=ui.idleInventory(hud,now,ready and not waiting and not ui.request and not rewards.run
+            and not kitchenUntil and not due and not food.entered and not food.opened and not food.pending
+            and (not launch or (cooldown>os.time()+25 and not launch.closeUntil))
+            and not (ui.rush.on and ui.rush.phase~=0) and not ui.rush.resumeRaid and now>=(ui.rush.reserve or 0))
+        if not checking then
         if ready and not waiting then
             local busy=rewards.run or kitchenUntil or food.entered or food.opened or food.pending or (launch and launch.closeUntil)
             if not busy and not ui.request then
@@ -3650,6 +3741,7 @@ task.defer(function()
                 log("Food | "..tostring(err))
             end
         end
+        end -- idle inventory navigation
         local roll = at(hud, "Roll", "panel")
         pcall(ui.syncVault,hud,roll)
         updateMeter(roll)
