@@ -114,6 +114,7 @@ end
 if previous then previous:Destroy() end
 
 local gui = Instance.new("ScreenGui")
+gui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
 gui.Name = uiName
 gui:SetAttribute("WelcomeAttempted", previousCollect)
 gui.ResetOnSpawn = false
@@ -122,7 +123,7 @@ gui.DisplayOrder = 1000
 local rgb = Color3.fromRGB
 -- Name, width, background, secondary surface, highlight, text, corner radius
 local styles = {
-    {"Violet", 360, rgb(21,22,34), rgb(40,42,63), rgb(170,138,255), rgb(239,237,255), 10},
+    {"Graphite", 360, rgb(13,14,18), rgb(32,34,41), rgb(223,227,239), rgb(231,233,241), 7},
     {"Pixel", 280, rgb(37,25,70), rgb(70,47,112), rgb(255,203,84), rgb(255,244,220), 0},
     {"Frost", 290, rgb(239,245,255), rgb(212,226,248), rgb(135,191,255), rgb(19,44,78), 14},
     {"Console", 300, rgb(12,17,15), rgb(30,43,37), rgb(167,238,118), rgb(213,241,218), 3},
@@ -299,6 +300,118 @@ food.hint = make("TextLabel","Hint",food.view,"MAX IN BAG   (0 = unlimited)")
 local page, compact, logOpen = saved.tab or "Summon", saved.mini or false, saved.opened or false
 toggle.Text = logOpen and "CLOSE" or "LOG"
 local readyColor
+-- Shared navigation and an expanded two-column battle workspace.
+do
+    local function label(parent,name,text,x,y,w)
+        local v=make("TextLabel",name,parent,text)
+        place(v,x,y,w,24)
+        v.TextXAlignment=Enum.TextXAlignment.Left
+        return v
+    end
+    ui.brand=label(launcher,"GameTitle","Anime Pixel Legends",142,13,156)
+    ui.navTitle=label(launcher,"NavTitle","WORKSPACE",16,53,110)
+    ui.profile=label(launcher,"Profile","@"..tostring(player.Name),14,334,116)
+    ui.switches={}
+    for _,button in ipairs({ui.rush.auto,ui.solo.auto}) do
+        local track=make("Frame","Switch",button)
+        local dot=make("Frame","Knob",track)
+        place(track,242,9,32,14)
+        ui.switches[button]={track,dot}
+    end
+    ui.accent=make("Frame","ActiveMarker",launcher)
+    ui.scale=Instance.new("UIScale")
+    ui.scale.Scale=1
+    ui.scale.Parent=launcher
+    ui.groups={}
+    for _,spec in ipairs({{playPage,"BATTLE STATUS",0,144},{playPage,"PLAY MODES",156,218},
+        {ui.solo.view,"RAID CONTROLLER",0,222},{ui.solo.view,"BOSS RUSH",234,140}}) do
+        local frame=make("Frame","Group",spec[1])
+        place(frame,0,spec[3],310,spec[4])
+        frame.ZIndex=0
+        local outline=Instance.new("UIStroke")
+        outline.Color=rgb(49,51,59)
+        outline.Transparency=0.35
+        outline.Parent=frame
+        local caption=label(spec[1],"GroupTitle",spec[2],14,spec[3]+7,280)
+        table.insert(ui.groups,{frame,caption})
+    end
+    ui.minutesLabel=label(ui.solo.view,"Interval","Cooldown (min)",14,309,110)
+    ui.minutesLabel.TextSize=11
+    function ui.arrange(active,skin)
+        local wide=active=="Play"
+        ui.header.Visible=wide
+        local width,height=wide and 800 or 516,wide and 448 or 366
+        local vp=workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
+        local scale=math.max(0.1,math.min(1,((vp and vp.X or 1920)-24)/width,((vp and vp.Y or 1080)-60)/height))
+        ui.scale.Scale=scale
+        place(launcher,12,math.max(4,math.min(180,(vp and vp.Y or 1080)-height*scale-50)),width,height)
+        place(ui.rail,0,48,132,height-48)
+        ui.rail.BackgroundColor3=styleIndex==1 and rgb(16,17,21) or skin[4]
+        ui.card.Visible=not wide
+        ui.card.BackgroundColor3=styleIndex==1 and rgb(21,22,28) or skin[3]
+        ui.header.TextSize=13
+        place(ui.header,wide and 336 or 284,12,80,26)
+        place(ui.gems,width-190,10,136,30)
+        ui.gems.TextSize=11
+        place(minimize,width-42,10,30,28)
+        ui.navTitle.TextSize=10
+        ui.brand.TextSize=13
+        ui.profile.TextSize=10
+        ui.profile.TextScaled=false
+        place(ui.profile,14,height-32,114,24)
+        for _,v in ipairs({ui.navTitle,ui.brand,ui.profile,ui.gems}) do
+            v.TextColor3=styleIndex==1 and rgb(163,168,183) or skin[6]
+        end
+        ui.accent.BackgroundColor3=skin[5]
+        for i,v in ipairs({ui.home,summonTab,playTab,food.tab,rewards.tab,toggle,ui.settings}) do
+            local y=80+(i-1)*(wide and 43 or 35)
+            place(v,8,y,116,30)
+            local selected=(v==toggle and logOpen) or v.Name==active.."Tab"
+            v.BackgroundTransparency=selected and 0 or 1
+            v.BackgroundColor3=skin[4]
+            v.TextColor3=selected and skin[5] or (styleIndex==1 and rgb(166,170,184) or skin[6])
+            if selected then place(ui.accent,8,y+6,3,18) end
+        end
+        if not wide then return end
+        local r=ui.solo
+        playPage.ZIndex=2
+        for button,parts in pairs(ui.switches) do
+            local on=(button==r.auto and r.repeatMode==1) or (button==ui.rush.auto and ui.rush.on)
+            parts[1].BackgroundColor3=on and skin[5] or rgb(71,74,86)
+            parts[2].BackgroundColor3=on and rgb(24,26,35) or rgb(192,196,207)
+            place(parts[2],on and 20 or 2,2,10,10)
+            button.BackgroundColor3,button.TextColor3=skin[4],skin[6]
+        end
+        playPage.BackgroundTransparency,r.view.BackgroundTransparency=1,1
+        place(playPage,146,58,310,374)
+        place(r.view,474,58,310,374)
+        for _,pair in ipairs(ui.groups) do
+            pair[1].BackgroundColor3=styleIndex==1 and rgb(21,22,27) or skin[3]
+            pair[2].Font=Enum.Font.GothamBold
+            pair[2].TextSize=11
+        end
+        for i,v in ipairs({stage,level,battle,raid}) do
+            place(v,14,34+(i-1)*25,282,24)
+            v.TextXAlignment=Enum.TextXAlignment.Left
+        end
+        for i,m in ipairs(ui.modes) do
+            place(m.control,12+(i-1)%2*146,192+math.floor((i-1)/2)*36,140,30)
+        end
+        place(ui.playNote,12,336,286,32)
+        r.back.Visible=false
+        place(r.diff,12,36,286,32)
+        for i,b in ipairs(r.bosses) do place(b.control,12+(i-1)*97,76,92,40) end
+        place(r.auto,12,124,286,32)
+
+        place(r.open,12,164,286,28)
+        place(r.note,10,193,290,27)
+        place(ui.rush.auto,340,270,286,32)
+        place(ui.rush.box,450,306,52,30)
+        place(ui.rush.timer,504,306,126,30)
+        place(ui.modes[4].control,340,340,286,27)
+        place(ui.modes[3].control,12,228,286,30)
+    end
+end
 local function layout()
     local skin = styles[styleIndex]
     local w,h = 360,366
@@ -306,8 +419,8 @@ local function layout()
     local isFood,hideSummon=activePage=="Food",activePage~="Summon"
     launcher.Visible,restore.Visible=not compact,compact
     panel.Visible=logOpen
-    playPage.Visible=activePage=="Play" and not ui.solo.show
-    ui.solo.view.Visible=activePage=="Play" and ui.solo.show==true
+    playPage.Visible=activePage=="Play"
+    ui.solo.view.Visible=activePage=="Play"
     rewards.view.Visible=activePage=="Rewards"
     notice.Visible,action.Visible=not hideSummon,not hideSummon
     toggle.Text=panel.Visible and "CLOSE" or "LOG"
@@ -447,6 +560,7 @@ local function layout()
     end
     place(notice,160,252,328,44)
     place(action,160,300,328,40)
+    ui.arrange(activePage,skin)
 end
 local history, offset, started = {}, 0, os.clock()
 local function renderLog()
