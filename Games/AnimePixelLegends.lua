@@ -161,6 +161,9 @@ ui.header=make("TextLabel","Section",launcher,"")
 ui.home=make("TextButton","OverviewTab",launcher,"OVERVIEW")
 ui.settings=make("TextButton","SettingsTab",launcher,"SETTINGS")
 ui.help=make("TextLabel","Help",launcher,"Left Alt   /   Minimize or restore")
+ui.vault=make("TextBox","VaultSync",launcher,"")
+ui.vault.TextWrapped=false
+ui.vault.ClipsDescendants=true
 ui.hook=make("TextBox","DiscordURL",launcher,"")
 ui.hook.PlaceholderText="Paste Discord webhook URL"
 ui.hook.TextWrapped=false
@@ -319,7 +322,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.14"
+    title.Text = "APL   /   V7.9.15"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -353,9 +356,9 @@ local function layout()
     place(ui.summary,156,63,336,276)
     place(style,164,82,320,44)
     place(ui.help,164,140,320,40)
-    for i,item in ipairs({ui.hook,ui.alert,ui.alertStatus}) do
+    for i,item in ipairs({ui.hook,ui.alert,ui.alertStatus,ui.vault}) do
         item.Visible=activePage=="Settings"
-        place(item,164,143+i*46,320,38)
+        place(item,164,146+i*39,320,34)
     end
     place(panel,174,73,300,260)
     for i,t in ipairs({ui.home,summonTab,playTab,food.tab,rewards.tab,toggle,ui.settings}) do
@@ -547,7 +550,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.14 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.15 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1761,6 +1764,58 @@ do
         note(ok and label or ("Could not activate "..label))
         return ok
     end
+do
+    local pathVault=key.."_vault.txt"
+    local token,nextSend,pending=nil,0,{}
+    local function status(msg)
+        ui.vault.PlaceholderText="APL Vault / "..msg
+    end
+    local function setKey(raw,save)
+        raw=raw:match("^%s*(.-)%s*$")
+        if raw=="OFF" then raw="" end
+        if raw~="" and (#raw~=64 or not raw:match("^[a-f0-9]+$")) then status("Invalid key") return end
+        token=raw~="" and raw or nil
+        pending,nextSend={},0
+        status(token and "Connected key / OFF to clear" or "Paste sync key")
+        if save and not pcall(write,pathVault,raw) then log("Vault | Key change not saved") end
+    end
+    local ok,old=pcall(read,pathVault)
+    setKey(ok and type(old)=="string" and old or "",false)
+    ui.vault.FocusLost:Connect(function()
+        local raw=ui.vault.Text
+        ui.vault.Text=""
+        if raw~="" then setKey(raw,true) end
+    end)
+    function ui.observeQty(n,v)
+        if token and type(v)=="number" then pending[n]=v end
+    end
+    function ui.syncVault(hud,roll)
+        if not token or type(settings.APL_ENDPOINT)~='string' then return end
+        if roll and isVisible(roll) then ui.observeQty("Pity",readPity(roll)) end
+        if os.clock()<nextSend then return end
+        nextSend=os.clock()+30
+        for _,kind in ipairs({"Blue","Paid"}) do
+            ui.observeQty(kind.." Gems",numberFrom(visibleText(at(hud,"Gems",kind.."Gems","Label"))))
+        end
+        local post=request or http_request or settings.request
+        if type(post)~="function" then status("HTTP unavailable") return end
+        local data,current=pending,token
+        pending={}
+        task.spawn(function()
+            local sent,res=pcall(function()
+                return post({Url=settings.APL_ENDPOINT,Method="POST",Headers={["Content-Type"]="application/json",["x-apl-key"]=current},
+                    Body=game:GetService("HttpService"):JSONEncode({name=player.Name,items=data})})
+            end)
+            if token~=current or not gui.Parent then return end
+            local code=sent and res and tonumber(res.StatusCode or res.Status)
+            if code==200 then status("Synced / OFF to clear")
+            else
+                for k,v in pairs(data) do if pending[k]==nil then pending[k]=v end end
+                status("Retry / "..tostring(code or "HTTP"))
+            end
+        end)
+    end
+end
     local function findRow(root,list,name)
         for _,r in ipairs(list) do
             if r.t==name then
@@ -3054,7 +3109,15 @@ do
             return
         end
         local name=dishes[food.index]
+        if ui.vaultScanAt==nil or now>=ui.vaultScanAt then
+            ui.vaultScanAt=now+3
+            for _,dish in ipairs(dishes) do
+                local _,_,qty=findRow(root,list,dish)
+                ui.observeQty(dish,qty)
+            end
+        end
         local row,sub,stock,bag,card=findRow(root,list,name)
+        ui.observeQty(name,stock)
         if food.pending then
             local q=food.pending
             if stock and ((q.kind=="cook" and stock>q.before) or (q.kind=="eat" and stock<q.before)) then
@@ -3277,6 +3340,7 @@ task.defer(function()
             end
         end
         local roll = at(hud, "Roll", "panel")
+        pcall(ui.syncVault,hud,roll)
         updateMeter(roll)
         ui.gems.Text="Blue gems   "..(visibleText(at(hud,"Gems","BlueGems","Label")) or "--")
         if page=="Overview" then
