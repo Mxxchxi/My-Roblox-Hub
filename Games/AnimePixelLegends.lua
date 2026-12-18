@@ -2217,25 +2217,47 @@ end
             or obj.AbsoluteSize.X<8 or obj.AbsoluteSize.Y<8 or not overButton(obj,buttonCenter(obj)) then return false end
         return pcall(firesignal,obj.Activated,nil,1)
     end
-    local battleDefaults={
-        {name="Speed", target="2x", change={["1X"]=true,["1×"]=true,["X1"]=true}},
-        {name="AutoMode", target="AUTO", change={MANUAL=true,["แมนนวล"]=true,["ด้วยตนเอง"]=true,["กำหนดเอง"]=true}}
-    }
+    do
+    local speedButton, speedRetry, probing, capped
+    local autoRetry=0
+    local manual={MANUAL=true,["แมนนวล"]=true,["ด้วยตนเอง"]=true,["กำหนดเอง"]=true}
     function ui.applyBattleDefaults(hud,now)
         if not hud or now<(ui.battlePoll or 0) then return end
         ui.battlePoll=now+0.4
         if inputBusy(true) then return end
-        for _,setting in ipairs(battleDefaults) do
-            local control=at(hud,setting.name)
-            local value=rewardText(at(control,"Label")):gsub("%s","")
-            if not setting.change[value] then
-                setting.retry=nil
-            elseif now>=(setting.retry or 0) and rewardPress(openerInside(control)) then
-                setting.retry=now+4
-                log("Play | "..setting.name.." requested "..setting.target)
+        local speed=at(hud,"Speed")
+        if speed and speed~=speedButton then
+            speedButton,speedRetry,probing,capped=speed,0,nil,false
+        end
+        local value=rewardText(at(speed,"Label")):gsub("%s",""):gsub("×","X")
+        local rate=tonumber(value:match("^(%d+)X$") or value:match("^X(%d+)$") or "")
+        -- Probe 2x once per control. Some modes wrap to 1x, others stay at 2x.
+        if rate and rate>=3 then
+            if probing then log("Play | Speed confirmed "..rate.."x") end
+            probing,capped,speedRetry=nil,false,0
+        elseif rate==1 or rate==2 then
+            if probing and (rate==1 or now>=probing) then
+                probing,capped,speedRetry=nil,true,0
+                log("Play | 3x unavailable or unconfirmed, keeping 2x")
+            end
+            if rate==1 and now>=speedRetry and rewardPress(openerInside(speed)) then
+                speedRetry=now+4
+                log("Play | Speed requested 2x")
+                return
+            elseif rate==2 and not capped and not probing and rewardPress(openerInside(speed)) then
+                probing=now+4
+                log("Play | Speed requested 3x")
                 return
             end
         end
+        local mode=at(hud,"AutoMode")
+        if not manual[rewardText(at(mode,"Label")):gsub("%s","")] then
+            autoRetry=0
+        elseif now>=autoRetry and rewardPress(openerInside(mode)) then
+            autoRetry=now+4
+            log("Play | AutoMode requested AUTO")
+        end
+    end
     end
     -- Bind an action only within its own card. Raid and Element share a caption.
     local function matches(names,text)
