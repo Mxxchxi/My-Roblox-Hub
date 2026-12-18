@@ -1767,16 +1767,30 @@ do
 do
     local pathVault=key.."_vault.txt"
     local token,nextSend,pending=nil,0,{}
+    local config,generation=nil,0
     local function status(msg)
         ui.vault.PlaceholderText="APL Vault / "..msg
     end
     local function setKey(raw,save)
         raw=raw:match("^%s*(.-)%s*$")
         if raw=="OFF" then raw="" end
-        if raw~="" and (#raw~=64 or not raw:match("^[a-f0-9]+$")) then status("Invalid key") return end
-        token=raw~="" and raw or nil
+        local nextConfig
+        if raw~="" then
+            local decoded,value=pcall(function() return game:GetService("HttpService"):JSONDecode(raw) end)
+            if not decoded or type(value)~="table" or value.v~=1 or type(value.password)~="string" or #value.password~=64 or not value.password:match("^[a-f0-9]+$") then
+                status("Invalid pairing / copy from Dashboard") return
+            end
+            local url,webKey=value.url,value.webKey
+            if type(url)~="string" or not (url:match("^https://[a-z0-9%-]+%.firebaseio%.com$") or url:match("^https://[a-z0-9%-]+%.[a-z0-9%-]+%.firebasedatabase%.app$")) or type(webKey)~="string" or #webKey<20 or #webKey>128 or not webKey:match("^[A-Za-z0-9_%-]+$") then
+                status("Invalid Firebase configuration") return
+            end
+            nextConfig={url=url,webKey=webKey,password=value.password}
+        end
+        generation=generation+1
+        config=nextConfig
+        token=config and config.password or nil
         pending,nextSend={},0
-        status(token and "Connected key / OFF to clear" or "Paste sync key")
+        status(token and "Paired / OFF to clear" or "Paste pairing from Dashboard")
         if save and not pcall(write,pathVault,raw) then log("Vault | Key change not saved") end
     end
     local ok,old=pcall(read,pathVault)
@@ -1789,15 +1803,9 @@ do
     function ui.observeQty(n,v)
         if token and type(v)=="number" and v>=0 and v<=9007199254740991 and v%1==0 then pending[n]=v end
     end
-    -- Configure only public Firebase web app values during deployment.
-    ui.firebaseURL=nil
-    ui.firebaseWebKey=nil
+    -- Pairing is stored locally; no Firebase configuration or credentials in git.
     function ui.syncVault(hud,roll)
-        if not token then return end
-        if type(ui.firebaseURL)~="string" or ui.firebaseURL=="" or type(ui.firebaseWebKey)~="string" or ui.firebaseWebKey=="" then
-            status("Firebase not configured")
-            return
-        end
+        if not token or not config then return end
         if roll and isVisible(roll) then ui.observeQty("Pity",readPity(roll)) end
         if os.clock()<nextSend then return end
         nextSend=os.clock()+300
@@ -1806,17 +1814,17 @@ do
         end
         local post=request or http_request or settings.request
         if type(post)~="function" then status("HTTP unavailable") return end
-        local data,current=pending,token
+        local data,current,currentConfig,currentGeneration=pending,token,config,generation
         pending={}
         task.spawn(function()
             local sent,res=pcall(function()
                 local http=game:GetService("HttpService")
                 local headers={["Content-Type"]="application/json"}
-                local auth=post({Url="https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key="..ui.firebaseWebKey,
+                local auth=post({Url="https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key="..currentConfig.webKey,
                     Method="POST",Headers=headers,Body=http:JSONEncode({email="sender@apl.invalid",password=current,returnSecureToken=true})})
                 if not auth or tonumber(auth.StatusCode or auth.Status)~=200 then return auth end
                 local id=http:JSONDecode(auth.Body).idToken
-                if type(id)~="string" or token~=current or not gui.Parent then return end
+                if type(id)~="string" or generation~=currentGeneration or not gui.Parent then return end
                 local stamp={[".sv"]="timestamp"}
                 local update={["accounts/"..player.Name.."/seen"]=stamp}
                 local slot=tostring(math.floor(os.time()/300)%2016)
@@ -1824,10 +1832,10 @@ do
                     update["accounts/"..player.Name.."/items/"..name]={v=value,t=stamp}
                 end
                 if next(data) then update["history/"..player.Name.."/"..slot]={seen=stamp,items=data} end
-                return post({Url=ui.firebaseURL.."/apl.json?auth="..http:UrlEncode(id),Method="PATCH",
+                return post({Url=currentConfig.url.."/apl.json?auth="..http:UrlEncode(id),Method="PATCH",
                     Headers=headers,Body=http:JSONEncode(update)})
             end)
-            if token~=current or not gui.Parent then return end
+            if generation~=currentGeneration or not gui.Parent then return end
             local code=sent and res and tonumber(res.StatusCode or res.Status)
             if code==200 then status("Synced / OFF to clear")
             else
