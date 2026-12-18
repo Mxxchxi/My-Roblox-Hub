@@ -435,7 +435,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.15d"
+    title.Text = "APL   /   V7.9.15e"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -1927,6 +1927,8 @@ do
                 if tile and tile~=root and not seen[tile] then
                     seen[tile]=true
                     local row={pct=tonumber(pct),hero=cleanName(tile:GetAttribute("HeroName") or tile:GetAttribute("FighterName")),item=cleanName(tile:GetAttribute("GearName") or tile:GetAttribute("ItemName"))}
+                    row.kind=cleanName(tile:GetAttribute("GearType") or tile:GetAttribute("SlotType") or tile:GetAttribute("EquipmentType"))
+                    row.rarity=cleanName(tile:GetAttribute("Rarity") or tile:GetAttribute("GearRarity"))
                     local size,pos=tile.AbsoluteSize,tile.AbsolutePosition
                     local best,iconScore=0,0
                     for _,v in ipairs(tile:GetDescendants()) do
@@ -1935,6 +1937,8 @@ do
                         row.level=row.level or tonumber(txt:match("^%+(%d+)$"))
                         local tag=v.Name:lower()
                         if tag=="heroname" or tag=="fightername" or tag=="equippedby" then row.hero=row.hero or cleanName(txt) end
+                        if tag=="geartype" or tag=="slottype" then row.kind=row.kind or cleanName(txt) end
+                        if tag=="rarity" or tag=="gearrarity" then row.rarity=row.rarity or cleanName(txt) end
                         if tag=="gearname" or tag=="itemname" then row.item=row.item or cleanName(txt) end
                         local id=imageKey(v)
                         if id then
