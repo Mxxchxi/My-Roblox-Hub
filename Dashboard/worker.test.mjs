@@ -45,13 +45,14 @@ test('reader account is separate, history is case-insensitive and ordered',async
       return Response.json({idToken:'mock-reader'});
     }
     assert.match(url,/auth=mock-reader/);
-    if(url.includes('/accounts.json'))return Response.json({Player:{seen:now,items:{'Blue Gems':{v:42,t:now}}}});
+    if(url.includes('/accounts.json'))return Response.json({Player:{seen:now,gear:'{}',items:{'Beast Egg':{v:7,t:now},'Pet Egg':{v:12,t:now},'Blue Gems':{v:42,t:now}}}});
     if(url.includes('/history/Player.json'))return Response.json({a:{seen:now-300000,items:{'Blue Gems':30}},b:{seen:now,items:{'Blue Gems':42}},c:{seen:now-8*86400000,items:{'Blue Gems':1}}});
     throw Error('unexpected endpoint');
   });
   const res=await worker.fetch(request('/api/data?name=player'),env);
   assert.equal(res.status,200);
   const body=await res.json();
+  assert.equal(body.accounts[0].gear,'{}');assert.equal(body.accounts[0].items['Beast Egg'].v+body.accounts[0].items['Pet Egg'].v,19);
   assert.equal(body.accounts[0].items['Blue Gems'].v,42);
   assert.deepEqual(body.history.map(x=>x.items['Blue Gems']),[42,30]);
   assert.equal(body.history[0].name,'Player');
@@ -63,3 +64,4 @@ test('dashboard client script parses',async()=>{
   const html=await res.text();
   assert.doesNotThrow(()=>new Function(html.split('<script>')[1].split('</script>')[0]));
 });
+
