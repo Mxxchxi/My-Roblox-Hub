@@ -298,7 +298,7 @@ local function summonFixture()
         for _ = 1, count do
             local ok, wait = coroutine.resume(self.worker)
             assert(ok, wait)
-            assert(not self.message.Text:find('Input failed', 1, true))
+            assert(not self.message.Text:find('Input failed', 1, true),self.message.Text)
             now = now + wait
         end
     end
@@ -775,6 +775,28 @@ check('Thai Heroes uses Gear-Upgrade-Index row, never the yellow Upgrade next to
         f:advance(130)
         assert(table.concat(f.clicks,',')=='Tab_heroes,Blue,Hit,Fish,Max,Cook,Bag,EatFish',table.concat(f.clicks,','))
     end
+end)
+check('Food cooldown can shorten a running timer and survives reload',function()
+    local files={}
+    local f=kitchenFixture(files)
+    f:boot()
+    f:button('FOOD').Activated:Fire()
+    f:button('AUTO CRAFT   OFF').Activated:Fire()
+    f:advance(120)
+    local box=f.hub:FindFirstChild('AutoSummon'):FindFirstChild('FoodPage'):FindFirstChild('FoodMinutes')
+    assert(box.Text=='60')
+    f.epoch=f.epoch+100
+    box.Text='5'
+    box.FocusLost:Fire()
+    local g=kitchenFixture(files)
+    g:boot()
+    assert(g.hub:FindFirstChild('AutoSummon'):FindFirstChild('FoodPage'):FindFirstChild('FoodMinutes').Text=='5')
+    g.epoch=g.epoch+290
+    g:advance(20)
+    assert(#g.clicks==0)
+    g.epoch=g.epoch+20
+    g:advance(100)
+    assert(table.concat(g.clicks):find('Cook'))
 end)
 check('Food stock cap skips full bags and limits partial batches after reload',function()
     local files={}
@@ -1275,7 +1297,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.13 ready'))
+    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.14 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1324,7 +1346,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.13 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.14 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -1428,6 +1450,26 @@ local function pityFixture(value, n, target, files)
     f:button('START AUTO x' .. n).Activated:Fire()
     return f
 end
+check('early Secret closes once and resumes after the grid disappears',function()
+    local f=summonFixture()
+    f.roll.Visible=true
+    local make=f.makeFood
+    local meter=make('TextLabel','Label',make('Frame','bar',make('Frame','Pity',f.page)),'110 / 5000')
+    f:boot()
+    f:button('x1').Activated:Fire()
+    f:button('START AUTO x1').Activated:Fire()
+    f:advance(10)
+    assert(table.concat(f.clicks)== 'Pull1')
+    local results=f.foodButton(f.roll.Parent.Parent,'Results','TAP TO CLOSE',1500,100)
+    make('TextLabel','PullName',make('Frame','Pull_1',make('Frame','PullGrid',results)),'Secret')
+    meter.Text='111 / 5000'
+    f:advance(110)
+    assert(table.concat(f.clicks,',')=='Pull1,Results',table.concat(f.clicks,','))
+    results.Visible=false
+
+    f:advance(26)
+    assert(table.concat(f.clicks,',')=='Pull1,Results,Pull1',f.message.Text)
+end)
 check('single banner guarantee dismisses complete results once and resumes after reset',function()
     local f=summonFixture()
     f.roll.Visible=true

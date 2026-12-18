@@ -24,6 +24,12 @@ local read = type(readfile) == "function" and readfile or settings.readfile
 local write = type(writefile) == "function" and writefile or settings.writefile
 local function decode(raw)
     if type(raw) ~= "string" or #raw > 768 then return end
+    local base,interval=raw:match("^(v1 .+) foodMinutes=(%d+)$")
+    if base then
+        raw=base
+        interval=tonumber(interval)
+        if interval<1 or interval>1440 then interval=nil end
+    end
     local prior,caps=raw:match("^(v1 .+) caps=([%d,]+)$")
     local limits={}
     if prior then
@@ -70,7 +76,7 @@ local function decode(raw)
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
     if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Overview" and tab ~= "Settings" then return end
-    return {limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, threshold=(not body and threshold == 4500) and 4950 or threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+    return {foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, threshold=(not body and threshold == 4500) and 4950 or threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
 local verified, saved, source
@@ -279,6 +285,10 @@ food.forward = make("TextButton","Next",food.view,">")
 food.cook = make("TextButton","AutoCraft",food.view,"")
 food.use = make("TextButton","AutoEat",food.view,"")
 food.state = make("TextLabel","FoodStatus",food.view,"Kitchen idle")
+food.minutes=saved.foodMinutes or 60
+food.timer=make("TextBox","FoodMinutes",food.view,tostring(food.minutes))
+food.timer.ClearTextOnFocus=false
+food.timerLabel=make("TextLabel","FoodCooldown",food.view,"COOLDOWN (MIN)")
 food.caps=saved.limits or {}
 for i=1,#dishes do food.caps[i]=food.caps[i] or 0 end
 food.cap=make("TextBox","StockLimit",food.view,tostring(food.caps[food.index]))
@@ -309,7 +319,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.13"
+    title.Text = "APL   /   V7.9.14"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -361,7 +371,7 @@ local function layout()
     local half=161
     food.view.Visible = isFood
     food.view.BackgroundColor3 = skin[3]
-    place(food.view,154,84,w-20,220)
+    place(food.view,154,65,w-20,264)
     place(food.back,0,0,26,32)
     place(food.name,28,0,w-76,32)
     place(food.forward,w-46,0,26,32)
@@ -379,6 +389,8 @@ local function layout()
     place(food.hint,0,187,210,30)
     place(food.cap,216,187,116,30)
     food.hint.TextSize = 11
+    place(food.timerLabel,0,224,210,30)
+    place(food.timer,216,224,116,30)
     place(rewards.view,154,70,340,266)
     rewards.view.BackgroundColor3=ui.card.BackgroundColor3
     place(playPage,154,58,340,290)
@@ -479,7 +491,7 @@ local function savePreferences()
     data=data..string.format(" meals=%d,%d",food.limit,ui.rush.resumeRaid and 1 or 0)
     if ui.rush.gameDue>os.time() then data=data.." gameDue="..tostring(ui.rush.gameDue) end
     data=data.." ownParty="..(ui.solo.closeOwn and "1" or "0")
-    data=data.." caps="..table.concat(food.caps,",")
+    data=data.." caps="..table.concat(food.caps,",").." foodMinutes="..food.minutes
     settings[key] = data
     if data == verified then
         settings[key .. "_pending"] = nil
@@ -535,7 +547,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.13 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.14 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1212,17 +1224,17 @@ local function roundConfirmed(roll, hud, balance)
     end
 end
 
--- Only dismiss a complete result owned by the pending guarantee, once.
-local function dismissGuarantee(hud)
+-- Dismiss a complete result for the pending pull once, including early rare pulls.
+local function dismissResults(hud)
     if launch.dismissed or inputBusy() then return end
     local grid = readResults(hud)
     local close = grid and grid.Parent
     if not close or not close:IsA("GuiButton") or not close.Active or not close.Interactable
-        or close.AbsoluteSize.X < 8 or close.AbsoluteSize.Y < 8
+        or not close.AbsoluteSize or close.AbsoluteSize.X < 8 or close.AbsoluteSize.Y < 8
         or not overButton(close, buttonCenter(close)) then return end
-    launch.dismissed = true
     local ok = pcall(firesignal, close.Activated, nil, 1)
-    log(ok and "Closing guarantee results" or "Close guarantee results manually")
+    launch.dismissed = ok
+    log(ok and "Closing summon results" or "Close summon results manually")
 end
 
 local function launchTick(hud)
@@ -1239,7 +1251,7 @@ local function launchTick(hud)
     if launch.nextAt then
         if os.clock() < launch.nextAt then return end
         if readResults(hud, true) then
-            if launch.guarantee then dismissGuarantee(hud) end
+            dismissResults(hud)
             status("Waiting for results to close")
             launch.candidate = nil
             return
@@ -1264,7 +1276,7 @@ local function launchTick(hud)
         local _, balance = blueGemQuote(hud, pull)
         local guarantee = launch.pity and launch.pity + quantity >= launch.cap
         local evidence = roundConfirmed(roll, hud, balance)
-        if guarantee and launch.sawResults then dismissGuarantee(hud) end
+        if launch.sawResults then dismissResults(hud) end
         if evidence then
             local completed = (launch.completed or 0) + 1
             logQuote(hud, "Confirmed")
@@ -1640,6 +1652,20 @@ do
         food.cap.Text=tostring(food.caps[food.index])
         changed()
     end
+    food.timer.FocusLost:Connect(function()
+        local value=tonumber(food.timer.Text)
+        if value and value%1==0 and value>=1 and value<=1440 then
+            value=math.floor(value)
+            if food.due>os.time() then
+                food.due=food.due+60*(value-food.minutes)
+            end
+            food.minutes=value
+            savePreferences()
+        else
+            note("Cooldown must be 1-1440 minutes")
+        end
+        food.timer.Text=tostring(food.minutes)
+    end)
     food.cap.FocusLost:Connect(function()
         local n=tonumber(food.cap.Text)
         if n and n>=0 and n<=999999 and n%1==0 then
@@ -1812,14 +1838,14 @@ do
         return close and send(close,"Closing Kitchen")
     end
     local function rest(root,why)
-        food.due=os.time()+3600
+        food.due=os.time()+60*food.minutes
         food.closing,food.closedAt=root,os.clock()
         food.entered,food.bagAt=nil,nil
         food.closeSent=closeKitchen(root)
         food.opened,food.last,food.pending,food.cooked,food.maxAt,food.eaten=false,nil,nil,nil,nil,0
         food.step,food.waitSince=nil,nil
         savePreferences()
-        note(why.." / cooldown 1h")
+        note(why.." / cooldown "..food.minutes.." min")
     end
     local function buffSeconds(list,sub,name)
         local function timer(t)
@@ -3007,7 +3033,7 @@ do
         end
         if food.due>0 then
             food.due,food.closing=0,nil
-            log("Food | Starting hourly cycle")
+            log("Food | Starting scheduled cycle")
         end
         if inputBusy(true) or type(firesignal)~="function" then note("Waiting for game input"); return end
         local roll=at(hud,"Roll","panel")
