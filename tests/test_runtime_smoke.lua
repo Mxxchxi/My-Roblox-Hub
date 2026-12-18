@@ -2017,7 +2017,7 @@ check('Rush waits for raid completion and restores KEEP after clearing',function
     f:advance(25)
     assert(table.concat(f.clicks,',')=='RaidAutoFight,Tile,StartRush,Exit,Repeat,Solo',table.concat(f.clicks,','))
 end)
-check('Boss Rush opens details, restores the 65 minute default on reload and repeats minimized',function()
+check('Boss Rush opens details, restores the saved five minute interval on reload and repeats minimized',function()
     local files={}
     local f=rushFixture(files)
     f:button('PLAY').Activated:Fire()
@@ -2056,7 +2056,7 @@ check('Boss Rush opens details, restores the 65 minute default on reload and rep
     assert(table.concat(f.clicks,',')=='Tile,StartRush,Auto,Continue,Exit,Solo',table.concat(f.clicks,','))
     f.hub:FindFirstChild('AutoSummon'):FindFirstChild('Minimize').Activated:Fire()
     local g=rushFixture(files,true)
-    g.epoch=g.epoch+3970
+    g.epoch=g.epoch+370
     g:advance(30)
     assert(#g.clicks==0)
     g.epoch=g.epoch+110
@@ -2113,6 +2113,9 @@ check('Play dashboard, left Alt and restore retain tab and log state without gam
     f:button('REWARDS').Activated:Fire()
     assert(rewards.Visible and not play.Visible and rewards:FindFirstChild('AutoCodes') and rewards:FindFirstChild('AutoRewards'))
     f:button('PLAY').Activated:Fire()
+    local raidPanel=main:FindFirstChild('RaidPage')
+    assert(raidPanel.Visible and raidPanel.Position.X>=play.Position.X+play.Size.X)
+    assert(raidPanel:FindFirstChild('Repeat'):FindFirstChild('Switch'))
     assert(play.Visible and play:FindFirstChild('Mode').Text:find('2x'))
     assert(not main:FindFirstChild('Log').Visible and not main:FindFirstChild('Launch').Visible)
     f.ui.InputBegan:Fire(alt,true)
