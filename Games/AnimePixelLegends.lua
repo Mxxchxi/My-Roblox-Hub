@@ -435,7 +435,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.15c"
+    title.Text = "APL   /   V7.9.15d"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -1928,9 +1928,9 @@ do
                     seen[tile]=true
                     local row={pct=tonumber(pct),hero=cleanName(tile:GetAttribute("HeroName") or tile:GetAttribute("FighterName")),item=cleanName(tile:GetAttribute("GearName") or tile:GetAttribute("ItemName"))}
                     local size,pos=tile.AbsoluteSize,tile.AbsolutePosition
-                    local best=0
+                    local best,iconScore=0,0
                     for _,v in ipairs(tile:GetDescendants()) do
-                        local txt=visibleText(v) or ""
+                        local txt=(visibleText(v) or ""):gsub("<.->",""):gsub("%s","")
                         row.rank=row.rank or txt:match("^([A-Z][+]?)$")
                         row.level=row.level or tonumber(txt:match("^%+(%d+)$"))
                         local tag=v.Name:lower()
@@ -1943,7 +1943,15 @@ do
                             local y=(v.AbsolutePosition.Y-pos.Y)/size.Y
                             if w>=0.16 and w<=0.54 and x<0.22 and y>=0.43 and w>best then
                                 best,row.face=w,id
-                            elseif w>0.54 and (tag:find("icon") or tag:find("gear") or tag:find("item")) then row.icon=id end
+                            elseif w>0.54 and w<=1.08 and not tag:find("frame") and not tag:find("border") and not tag:find("background") and not tag:find("glow") and not tag:find("rarity") then
+                                local rect=v.ImageRectSize
+                                local named=tag:find("icon") or tag:find("gear") or tag:find("item") or tag:find("art")
+                                local score=named and 3 or (w<0.99 and 1 or 0)
+                                if score>iconScore and (not rect or (rect.X==0 and rect.Y==0)) then
+                                    row.icon=id
+                                    iconScore=score
+                                end
+                            end
                         end
                     end
                     if row.rank then items[#items+1]=row end
