@@ -1793,7 +1793,7 @@ do
         if not token or type(settings.APL_ENDPOINT)~='string' then return end
         if roll and isVisible(roll) then ui.observeQty("Pity",readPity(roll)) end
         if os.clock()<nextSend then return end
-        nextSend=os.clock()+30
+        nextSend=os.clock()+300
         for _,kind in ipairs({"Blue","Paid"}) do
             ui.observeQty(kind.." Gems",numberFrom(visibleText(at(hud,"Gems",kind.."Gems","Label"))))
         end
