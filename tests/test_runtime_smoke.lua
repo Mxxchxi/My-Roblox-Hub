@@ -597,10 +597,40 @@ check('Battle defaults recover after a reset and leave correct settings alone',f
     end
     f:boot()
     f:advance(60)
-    assert(table.concat(f.clicks,',')=='Speed,AutoMode',table.concat(f.clicks,','))
+    assert(table.concat(f.clicks,',')=='Speed,Speed,AutoMode',table.concat(f.clicks,','))
     mode.caption.Text='MANUAL'
     f:advance(60)
-    assert(table.concat(f.clicks,',')=='Speed,AutoMode,AutoMode')
+    assert(table.concat(f.clicks,',')=='Speed,Speed,AutoMode,AutoMode')
+end)
+check('Speed reaches 3x, handles resets and never cycles an active 3x',function()
+    local f=preferencesFixture({})
+    local speed=f.foodButton(f.roll.Parent.Parent,'Speed','×3',800,100)
+    local orig=f.env.firesignal
+    f.env.firesignal=function(ev,...)
+        orig(ev,...)
+        if ev==speed.Activated then speed.caption.Text=speed.caption.Text=='X1' and '2×' or '3x' end
+    end
+    f:boot()
+    f:advance(60)
+    assert(#f.clicks==0)
+    speed.caption.Text='X1'
+    f:advance(120)
+    assert(speed.caption.Text=='3x' and #f.clicks==2)
+end)
+check('Speed wraps to 1x only once and recovers 2x after a reset',function()
+    local f=preferencesFixture({})
+    local speed=f.foodButton(f.roll.Parent.Parent,'Speed','2x',800,100)
+    local orig=f.env.firesignal
+    f.env.firesignal=function(ev,...)
+        orig(ev,...)
+        if ev==speed.Activated then speed.caption.Text=speed.caption.Text=='2x' and '1x' or '2x' end
+    end
+    f:boot()
+    f:advance(120)
+    assert(speed.caption.Text=='2x' and #f.clicks==2)
+    speed.caption.Text='1x'
+    f:advance(120)
+    assert(speed.caption.Text=='2x' and #f.clicks==3)
 end)
 local function kitchenFixture(files)
     local f=preferencesFixture(files or {})
