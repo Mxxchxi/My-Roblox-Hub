@@ -1787,13 +1787,17 @@ do
         if raw~="" then setKey(raw,true) end
     end)
     function ui.observeQty(n,v)
-        if token and type(v)=="number" then pending[n]=v end
+        if token and type(v)=="number" and v>=0 and v<=9007199254740991 and v%1==0 then pending[n]=v end
     end
     -- Configure only public Firebase web app values during deployment.
     ui.firebaseURL=nil
     ui.firebaseWebKey=nil
     function ui.syncVault(hud,roll)
-        if not token or not ui.firebaseURL then return end
+        if not token then return end
+        if type(ui.firebaseURL)~="string" or ui.firebaseURL=="" or type(ui.firebaseWebKey)~="string" or ui.firebaseWebKey=="" then
+            status("Firebase not configured")
+            return
+        end
         if roll and isVisible(roll) then ui.observeQty("Pity",readPity(roll)) end
         if os.clock()<nextSend then return end
         nextSend=os.clock()+300
