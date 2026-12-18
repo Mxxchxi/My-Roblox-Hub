@@ -1,0 +1,57 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "apl": {
+      ".read": "auth != null && auth.uid == root.child('private/reader').val()",
+      "accounts": {
+        "$name": {
+          ".write": "auth != null && auth.uid == root.child('private/sender').val() && $name.matches(/^[A-Za-z0-9_]{1,20}$/) && newData.exists()",
+          ".validate": "newData.hasChildren(['seen']) && newData.child('seen').val() == now",
+          "seen": {
+            ".validate": "newData.isNumber() && newData.val() == now"
+          },
+          "items": {
+            "$item": {
+              ".validate": "$item.matches(/^(Blue Gems|Paid Gems|Pity|TAIYAKI|ONIGIRI|DANGO|RAMEN|MEAT ON BONE|DELUXE SUSHI|FIRE CURRY|CELESTIAL SHAVED ICE|DRAGON BUN|COSMIC PARFAIT)$/) && newData.hasChildren(['v','t'])",
+              "t": {
+                ".validate": "newData.isNumber() && newData.val() == now"
+              },
+              "v": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9007199254740991 && newData.val() % 1 == 0"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      },
+      "history": {
+        "$name": {
+          ".indexOn": [
+            "seen"
+          ],
+          "$slot": {
+            ".write": "auth != null && auth.uid == root.child('private/sender').val() && $name.matches(/^[A-Za-z0-9_]{1,20}$/) && newData.exists() && $slot.matches(/^([0-9]{1,3}|1[0-9]{3}|20(0[0-9]|1[0-5]))$/)",
+            ".validate": "newData.hasChildren(['seen','items'])",
+            "seen": {
+              ".validate": "newData.isNumber() && newData.val() == now"
+            },
+            "items": {
+              "$item": {
+                ".validate": "$item.matches(/^(Blue Gems|Paid Gems|Pity|TAIYAKI|ONIGIRI|DANGO|RAMEN|MEAT ON BONE|DELUXE SUSHI|FIRE CURRY|CELESTIAL SHAVED ICE|DRAGON BUN|COSMIC PARFAIT)$/) && newData.isNumber() && newData.val() >= 0 && newData.val() <= 9007199254740991 && newData.val() % 1 == 0"
+              }
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      }
+    }
+  }
+}

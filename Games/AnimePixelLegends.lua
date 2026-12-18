@@ -1789,8 +1789,11 @@ do
     function ui.observeQty(n,v)
         if token and type(v)=="number" then pending[n]=v end
     end
+    -- Configure only public Firebase web app values during deployment.
+    ui.firebaseURL=nil
+    ui.firebaseWebKey=nil
     function ui.syncVault(hud,roll)
-        if not token or type(settings.APL_ENDPOINT)~='string' then return end
+        if not token or not ui.firebaseURL then return end
         if roll and isVisible(roll) then ui.observeQty("Pity",readPity(roll)) end
         if os.clock()<nextSend then return end
         nextSend=os.clock()+300
@@ -1803,8 +1806,22 @@ do
         pending={}
         task.spawn(function()
             local sent,res=pcall(function()
-                return post({Url=settings.APL_ENDPOINT,Method="POST",Headers={["Content-Type"]="application/json",["x-apl-key"]=current},
-                    Body=game:GetService("HttpService"):JSONEncode({name=player.Name,items=data})})
+                local http=game:GetService("HttpService")
+                local headers={["Content-Type"]="application/json"}
+                local auth=post({Url="https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key="..ui.firebaseWebKey,
+                    Method="POST",Headers=headers,Body=http:JSONEncode({email="sender@apl.invalid",password=current,returnSecureToken=true})})
+                if not auth or tonumber(auth.StatusCode or auth.Status)~=200 then return auth end
+                local id=http:JSONDecode(auth.Body).idToken
+                if type(id)~="string" or token~=current or not gui.Parent then return end
+                local stamp={[".sv"]="timestamp"}
+                local update={["accounts/"..player.Name.."/seen"]=stamp}
+                local slot=tostring(math.floor(os.time()/300)%2016)
+                for name,value in pairs(data) do
+                    update["accounts/"..player.Name.."/items/"..name]={v=value,t=stamp}
+                end
+                if next(data) then update["history/"..player.Name.."/"..slot]={seen=stamp,items=data} end
+                return post({Url=ui.firebaseURL.."/apl.json?auth="..http:UrlEncode(id),Method="PATCH",
+                    Headers=headers,Body=http:JSONEncode(update)})
             end)
             if token~=current or not gui.Parent then return end
             local code=sent and res and tonumber(res.StatusCode or res.Status)
