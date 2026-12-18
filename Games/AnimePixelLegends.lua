@@ -162,6 +162,9 @@ ui.header=make("TextLabel","Section",launcher,"")
 ui.home=make("TextButton","OverviewTab",launcher,"OVERVIEW")
 ui.settings=make("TextButton","SettingsTab",launcher,"SETTINGS")
 ui.help=make("TextLabel","Help",launcher,"Left Alt   /   Minimize or restore")
+ui.vault=make("TextBox","VaultSync",launcher,"")
+ui.vault.TextWrapped=false
+ui.vault.ClipsDescendants=true
 ui.hook=make("TextBox","DiscordURL",launcher,"")
 ui.hook.PlaceholderText="Paste Discord webhook URL"
 ui.hook.TextWrapped=false
@@ -432,7 +435,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.14"
+    title.Text = "APL   /   V7.9.15c"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -466,9 +469,9 @@ local function layout()
     place(ui.summary,156,63,336,276)
     place(style,164,82,320,44)
     place(ui.help,164,140,320,40)
-    for i,item in ipairs({ui.hook,ui.alert,ui.alertStatus}) do
+    for i,item in ipairs({ui.hook,ui.alert,ui.alertStatus,ui.vault}) do
         item.Visible=activePage=="Settings"
-        place(item,164,143+i*46,320,38)
+        place(item,164,146+i*39,320,34)
     end
     place(panel,174,73,300,260)
     for i,t in ipairs({ui.home,summonTab,playTab,food.tab,rewards.tab,toggle,ui.settings}) do
@@ -661,7 +664,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.14 ready  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.15 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1642,6 +1645,7 @@ restore.Activated:Connect(function() navigate(page, false, true) end)
 gui:SetAttribute("StartupReady", true)
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
+    ui.manualUntil=os.clock()+8
     if processed or key.KeyCode ~= Enum.KeyCode.LeftAlt or not gui.Parent then return end
     if input:GetFocusedTextBox() or guiService.MenuIsOpen then return end
     navigate(page, not compact, true)
@@ -1875,6 +1879,314 @@ do
         note(ok and label or ("Could not activate "..label))
         return ok
     end
+do
+    local nextGear, gearPending, lastGear, candidate = 0,nil,nil,nil
+    local function imageKey(o)
+        if not (o:IsA("ImageLabel") or o:IsA("ImageButton")) or not isVisible(o) then return end
+        local id=o.Image:match("^rbxassetid://(%d+)") or o.Image:match("[?&]id=(%d+)")
+        if id and id~="0" then
+            local offset=o.ImageRectOffset
+            return id..":"..offset.X..":"..offset.Y
+        end
+    end
+    local function cleanName(s)
+        if type(s)~="string" then return end
+        s=s:gsub("<.->",""):gsub("%s+"," "):match("^%s*(.-)%s*$")
+        if #s>1 and #s<=120 and not s:match("^%d+$") then return s end
+    end
+    local function readGear(screen)
+        local header,count
+        for _,o in ipairs(screen:GetDescendants()) do
+            local text=visibleText(o)
+            if text then
+                local n=text:upper():match("^BAG%s*(%d+)%s*/%s*%d+") or text:match("^กระเป๋า%s*(%d+)%s*/%s*%d+")
+                if n then header,count=o,tonumber(n);break end
+            end
+        end
+        if not header or count>100 then return end
+        local root=header.Parent
+        while root and root~=screen do
+            local found=false
+            for _,line in ipairs(scanText(root)) do
+                if line.t=="GEAR" or line.t=="เกียร์" or line.t:find("SALVAGE",1,true) or line.t:find("BLACKSMITH",1,true) then found=true;break end
+            end
+            if found then break end
+            root=root.Parent
+        end
+        if not root or root==screen then return end
+        local items,seen={},{}
+        for _,o in ipairs(root:GetDescendants()) do
+            local pct=(visibleText(o) or ""):match("^%s*(%d+)%s*%%%s*$")
+            if pct and tonumber(pct)<=100 then
+                local tile=o
+                while tile and tile~=root do
+                    local size=tile.AbsoluteSize
+                    if size.Y>0 and size.X/size.Y>0.78 and size.X/size.Y<1.28 and size.X>o.AbsoluteSize.X*1.25 then break end
+                    tile=tile.Parent
+                end
+                if tile and tile~=root and not seen[tile] then
+                    seen[tile]=true
+                    local row={pct=tonumber(pct),hero=cleanName(tile:GetAttribute("HeroName") or tile:GetAttribute("FighterName")),item=cleanName(tile:GetAttribute("GearName") or tile:GetAttribute("ItemName"))}
+                    local size,pos=tile.AbsoluteSize,tile.AbsolutePosition
+                    local best=0
+                    for _,v in ipairs(tile:GetDescendants()) do
+                        local txt=visibleText(v) or ""
+                        row.rank=row.rank or txt:match("^([A-Z][+]?)$")
+                        row.level=row.level or tonumber(txt:match("^%+(%d+)$"))
+                        local tag=v.Name:lower()
+                        if tag=="heroname" or tag=="fightername" or tag=="equippedby" then row.hero=row.hero or cleanName(txt) end
+                        if tag=="gearname" or tag=="itemname" then row.item=row.item or cleanName(txt) end
+                        local id=imageKey(v)
+                        if id then
+                            local w=v.AbsoluteSize.X/size.X
+                            local x=(v.AbsolutePosition.X-pos.X)/size.X
+                            local y=(v.AbsolutePosition.Y-pos.Y)/size.Y
+                            if w>=0.16 and w<=0.54 and x<0.22 and y>=0.43 and w>best then
+                                best,row.face=w,id
+                            elseif w>0.54 and (tag:find("icon") or tag:find("gear") or tag:find("item")) then row.icon=id end
+                        end
+                    end
+                    if row.rank then items[#items+1]=row end
+                end
+            end
+        end
+        if #items~=count then return end
+        local faces={}
+        for _,r in ipairs(items) do if r.face then faces[r.face]=true end end
+        local names={}
+        for _,v in ipairs(screen:GetDescendants()) do
+            if (v:IsA("ImageLabel") or v:IsA("ImageButton")) and not v:IsDescendantOf(root) then
+                local id=imageKey(v)
+                if faces[id] then
+                    local parent=v.Parent
+                    for depth=1,3 do
+                        if not parent or parent==screen then break end
+                        local name=cleanName(visibleText(at(parent,"HeroName") or at(parent,"FighterName") or at(parent,"NameLabel") or at(parent,"Name")))
+                        if name then
+                            if names[id]==nil then names[id]=name elseif names[id]~=name then names[id]=false end
+                            break
+                        end
+                        parent=parent.Parent
+                    end
+                end
+            end
+        end
+        for _,r in ipairs(items) do r.hero=r.hero or names[r.face] or nil end
+        return game:GetService("HttpService"):JSONEncode({count=count,rows=items})
+    end
+    local function sampleEggs(screen)
+        local aliases={["BEAST EGG"]="Beast Egg",["PET EGG"]="Pet Egg",["ไข่สัตว์ร้าย"]="Beast Egg",["ไข่สัตว์เลี้ยง"]="Pet Egg"}
+        local list=scanText(screen)
+        local header
+        for _,line in ipairs(list) do
+            if line.t:find("EGGS & BAGS",1,true) or line.t:find("ไข่และถุง",1,true) or line.t=="INVENTORY" or line.t=="คลัง" then header=line.v;break end
+        end
+        if not header then return end
+        for _,line in ipairs(list) do
+            local key=aliases[line.t]
+            if key then
+                local card=line.v.Parent
+                for depth=1,4 do
+                    if not card or card==screen or header:IsDescendantOf(card) then break end
+                    local qty,ambiguous
+                    for _,label in ipairs(scanText(card)) do
+                        local number=label.t:match("^X%s*([%d,]+)$") or label.t:match("^OWNED:%s*([%d,]+)$")
+                        if number then
+                            if qty then ambiguous=true end
+                            qty=tonumber((number:gsub(",","")))
+                        end
+                    end
+                    if ambiguous then break end
+                    if qty then ui.observeQty(key,qty);break end
+                    card=card.Parent
+                end
+            end
+        end
+    end
+    local function sampleGear(hud)
+        local now=os.clock()
+        if now<nextGear then return end
+        nextGear=now+2
+        sampleEggs(at(playerGui,"RollBrawl") or hud)
+        local value=readGear(at(playerGui,"RollBrawl") or hud)
+        if value and value==candidate and value~=lastGear and #value<31000 then
+            lastGear=value
+            gearPending='{"at":'..os.time()..',"bag":'..value..'}'
+            log("Vault | Gear snapshot queued")
+        end
+        candidate=value
+    end
+    local pathVault=key.."_vault.txt"
+    local token,nextSend,pending=nil,0,{}
+    local config,generation=nil,0
+    local function status(msg)
+        ui.vault.PlaceholderText="APL Vault / "..msg
+    end
+    local function setKey(raw,save)
+        raw=raw:match("^%s*(.-)%s*$")
+        if raw=="OFF" then raw="" end
+        local nextConfig
+        if raw~="" then
+            local decoded,value=pcall(function() return game:GetService("HttpService"):JSONDecode(raw) end)
+            if not decoded or type(value)~="table" or value.v~=1 or type(value.password)~="string" or #value.password~=64 or not value.password:match("^[a-f0-9]+$") then
+                status("Invalid pairing / copy from Dashboard") return
+            end
+            local url,webKey=value.url,value.webKey
+            if type(url)~="string" or not (url:match("^https://[a-z0-9%-]+%.firebaseio%.com$") or url:match("^https://[a-z0-9%-]+%.[a-z0-9%-]+%.firebasedatabase%.app$")) or type(webKey)~="string" or #webKey<20 or #webKey>128 or not webKey:match("^[A-Za-z0-9_%-]+$") then
+                status("Invalid Firebase configuration") return
+            end
+            nextConfig={url=url,webKey=webKey,password=value.password}
+        end
+        generation=generation+1
+        config=nextConfig
+        token=config and config.password or nil
+        pending,nextSend={},0
+        gearPending,lastGear,candidate=nil,nil,nil
+        status(token and "Paired / OFF to clear" or "Paste pairing from Dashboard")
+        if save and not pcall(write,pathVault,raw) then log("Vault | Key change not saved") end
+    end
+    local ok,old=pcall(read,pathVault)
+    setKey(ok and type(old)=="string" and old or "",false)
+    ui.vault.FocusLost:Connect(function()
+        local raw=ui.vault.Text
+        ui.vault.Text=""
+        if raw~="" then setKey(raw,true) end
+    end)
+    function ui.observeQty(n,v)
+        if token and type(v)=="number" and v>=0 and v<=9007199254740991 and v%1==0 then pending[n]=v end
+    end
+    -- Pairing is stored locally; no Firebase configuration or credentials in git.
+    -- Reserve only a short, idle window before a scheduled upload.
+    local state,after,checkAt=nil,os.clock()+12,0
+    local function stopScan(now,reason)
+        state=nil
+        after=now+(reason=="Inventory check finished" and 300 or 30)
+        if reason then log("Vault | "..reason) end
+        return false
+    end
+    local function closeFor(screen,anchor)
+        local p=anchor and anchor.Parent
+        while p and p~=screen and p.Name~="HUD" do
+            local found
+            for _,v in ipairs(p:GetDescendants()) do
+                if v:IsA("GuiButton") and isVisible(v) then
+                    local n=v.Name:lower()
+                    if n=="close" or n=="closebtn" or n=="closebutton" or n=="x" or rewardText(v)=="X" or rewardText(v)=="×" then
+                        if found then return end
+                        found=v
+                    end
+                end
+            end
+            if found then return found end
+            p=p.Parent
+        end
+    end
+    local function activateNav(v)
+        if not v or not isVisible(v) or not overButton(v,buttonCenter(v)) then return false end
+        return pcall(firesignal,v.Activated,nil,1)
+    end
+    local function idleInventory(hud,now,free)
+        if not token or not free or not hud or now<(ui.manualUntil or 0) or inputBusy(true)
+            or type(firesignal)~="function" then
+            if state then return stopScan(now,"Scan paused") end
+            return false
+        end
+        if not state and now<after then return false end
+        if now<checkAt then return state~=nil end
+        checkAt=now+0.5
+        local screen=at(playerGui,"RollBrawl") or hud
+        local list=scanText(screen)
+        local bag,heroes,gear
+        for _,r in ipairs(list) do
+            local t=r.t
+            if t=="INVENTORY" or t=="คลัง" or t:find("EGGS & BAGS",1,true) or t:find("ไข่และถุง",1,true) then bag=r.v end
+            if t=="HEROES" or t=="ฮีโร่" or t=="ฮีโร" then
+                if not owner(r.v,screen) then heroes=r.v end
+            end
+            if t:match("^BAG%s*%d+%s*/") or t:match("^กระเป๋า%s*%d+%s*/") then gear=r.v end
+        end
+        local tab=button(list,screen,"GEAR","เกียร์")
+        if not state then
+            local roll=at(hud,"Roll","panel")
+            if bag or heroes or gear or tab or (roll and isVisible(roll)) or running(hud) or readResults(hud,true) then return false end
+            local open=button(list,screen,"BAG","กระเป๋า")
+            if not activateNav(open) then after=now+10;return false end
+            state={step="bag",since=now}
+            log("Vault | Checking Bag")
+            return true
+        end
+        local s=state
+        local age=now-s.since
+        if age>8 then return stopScan(now,"Timeout / "..s.step) end
+        local function move(step) s.step,s.since=step,now;return true end
+        if s.step=="bag" and bag and age>=4 then
+            sampleEggs(screen)
+            if activateNav(closeFor(screen,bag)) then return move("heroes") end
+        elseif s.step=="heroes" and not bag and age>=1 then
+            local open=button(list,screen,"HEROES","ฮีโร่") or button(list,screen,"HERO","ฮีโร")
+            if activateNav(open) then return move("tab") end
+        elseif s.step=="tab" and tab and not bag and not gear then
+            if activateNav(tab) then return move("gear") end
+        elseif s.step=="gear" and gear and age>=5 then
+            if activateNav(closeFor(screen,gear)) then return move("done") end
+        elseif s.step=="done" and not gear then
+            if heroes and tab then
+                if activateNav(closeFor(screen,tab)) then return move("exit") end
+            else return stopScan(now,"Inventory check finished") end
+        elseif s.step=="exit" and not tab then return stopScan(now,"Inventory check finished") end
+        return true
+    end
+    function ui.idleInventory(hud,now,free)
+        local ok,result=pcall(idleInventory,hud,now,free)
+        if not ok then return stopScan(now,"Inventory check skipped") end
+        return result
+    end
+    function ui.syncVault(hud,roll)
+        if not token or not config then return end
+        if roll and isVisible(roll) then ui.observeQty("Pity",readPity(roll)) end
+        pcall(sampleGear,hud)
+        if os.clock()<nextSend then return end
+        nextSend=os.clock()+300
+        for _,kind in ipairs({"Blue","Paid"}) do
+            ui.observeQty(kind.." Gems",numberFrom(visibleText(at(hud,"Gems",kind.."Gems","Label"))))
+        end
+        local post=request or http_request or settings.request
+        if type(post)~="function" then status("HTTP unavailable") return end
+        local data,current,currentConfig,currentGeneration=pending,token,config,generation
+        local snapshot=gearPending
+        pending={}
+        task.spawn(function()
+            local sent,res=pcall(function()
+                local http=game:GetService("HttpService")
+                local headers={["Content-Type"]="application/json"}
+                local auth=post({Url="https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key="..currentConfig.webKey,
+                    Method="POST",Headers=headers,Body=http:JSONEncode({email="sender@apl.invalid",password=current,returnSecureToken=true})})
+                if not auth or tonumber(auth.StatusCode or auth.Status)~=200 then return auth end
+                local id=http:JSONDecode(auth.Body).idToken
+                if type(id)~="string" or generation~=currentGeneration or not gui.Parent then return end
+                local stamp={[".sv"]="timestamp"}
+                local update={["accounts/"..player.Name.."/seen"]=stamp}
+                if snapshot then update["accounts/"..player.Name.."/gear"]=snapshot end
+                local slot=tostring(math.floor(os.time()/300)%2016)
+                for name,value in pairs(data) do
+                    update["accounts/"..player.Name.."/items/"..name]={v=value,t=stamp}
+                end
+                if next(data) then update["history/"..player.Name.."/"..slot]={seen=stamp,items=data} end
+                return post({Url=currentConfig.url.."/apl.json?auth="..http:UrlEncode(id),Method="PATCH",
+                    Headers=headers,Body=http:JSONEncode(update)})
+            end)
+            if generation~=currentGeneration or not gui.Parent then return end
+            local code=sent and res and tonumber(res.StatusCode or res.Status)
+            if code==200 then
+                if snapshot==gearPending then gearPending=nil end
+                status("Synced / OFF to clear")
+            else
+                for k,v in pairs(data) do if pending[k]==nil then pending[k]=v end end
+                status("Retry / "..tostring(code or "HTTP"))
+            end
+        end)
+    end
+end
     local function findRow(root,list,name)
         for _,r in ipairs(list) do
             if r.t==name then
@@ -3194,7 +3506,15 @@ do
             return
         end
         local name=dishes[food.index]
+        if ui.vaultScanAt==nil or now>=ui.vaultScanAt then
+            ui.vaultScanAt=now+3
+            for _,dish in ipairs(dishes) do
+                local _,_,qty=findRow(root,list,dish)
+                ui.observeQty(dish,qty)
+            end
+        end
         local row,sub,stock,bag,card=findRow(root,list,name)
+        ui.observeQty(name,stock)
         if food.pending then
             local q=food.pending
             if stock and ((q.kind=="cook" and stock>q.before) or (q.kind=="eat" and stock<q.before)) then
@@ -3346,6 +3666,11 @@ task.defer(function()
             if due and launch then retryKitchen=now+60 end
             kitchenUntil,closingRoll=nil,nil
         end
+        local checking=ui.idleInventory(hud,now,ready and not waiting and not ui.request and not rewards.run
+            and not kitchenUntil and not due and not food.entered and not food.opened and not food.pending
+            and (not launch or (cooldown>os.time()+25 and not launch.closeUntil))
+            and not (ui.rush.on and ui.rush.phase~=0) and not ui.rush.resumeRaid and now>=(ui.rush.reserve or 0))
+        if not checking then
         if ready and not waiting then
             local busy=rewards.run or kitchenUntil or food.entered or food.opened or food.pending or (launch and launch.closeUntil)
             if not busy and not ui.request then
@@ -3416,7 +3741,9 @@ task.defer(function()
                 log("Food | "..tostring(err))
             end
         end
+        end -- idle inventory navigation
         local roll = at(hud, "Roll", "panel")
+        pcall(ui.syncVault,hud,roll)
         updateMeter(roll)
         ui.gems.Text="Blue gems   "..(visibleText(at(hud,"Gems","BlueGems","Label")) or "--")
         if page=="Overview" then
