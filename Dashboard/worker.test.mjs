@@ -72,18 +72,18 @@ test('new gear atlas uses the uploaded game artwork and preserves reference slot
   const bytes=Buffer.from(atlas,'base64');
   assert.equal(bytes.toString('ascii',0,4),'RIFF');
   assert.equal(bytes.toString('ascii',8,12),'WEBP');
-  assert.equal(bytes.length,12470);
+  assert.equal(bytes.length,59128);
   const {createHash}=await import('node:crypto');
-  assert.equal(createHash('sha256').update(bytes).digest('hex'),'d4ff2f86c7094c24f16c8adeaa0834d172ebf1569c020dd792ad057f93b8c819');
+  assert.equal(createHash('sha256').update(bytes).digest('hex'),'b209dfa027825007bf7ef6e02eeadea7e4a10675c534d2e14a27e3075c2a3504');
   const js=html.split('<script>')[1].split('</script>')[0];
   const artSource=js.slice(js.indexOf('const newGearSlots='),js.indexOf('function allGear('));
   const art=new Function('document',artSource+';return originalArt')({documentElement:{classList:{contains:()=>false}}});
-  for(const [slot,cell] of [[0,0],[8,1],[2,2],[17,3],[5,4],[6,5],[7,6],[9,7],[14,8],[15,9]]){
+  for(const [slot,cell] of [[0,0],[8,1],[2,2],[17,3],[5,4],[6,5],[7,6],[9,7],[14,8],[15,9],[27,10]]){
     assert.match(art(slot),/class="newGearIcon"/);
     assert.ok(art(slot).includes('data-reference-slot="'+slot+'"'));
-    assert.ok(art(slot).includes('background-position:'+(cell%5)*25+'% '+Math.floor(cell/5)*100+'%'));
+    assert.ok(art(slot).includes('background-position:'+cell*10+'% 0%'));
   }
-  assert.match(art(1),/class="gameIcon"/);
+  assert.equal(art(1),'');
   assert.doesNotMatch(art(1),/newGearIcon/);
 });
 test('new art respects existing manual matching and opt-out without changing live gear stats',async()=>{
@@ -102,7 +102,7 @@ test('new art respects existing manual matching and opt-out without changing liv
     {icon:'444',pct:40,level:0,rank:'C'}
   ];
   const accounts=[{name:'Player',gear:JSON.stringify({bag:{rows:original}})}];
-  assert.equal(match(accounts).length,10);
+  assert.equal(match(accounts).length,11);
   const rows=JSON.parse(accounts[0].gear).bag.rows;
   assert.deepEqual(rows.map(r=>r.slot),[8,17,6,undefined,undefined]);
   assert.equal(rows[1].source,'เลือกเอง');
@@ -113,4 +113,17 @@ test('new art respects existing manual matching and opt-out without changing liv
   }
   assert.equal(rows[3].item,undefined);
   assert.equal(rows[4].item,undefined);
+});
+test('raid names resolve across accounts without overriding opt-outs or ambiguous IDs',async()=>{
+  const html=await (await worker.fetch(request('/'),env)).text();
+  const source=html.slice(html.indexOf('function matchReference('),html.indexOf('let optionsGear=[]'));
+  const match=new Function('window','localStorage',source+';return matchReference')({},{getItem:k=>k==='gear-map-3'?'-1':null});
+  const account=rows=>({name:'Test',gear:JSON.stringify({bag:{rows}})});
+  const accounts=[account([{item:'ARSENAL HORROR’S MAW'},{icon:'2',item:'Glacier Leash'},{icon:'3',item:'Frostfire Bow'},{icon:'4',item:'Arsenal Horror Heart'},{icon:'4',item:'Arsenal Horror Rifle'}]),account([{icon:'2'},{icon:'4'}])];
+  match(accounts);
+  const [a,b]=accounts.map(x=>JSON.parse(x.gear).bag.rows);
+  assert.deepEqual(a.map(r=>r.slot),[0,27,undefined,7,5]);
+  assert.equal(a[2].noReference,true);
+  assert.equal(a[4].rarity,'Mythic');
+  assert.deepEqual(b.map(r=>r.slot),[27,undefined]);
 });
