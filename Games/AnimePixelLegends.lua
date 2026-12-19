@@ -559,7 +559,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.28"
+    title.Text = "APL   /   V7.9.29"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -793,7 +793,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.28 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.29 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1705,7 +1705,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.28")
+gui:SetAttribute("APLVersion","7.9.29")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -2639,7 +2639,7 @@ end
                 local list=scanText(root)
                 if has(list,"CREST TOKENS") then
                     local rx,ry=center(roll)
-                    local ty,hero,hy,stock,current
+                    local ty,hero,hy,stock,current,rarity
                     for _,v in ipairs(list) do
                         if v.t=="CREST TOKENS" then ty=select(2,center(v.v)) end
                     end
@@ -2653,24 +2653,44 @@ end
                             and not t:find("ODDS",1,true) and not catalog[t] and not t:find("CREST",1,true) then
                             if not hy or y<hy then hero,hy=t,y end
                         end
-                        if catalog[t] and y>ty and y<ry and x>rx then current=t end
+                        if y>ty and y<ry and x>rx then
+                            if catalog[t] then current=t end
+                            rarity=t:match("^(%a+) CREST$") or rarity
+                        end
                     end
                     local panel=root
                     while panel and panel~=screen and panel.Name~="HUD" do
                         local items=scanText(panel)
                         if has(items,"CRESTS") and (has(items,"TEAM") or has(items,"AWAKEN")) then
-                            local heroes,seen={},{}
+                            -- Each card includes a second caption for its equipped crest.
+                            -- Keep only the top name, excluding the filter row and search box.
+                            local heroes,seen,cards,buttons={},{},{},{}
+                            local filters={ALL=true,["IN TEAM"]=true,["NO CREST"]=true,TEAM=true,GEAR=true,
+                                CRESTS=true,AWAKEN=true,HEROES=true,LOCKED=true,["SHOW ODDS"]=true,["HIDE ODDS"]=true}
                             for _,v in ipairs(items) do
                                 local name=v.t
                                 local b=owner(v.v,panel)
-                                if b and not v.v:IsDescendantOf(root) and not seen[name] and not catalog[name]
-                                    and name:match("^[A-Z][A-Z '%-%.]+$") and #name>2
-                                    and not ({TEAM=true,GEAR=true,CRESTS=true,AWAKEN=true,HEROES=true,ALL=true,LOCKED=true})[name] then
-                                    seen[name]=true
-                                    heroes[#heroes+1]=name
+                                if b and not v.v:IsDescendantOf(root) and not filters[name] and not catalog[name]
+                                    and name:find("%a") and not v.v:IsA("TextBox") then
+                                    local x,y=center(v.v)
+                                    if x<rx and y>ty and (not cards[b] or cards[b].y>y) then
+                                        cards[b]={name=name,y=y}
+                                    end
+                                end
+                            end
+                            for _,v in ipairs(items) do
+                                local b=owner(v.v,panel)
+                                if cards[b] and cards[b].name==v.t then
+                                    local name=v.t
+                                    if not seen[name] then
+                                        heroes[#heroes+1]=name
+                                        buttons[name]=b
+                                        seen[name]=true
+                                    elseif buttons[name]~=b then buttons[name]=nil end
                                 end
                             end
                             return {screen=screen,all=all,roll=roll,hero=hero,stock=stock,current=current,
+                                first=has(list,"ROLL CREST") and has(list,"NO CREST YET"),rarity=rarity,buttons=buttons,
                                 heroes=heroes,panel=panel,items=items,odds=has(items,"HIDE ODDS")}
                         end
                         panel=panel.Parent
@@ -2711,22 +2731,47 @@ end
             c.note.Text="Checking "..hero
             c.paint()
         end)
-        -- Only compare results within the common confirmation dialog. Never read the odds list.
+        -- Require a hero-specific comparison. Ignore the old (left) crest.
         local function result(keep,equip,screen,r)
             local p=keep.Parent
             while p and p~=screen and p.Name~="HUD" do
                 if equip:IsDescendantOf(p) then
                     local list=scanText(p)
                     if has(list,"CREST TOKENS") or has(list,"REROLL CREST") then return end
-                    local found,low
+                    local marker,hero,oldHero
                     for _,line in ipairs(list) do
-                        local t=line.t
-                        if t==r.target or catalog[t]=="Secret" or t:match("^SECRET") then return "review",t end
-                        if catalog[t] and t~=r.old then found=t end
-                        if t=="COMMON" or t=="EPIC" or t=="COMMON CREST" or t=="EPIC CREST" then low=true end
+                        local t=line.t:gsub("’","'")
+                        hero=t:match("^CHANGE (.+)'S CREST%?$") or hero
+                        oldHero=t:match("^NOW ON (.+)$") or oldHero
+                        if t=="NEW CREST!" or t=="NEW CREST" then marker=line.v end
                     end
-                    if found or low then return "skip",found or "Common / Epic" end
-                    return
+                    local expected=r.hero:gsub("’","'")
+                    if (hero and hero~=expected) or (oldHero and oldHero~=expected) then return "wrong" end
+                    if marker and (hero or oldHero) then
+                        local lx=center(keep)
+                        local ex,ey=center(equip)
+                        local mx,my=center(marker)
+                        local mid=(lx+ex)/2
+                        if ex<=lx or mx<=mid or my>=ey then return end
+                        local found,grade
+                        for _,line in ipairs(list) do
+                            local x,y=center(line.v)
+                            if x>mid and y>my and y<ey then
+                                local t=line.t
+                                if catalog[t] then
+                                    if found and found~=t then return end
+                                    found=t
+                                end
+                                local tier=t:match("^(%a+) CREST$")
+                                if tier=="SECRET" then return "review",found or "SECRET" end
+                                if tier then grade=tier end
+                            end
+                        end
+                        if found==r.target or catalog[found]=="Secret" then return "review",found end
+                        if found and grade==catalog[found]:upper() then return "skip",found end
+                        if not found and (grade=="COMMON" or grade=="EPIC") then return "skip",grade end
+                        return
+                    end
                 end
                 p=p.Parent
             end
@@ -2750,7 +2795,8 @@ end
                 if not keep or not equip then return end
                 local action,name=result(keep,equip,screen,r)
                 if action=="review" then return finish(name.." • review and EQUIP NEW in game") end
-                if action~="skip" then return finish("Unknown result • review in game") end
+                if action=="wrong" then return finish("Hero mismatch • review in game") end
+                if action~="skip" then r.seen=nil;return end
                 -- Wait for the comparison to settle before discarding a roll.
                 if r.seen~=name or r.keep~=keep then r.seen,r.keep=name,keep;return end
                 if r.used>=r.limit then return finish("Limit reached • review last roll") end
@@ -2761,18 +2807,40 @@ end
             end
             if r.phase=="result" then return end
             local v=read(all)
-            if not v or not v.hero then return finish("Open Heroes > Crests • cannot verify hero") end
+            if not v or not v.hero then
+                if r.phase=="first" or r.phase=="kept" then return end
+                return finish("Open Heroes > Crests • cannot verify hero")
+            end
             if v.odds then return finish("Press HIDE ODDS in game") end
             if has(v.items,"STOP AUTO") or has(v.items,"AUTO: ON") or has(v.items,"AUTO ON") then return finish("Stop game Auto first") end
             if v.hero~=r.hero then
                 if r.phase=="switch" then return end
                 if r.phase~="select" then return finish("Hero changed • stopped") end
-                local b=button(v.items,v.panel,r.hero)
+                local b=v.buttons[r.hero]
                 if not b or not rewardPress(b) then return finish("Select hero in game then USE CURRENT HERO") end
                 r.phase="switch"
                 return
             end
-            if v.current==r.target or catalog[v.current]=="Secret" then return finish("Already equipped • "..v.current) end
+            if v.current==r.target or catalog[v.current]=="Secret" or v.rarity=="SECRET" then
+                return finish("Equipped • "..(v.current or "SECRET"))
+            end
+            if r.used>0 and v.first and r.phase~="first" then return finish("Crest changed • check hero") end
+            if r.phase=="first" then
+                -- First roll equips immediately and has no KEEP OLD prompt.
+                if v.first or not has(v.items,"REROLL CREST") or not v.stock or v.stock==r.before then return end
+                if v.stock~=r.before-1 then return finish("Balance changed • stopped") end
+                local equipped=v.current or (v.rarity=="COMMON" or v.rarity=="EPIC") and v.rarity
+                if not equipped then return end
+                if r.initial~=equipped then r.initial=equipped;return end
+                log("Crests | First equipped • "..equipped)
+                if r.used>=r.limit then return finish("First equipped • "..equipped.." / limit reached") end
+                r.phase="verify"
+                return
+            end
+            if not v.first and not v.current and v.rarity~="COMMON" and v.rarity~="EPIC" then
+                return finish("Cannot verify equipped crest")
+            end
+            if has(v.items,"ROLL CREST") and not v.first then return finish("Check first crest in game") end
             if not v.stock or v.stock<1 then return finish("No tokens or unreadable balance") end
             if r.phase=="kept" then
                 if v.stock==r.before then return end
@@ -2785,7 +2853,7 @@ end
             end
             if not rewardPress(v.roll) then return finish("Reroll blocked • check game panel") end
             r.seen,r.keep=nil,nil
-            r.old,r.before,r.phase,r.deadline=v.current,v.stock,"result",now+10
+            r.old,r.before,r.phase,r.deadline=v.current,v.stock,v.first and "first" or "result",now+10
             r.used=r.used+1
             c.note.Text=r.hero.." • "..r.used.." / "..r.limit.."\nWaiting for result"
             c.paint()
