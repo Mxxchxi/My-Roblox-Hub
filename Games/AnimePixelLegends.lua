@@ -491,7 +491,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.24"
+    title.Text = "APL   /   V7.9.25"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -718,7 +718,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.24 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.25 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1629,7 +1629,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.24")
+gui:SetAttribute("APLVersion","7.9.25")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -3366,6 +3366,29 @@ end
             else waitFor("Pixelmas button missing or covered") end
         end
     end
+    -- A menu caption such as "BEAT A RAID BOSS" is not a combat title.
+    function solo.raidTitle(t)
+        return t=="RAID BOSS" or t=="บอสการบุกรุก"
+    end
+    function solo.raidView(title,entries)
+        if not solo.raidTitle(title) then return false end
+        local back,raidBanner,otherBanner,card
+        for _,line in ipairs(entries) do
+            local t=line.t
+            if matches(ui.modes[8][3],t) then back=true end
+            if matches(ui.modes[3][3],t) or matches(ui.modes[3][2],t) then card=true end
+            if t=="CLOSE PARTY" or t=="ปิดปาร์ตี้" or t=="START RAID"
+                or t=="PLAY SOLO" or t=="เล่นเดี่ยว" or t=="CREATE PARTY" or t=="สร้างปาร์ตี้" then return false end
+            if t:find("ACTIVE NOW",1,true) or t:find("เปิดใช้งานแล้วในขณะนี้",1,true) then
+                if t:match("^RAID BOSS%s") or t:match("^บอสการบุกรุก%s") then raidBanner=true
+                else otherBanner=true end
+            end
+            if t:match("^WAVE%s*%d") or t:match("^คลื่น%s*%d") then otherBanner=true end
+        end
+        if otherBanner then return false end
+        if back or card then return false,back and raidBanner end
+        return true
+    end
     function solo.queue(hud,now,busy)
         if ui.event.active or ui.event.once or (ui.event.auto and not ui.event.blocked and now>=ui.event.after) then return end
         if ui.mainMode~=3 then return ui.mainQueue(hud,now,busy) end
@@ -3375,14 +3398,19 @@ end
         if running(hud) or readResults(hud,true) or inputBusy(true) then return end
         local state=rewardText(at(hud,"panel","Label"))
         if state:find("BOSS RUSH",1,true) or state:find("บอสรัช",1,true) then return end
-        if state:find("RAID BOSS",1,true) or state:find("บอสการบุกรุก",1,true) then
-            solo.after=0
+        if solo.raidTitle(state) then
+            if now<(solo.checkAt or 0) then return end
+            solo.checkAt=now+2
+            if solo.raidView(state,scanText(hud.Parent)) then
+                solo.after=0
+                solo.pending=true
+                solo.note.Text="In Raid"
+                return
+            end
             solo.pending=true
-            solo.note.Text="In Raid"
-            return
         end
         if now<solo.after then return end
-        if not solo.pending and not (state:find("WAVE",1,true) or state:find("คลื่น",1,true)) then return end
+        if not solo.pending and not (state:find("WAVE",1,true) or state:find("คลื่น",1,true) or state:find("BEAT A RAID BOSS",1,true)) then return end
         solo.pending=false
         solo.after=now+25
         ui.request={mode=ui.modes[3],solo=true,auto=true,autoSolo=true,nextAt=0,untilAt=now+18}
@@ -3430,6 +3458,11 @@ end
             if has(list,"CREATE PARTY") or has(list,"FIND PARTY") or has(list,"สร้างปาร์ตี้") then
                 rushWait(req,"Waiting for PLAY SOLO only")
                 return true
+            end
+            if req.tile and not req.detail and not req.sent and (req.cardAttempts or 0)<3
+                and os.clock()>=(req.cardRetry or math.huge) and playTarget(screen,list,req.mode) then
+                req.tile=nil
+                log("Solo | Play still open • retry View Bosses")
             end
             return req.tile or req.detail
         end
@@ -3554,15 +3587,27 @@ end
         if req.solo then
             local hud=at(playerGui,"RollBrawl","HUD")
             local title=rewardText(at(hud,"panel","Label"))
-            if title:find("RAID BOSS",1,true) or title:find("บอสการบุกรุก",1,true) then
+            local screen=at(playerGui,"RollBrawl")
+            local entries=screen and scanText(screen) or {}
+            local active,back=solo.raidView(title,entries)
+            if back and not req.sent then
+                req.raidSeen=nil
+                if now>=req.untilAt then playDone("Solo | Return to Battle timeout");return end
+                if not req.returned and not inputBusy(true) then
+                    req.returned=rushPress(req,playTarget(screen,entries,ui.modes[8]),"RETURN TO BATTLE")
+                end
+                return
+            end
+            if active then
+                -- Require two consecutive combat samples after menu transitions.
+                if not req.raidSeen then req.raidSeen=true;return end
                 if req.restore then rush.phase=0; rush.resumeRaid=false; savePreferences() end
                 solo.pending=solo.repeatMode==1
                 solo.after=0
                 playDone("Solo | IN RAID • Raid HUD detected")
                 return
             end
-            local screen=at(playerGui,"RollBrawl")
-            local entries=screen and scanText(screen) or {}
+            req.raidSeen=nil
             if has(entries,"CLOSE PARTY") then
                 local owned=false
                 for _,entry in ipairs(entries) do
@@ -3726,6 +3771,8 @@ end
             sent=rewardPress(obj)
         end
         if sent and req.solo then
+            req.cardAttempts=(req.cardAttempts or 0)+1
+            req.cardRetry=now+2
             req.tile=true
             req.untilAt=now+15
             solo.note.Text="Waiting for Raid details"
