@@ -318,7 +318,7 @@ check('Stale APL build recovery, repeated stale='..tostring(stale),function()
         if url:find('Games/AnimePixelLegends.lua',1,true) then
             attempts=attempts+1
             if stale or attempts==1 then return 'error("Stale script was executed")' end
-            assert(url:find('baf1486f96a27deb3e05729cf392fb529c52628c',1,true))
+            assert(url:find('0d74f90fe870aea23e7c6dda9d36723f983d7283',1,true))
         end
         return call(self,url)
     end
@@ -328,7 +328,7 @@ check('Stale APL build recovery, repeated stale='..tostring(stale),function()
     if stale then
         assert(current==old and f:loaderStatus():find('Old APL file',1,true),f:loaderStatus())
     else
-        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.21',f:loaderStatus())
+        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.22',f:loaderStatus())
     end
 end)
 end
@@ -1367,7 +1367,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.21 ready'))
+    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.22 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1416,7 +1416,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.21 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.22 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -2760,5 +2760,40 @@ check('Pixelmas only sends one solo action for a matching Krampus Blizzard panel
         f:advance(40)
         assert(table.concat(f.clicks)==(difficulty=='BLIZZARD' and 'Solo' or ''),table.concat(f.clicks))
     end
+end)
+check('Pixelmas waits out a raid, opens HUD and resolves wrapped Solo without party labels',function()
+    local f=preferencesFixture({})
+    local hud=f.roll.Parent.Parent
+    local state=f.makeFood('TextLabel','Label',f.makeFood('Frame','panel',hud),'RAID BOSS')
+    f.foodButton(hud,'RaidAutoFight','AUTO RAID: ON',340,240)
+    f.foodButton(hud,'Gift','PIXELMAS',1740,580)
+    f:boot()
+    f:button('EVENTS').Activated:Fire()
+    f:button('AUTO EVENT  OFF').Activated:Fire()
+    f:advance(15)
+    assert(table.concat(f.clicks)=='RaidAutoFight',table.concat(f.clicks))
+    state.Text='WAVE 15'
+    f:advance(15)
+    assert(table.concat(f.clicks)=='RaidAutoFightGift',table.concat(f.clicks))
+    local root=f.makeFood('Frame','Event',hud)
+    f.makeFood('TextLabel','Boss',root,'KRAMPUS')
+    f.makeFood('TextLabel','Mode',root,'BLIZZARD')
+    local wrap=f.makeFood('Frame','Wrap',root)
+    f.makeFood('TextLabel','Title',wrap,'PLAY SOLO')
+    f.foodButton(wrap,'SoloHit','',400,770)
+    f:advance(12)
+    assert(table.concat(f.clicks)=='RaidAutoFightGiftSoloHit',table.concat(f.clicks))
+    local toast=f.makeFood('TextLabel','Toast',hud,'LEAVE YOUR CURRENT PARTY FIRST!')
+    f:advance(100)
+    local msg=f.hub:FindFirstChild('AutoSummon'):FindFirstChild('EventsPage'):FindFirstChild('EventStatus')
+    assert(msg.Text:find('Leave current party'),msg.Text)
+    assert(#f.clicks==3)
+    toast.Visible=false
+    f:button('PLAY SOLO').Activated:Fire()
+    f:advance(10)
+    assert(#f.clicks==4)
+    state.Text='RAID BOSS'
+    f:advance(15)
+    assert(msg.Text=='Event raid running',msg.Text)
 end)
 print(string.format('%d runtime startup tests passed',tests))
