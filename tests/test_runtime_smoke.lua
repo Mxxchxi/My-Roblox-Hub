@@ -318,7 +318,7 @@ check('Stale APL build recovery, repeated stale='..tostring(stale),function()
         if url:find('Games/AnimePixelLegends.lua',1,true) then
             attempts=attempts+1
             if stale or attempts==1 then return 'error("Stale script was executed")' end
-            assert(url:find('89b8a1eff9d11f911161d464c8058dcfe51f33ee',1,true))
+            assert(url:find('baf1486f96a27deb3e05729cf392fb529c52628c',1,true))
         end
         return call(self,url)
     end
@@ -328,7 +328,7 @@ check('Stale APL build recovery, repeated stale='..tostring(stale),function()
     if stale then
         assert(current==old and f:loaderStatus():find('Old APL file',1,true),f:loaderStatus())
     else
-        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.20',f:loaderStatus())
+        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.21',f:loaderStatus())
     end
 end)
 end
@@ -1367,7 +1367,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.20 ready'))
+    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.21 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1416,7 +1416,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.20 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.21 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -2740,5 +2740,25 @@ check('pickup input cycles only while Collect is stopped',function()
     f:button('Pickup input: AUTO');f:copyLog()
     assert(f:logBox().Text:find('Pickup input: Auto',1,true))
 end)
-print(string.format('%d runtime startup tests passed',tests))
 
+
+
+check('Pixelmas only sends one solo action for a matching Krampus Blizzard panel',function()
+    for _,difficulty in ipairs({'BLIZZARD','OTHER'}) do
+        local f=preferencesFixture({})
+        local hud=f.roll.Parent.Parent
+        local root=f.makeFood('Frame','Pixelmas',hud)
+        f.makeFood('TextLabel','Title',root,'PIXELMAS')
+        f.makeFood('TextLabel','Boss',root,'KRAMPUS')
+        f.makeFood('TextLabel','Diff',root,difficulty)
+        f.foodButton(root,'Create','CREATE PARTY',680,790)
+        f.foodButton(root,'Find','FIND PARTY',920,790)
+        f.foodButton(root,'Solo','PLAY SOLO',450,790)
+        f:boot()
+        f:button('EVENTS').Activated:Fire()
+        f:button('PLAY SOLO').Activated:Fire()
+        f:advance(40)
+        assert(table.concat(f.clicks)==(difficulty=='BLIZZARD' and 'Solo' or ''),table.concat(f.clicks))
+    end
+end)
+print(string.format('%d runtime startup tests passed',tests))
