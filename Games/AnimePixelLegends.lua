@@ -24,6 +24,8 @@ local read = type(readfile) == "function" and readfile or settings.readfile
 local write = type(writefile) == "function" and writefile or settings.writefile
 local function decode(raw)
     if type(raw) ~= "string" or #raw > 768 then return end
+    local priorStory,story,world=raw:match("^(v1 .+) story=(%d%d?%d?%-%d%d?%d?),([12])$")
+    if priorStory then raw=priorStory end
     local base,interval=raw:match("^(v1 .+) foodMinutes=(%d+)$")
     if base then
         raw=base
@@ -76,7 +78,7 @@ local function decode(raw)
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
     if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Overview" and tab ~= "Settings" then return end
-    return {foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, threshold=(not body and threshold == 4500) and 4950 or threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+    return {world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, threshold=(not body and threshold == 4500) and 4950 or threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
 local verified, saved, source
@@ -245,6 +247,13 @@ for i,m in ipairs(ui.modes) do
     m.control=make("TextButton","Mode"..i,playPage,m[1])
     place(m.control,8+(i-1)%2*166,84+math.floor((i-1)/2)*35,158,30)
 end
+ui.story={value=saved.story,world=saved.world or 1}
+ui.story.worldButton=make("TextButton","StoryWorld",playPage,"World "..ui.story.world)
+ui.story.box=make("TextBox","StoryStage",playPage,saved.story or "")
+ui.story.box.PlaceholderText="5-2"
+ui.story.box.ClearTextOnFocus=false
+ui.story.reset=make("TextButton","StoryReset",playPage,"Reset")
+ui.modes[1].control.Text=saved.story and "Story • "..saved.story or "Story"
 ui.playNote=make("TextLabel","PlayStatus",playPage,"Choose a mode")
 place(ui.playNote,6,262,328,26)
 ui.rush={gameDue=saved.gameDue or 0,resumeRaid=saved.resumeRaid,phase=saved.phase or 0,on=true,minutes=(saved.minutes and saved.minutes>=1 and saved.minutes<=1440 and saved.minutes%1==0) and saved.minutes or 65,last=saved.lastRush or 0,retry=0}
@@ -400,6 +409,10 @@ do
         for i,m in ipairs(ui.modes) do
             place(m.control,12+(i-1)%2*146,192+math.floor((i-1)/2)*36,140,30)
         end
+        place(ui.groups[2][2],12,163,84,24)
+        place(ui.story.worldButton,98,160,66,27)
+        place(ui.story.box,168,160,70,27)
+        place(ui.story.reset,240,160,58,27)
         place(ui.playNote,12,336,286,32)
         r.back.Visible=false
         place(r.diff,12,36,286,32)
@@ -435,7 +448,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.15e"
+    title.Text = "APL   /   V7.9.16"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -609,6 +622,7 @@ local function savePreferences()
     if ui.rush.gameDue>os.time() then data=data.." gameDue="..tostring(ui.rush.gameDue) end
     data=data.." ownParty="..(ui.solo.closeOwn and "1" or "0")
     data=data.." caps="..table.concat(food.caps,",").." foodMinutes="..food.minutes
+    if ui.story.value then data=data.." story="..ui.story.value..","..ui.story.world end
     settings[key] = data
     if data == verified then
         settings[key .. "_pending"] = nil
@@ -664,7 +678,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.15 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.16 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -2581,6 +2595,173 @@ end
         ui.request=nil
         log("Play | "..msg)
     end
+    do
+        local st=ui.story
+        st.worldButton.Activated:Connect(function()
+            st.world=st.world%2+1
+            st.worldButton.Text="World "..st.world
+            savePreferences()
+        end)
+        function st.parse(t)
+            local a,b=t:match("^%s*(%d%d?%d?)%s*[-/]%s*(%d%d?%d?)%s*$")
+            if a and tonumber(a)>0 and tonumber(b)>0 and tonumber(b)<=5 then return tonumber(a).."-"..tonumber(b) end
+        end
+        function st.set(value)
+            st.value=value
+            st.box.Text=value or ""
+            ui.modes[1].control.Text=value and "Story • "..value or "Story"
+            savePreferences()
+        end
+        st.box.FocusLost:Connect(function()
+            local t=st.box.Text
+            local value=st.parse(t)
+            if value or t:match("^%s*$") then
+                st.set(value)
+                ui.playNote.Text=value and "Story • "..value or "Continue Story"
+            else
+                ui.playNote.Text="Use chapter-stage, e.g. 7-4"
+            end
+        end)
+        st.reset.Activated:Connect(function() st.set(nil); ui.playNote.Text="Continue Story" end)
+        local function stageCode(text)
+            text=text:gsub("–","-"):gsub("—","-")
+            local a,b=text:match("^(%d+)%s*%-%s*(%d+)%f[%D]")
+            if a then return st.parse(a.."-"..b) end
+        end
+        local function find(lines,root,test)
+            local hit
+            for _,line in ipairs(lines) do
+                if test(line.t) then
+                    local b=owner(line.v,root)
+                    if b and hit and hit~=b then return nil end
+                    hit=b or hit
+                end
+            end
+            return hit
+        end
+        local function press(req,obj,key)
+            if not obj or req[key] then return end
+            local parent=obj.Parent
+            while parent and parent~=playerGui do
+                if parent:IsA("ScrollingFrame") and req.centered~=obj then
+                    req.centered=obj
+                    local off={X=obj.AbsolutePosition.X-parent.AbsolutePosition.X,Y=obj.AbsolutePosition.Y-parent.AbsolutePosition.Y}
+                    parent.CanvasPosition=Vector2.new(math.max(0,parent.CanvasPosition.X+off.X-parent.AbsoluteSize.X/2),
+                        math.max(0,parent.CanvasPosition.Y+off.Y-parent.AbsoluteSize.Y/2))
+                    return
+                end
+                parent=parent.Parent
+            end
+            if not rewardPress(obj) then req.reason="Locked or covered • "..key; return end
+            req[key]=true
+            req.reason="Waiting after "..key
+            ui.playNote.Text="Story "..req.story.." • "..key
+            log(ui.playNote.Text.." / "..obj.Name)
+            req.untilAt=os.clock()+12
+            if key=="start" then req.sent=obj end
+        end
+        local titles={"STORY","STORY MODE","STORY STAGES","SELECT STAGE","STAGE SELECT","SELECT CHAPTER","SELECT WORLD","เนื้อเรื่อง","โหมดเนื้อเรื่อง","เลือกด่าน","เลือกบท","เลือกโลก"}
+        local function panel(screen,list)
+            for _,line in ipairs(list) do
+                if matches(titles,line.t) and not owner(line.v,screen) then
+                    local node=line.v.Parent
+                    while node and node~=screen and node.Name~="HUD" do
+                        local sub=scanText(node)
+                        if has(sub,"RAIDS") or has(sub,"BOSS RUSH") or has(sub,"บอสรัช") then break end
+                        for _,entry in ipairs(sub) do
+                            if stageCode(entry.t) or entry.t:match("^WORLD %d+") or entry.t:match("^CHAPTER %d+")
+                                or entry.t:match("^บท %d+") or entry.t:match("^โลก %d+") then return node,sub end
+                        end
+                        node=node.Parent
+                    end
+                end
+            end
+        end
+        function st.tick(req,screen,list)
+            local target=req.story
+            local chapter=target:match("^%d+")
+            local hud=rewardText(at(screen,"HUD","panel","Label"))
+            if req.stage and stageCode(hud)==target and (hud:find("STAGE") or hud:find("STORY") or hud:find("ด่าน")) then
+                playDone("Story • "..target.." active");return
+            end
+            local root,sub=panel(screen,list)
+            if root then
+                local world=find(sub,root,function(t)
+                    return t=="WORLD "..req.world or t=="โลก "..req.world
+                end)
+                if world and not req.worldPick then
+                    for _,v in ipairs(world:GetDescendants()) do
+                        if v.Name:lower():match("^lock") and isVisible(v) then
+                            playDone("Story • World locked");return
+                        end
+                    end
+                    if world.Interactable and world.Active then
+                        press(req,world,"worldPick")
+                        req.worldAt=os.clock()
+                        return
+                    end
+                    req.reason="World unavailable";return
+                end
+                if req.world==2 and not req.worldPick then req.reason="World 2 unavailable";return end
+                if req.worldAt and os.clock()-req.worldAt<0.55 then return end
+                if world then
+                    for _,v in ipairs(world:GetDescendants()) do
+                        if v.Name:lower():find("lock",1,true) and isVisible(v) then
+                            playDone("Story • World locked");return
+                        end
+                    end
+                    local other=find(sub,root,function(t)
+                        return t=="WORLD "..(3-req.world) or t=="โลก "..(3-req.world)
+                    end)
+                    if other and world.BackgroundColor3 and other.BackgroundColor3
+                        and other.BackgroundColor3.R>world.BackgroundColor3.R+0.15 then
+                        req.reason="World selection unconfirmed";return
+                    end
+                end
+                local chosen=false
+                for _,line in ipairs(sub) do
+                    if stageCode(line.t)==target and not owner(line.v,root) then
+                        if line.t:match("^%d+%s*%-%s*%d+%s+%S") or (line.t==target and req.stage) then chosen=true end
+                    end
+                end
+                if chosen then
+                    local start=find(sub,root,function(t)
+                        return matches({"REPLAY","PLAY AGAIN","START","START STAGE","PLAY","FIGHT","เล่นซ้ำ","เล่นอีกครั้ง","เริ่ม","เริ่มด่าน","เล่น","ต่อสู้"},t)
+                    end)
+                    if start then press(req,start,"start");return end
+                    req.reason="Waiting for Replay / Play";return
+                end
+                local tile=find(sub,root,function(t) return stageCode(t)==target end)
+                if tile then press(req,tile,"stage");return end
+                local card=find(sub,root,function(t)
+                    return matches({"CHAPTER "..chapter,"บท "..chapter,"บทที่ "..chapter},t)
+                end)
+                if card and not req.chapter then press(req,card,"chapter");return end
+                req.reason="Stage unavailable or locked"
+                return
+            end
+            if req.stage or req.chapter or req.worldPick then return end
+            local pick=find(list,screen,function(t)
+                return matches({"SELECT STAGE","STAGE SELECT","VIEW STAGES","CHANGE STAGE","เลือกด่าน","เปลี่ยนด่าน","STORY","STORY MODE","เนื้อเรื่อง"},t)
+            end)
+            local resumeButton=playTarget(screen,list,ui.modes[1])
+            if pick and pick~=resumeButton then press(req,pick,"selector");return end
+            if resumeButton then
+                local node=resumeButton.Parent
+                while node and node~=screen and node.Name~="HUD" do
+                    local lines=scanText(node)
+                    if has(lines,"RAIDS") or has(lines,"BOSS RUSH") or has(lines,"บอสรัช") then break end
+                    local banner=find(lines,screen,function(t)
+                        return t=="CONTINUE STORY" or t=="ดำเนินเรื่องต่อ"
+                    end)
+                    if banner and banner~=resumeButton then press(req,banner,"selector");return end
+                    node=node.Parent
+                end
+                req.reason="Open Story Mode"
+                ui.playNote.Text=req.reason.." • "..target
+            elseif not req.selector then press(req,playOpener(screen,list),"opened") end
+        end
+    end
     local rush=ui.rush
     local function remaining()
         return math.max(0,math.max(rush.gameDue,rush.last+60*rush.minutes)-os.time())
@@ -3021,7 +3202,14 @@ end
                 playDone("Busy • finish the current action first")
                 return
             end
-            ui.request={mode=mode,untilAt=os.clock()+12,nextAt=0}
+            local target
+            if mode==ui.modes[1] then
+                local t=ui.story.box.Text
+                target=ui.story.parse(t)
+                if not target and not t:match("^%s*$") then playDone("Use chapter-stage, e.g. 7-4"); return end
+                ui.story.set(target)
+            end
+            ui.request={mode=mode,story=target,world=ui.story.world,untilAt=os.clock()+12,nextAt=0}
             ui.playNote.Text="Opening "..mode[1]
         end)
     end
@@ -3083,7 +3271,9 @@ end
             return
         end
         if now>=req.untilAt or (not req.auto and (page~="Play" or compact or launch and cooldown==0)) then
-            if req.solo and now>=req.untilAt then
+            if req.story then
+                playDone("Story "..req.story.." • "..(req.reason or "Check stage list"))
+            elseif req.solo and now>=req.untilAt then
                 playDone("Solo timeout • "..(solo.note.Text~="" and solo.note.Text or "waiting for Play menu"))
             elseif req.mode==ui.modes[4] and now>=req.untilAt then
                 if req.auto then rush.retry=now+15 end
@@ -3106,6 +3296,7 @@ end
             end
         end
         local list=scanText(screen)
+        if req.story then ui.story.tick(req,screen,list); return end
         if req.solo and raidStep(screen,list,req) then return end
         if req.mode==ui.modes[4] then
             local state=rewardText(at(screen,"HUD","panel","Label"))
