@@ -34,6 +34,8 @@ local read = type(readfile) == "function" and readfile or settings.readfile
 local write = type(writefile) == "function" and writefile or settings.writefile
 local function decode(raw)
     if type(raw) ~= "string" or #raw > 768 then return end
+    local beforeEvent,eventAuto=raw:match("^(v1 .+) event=([01])$")
+    if beforeEvent then raw=beforeEvent end
     local beforeMain,main=raw:match("^(v1 .+) main=([0123])$")
     if beforeMain then raw=beforeMain end
     local priorStory,story,world=raw:match("^(v1 .+) story=(%d%d?%d?%-%d%d?%d?),([12])$")
@@ -89,8 +91,8 @@ local function decode(raw)
     end
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
-    if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Overview" and tab ~= "Settings" then return end
-    return {main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, threshold=(not body and threshold == 4500) and 4950 or threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+    if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Events" and tab ~= "Overview" and tab ~= "Settings" then return end
+    return {eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, threshold=(not body and threshold == 4500) and 4950 or threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
 local verified, saved, source
@@ -233,6 +235,15 @@ local playTab = make("TextButton", "PlayTab", launcher, "PLAY")
 local minimize = make("TextButton", "Minimize", launcher, "-")
 local restore = make("TextButton", "Restore", gui, "APL  +")
 local playPage = make("Frame", "PlayPage", launcher)
+ui.event={auto=saved.eventAuto or false,active=false,after=0}
+ui.event.tab=make("TextButton","EventsTab",launcher,"EVENTS")
+ui.event.view=make("Frame","EventsPage",launcher)
+ui.event.title=make("TextLabel","EventTitle",ui.event.view,"PIXELMAS  /  RAID")
+ui.event.boss=make("TextLabel","EventBoss",ui.event.view,"KRAMPUS  •  BLIZZARD")
+ui.event.start=make("TextButton","EventStart",ui.event.view,"PLAY SOLO")
+ui.event.toggle=make("TextButton","EventAuto",ui.event.view,"AUTO EVENT  OFF")
+ui.event.note=make("TextLabel","EventStatus",ui.event.view,"Ready to open Pixelmas")
+ui.event.hint=make("TextLabel","EventHint",ui.event.view,"Select Krampus / Blizzard in the game menu")
 local rewards={on=true,due=saved.rewardDue or 0}
 rewards.tab=make("TextButton","RewardsTab",launcher,"REWARDS")
 rewards.view=make("Frame","RewardsPage",launcher)
@@ -390,8 +401,8 @@ do
             v.TextColor3=styleIndex==1 and rgb(163,168,183) or skin[6]
         end
         ui.accent.BackgroundColor3=skin[5]
-        for i,v in ipairs({ui.home,summonTab,playTab,food.tab,rewards.tab,toggle,ui.settings}) do
-            local y=80+(i-1)*(wide and 43 or 35)
+        for i,v in ipairs({ui.home,summonTab,playTab,ui.event.tab,food.tab,rewards.tab,toggle,ui.settings}) do
+            local y=80+(i-1)*(wide and 43 or 31)
             place(v,8,y,116,30)
             local selected=(v==toggle and logOpen) or v.Name==active.."Tab"
             v.BackgroundTransparency=selected and 0 or 1
@@ -461,6 +472,27 @@ local function layout()
     playPage.Visible=activePage=="Play"
     ui.solo.view.Visible=activePage=="Play"
     rewards.view.Visible=activePage=="Rewards"
+    ui.event.view.Visible=activePage=="Events"
+    ui.event.view.BackgroundColor3=skin[3]
+    place(ui.event.view,144,58,360,290)
+    place(ui.event.title,12,8,336,36)
+    place(ui.event.boss,12,49,336,34)
+    place(ui.event.start,12,95,336,40)
+    place(ui.event.toggle,12,143,336,36)
+    place(ui.event.note,12,185,336,42)
+    place(ui.event.hint,12,233,336,40)
+    ui.event.title.Font=Enum.Font.GothamBold
+    ui.event.title.TextSize=17
+    ui.event.title.BackgroundTransparency=0
+    ui.event.title.BackgroundColor3=rgb(112,30,55)
+    ui.event.title.TextColor3=rgb(255,232,191)
+    ui.event.boss.TextSize=15
+    ui.event.hint.TextSize=11
+    ui.event.note.TextSize=12
+    ui.event.toggle.Text=ui.event.auto and "AUTO EVENT  ON" or "AUTO EVENT  OFF"
+    if ui.event.auto then
+        ui.event.toggle.BackgroundColor3,ui.event.toggle.TextColor3=skin[5],rgb(17,24,35)
+    end
     notice.Visible,action.Visible=not hideSummon,not hideSummon
     toggle.Text=panel.Visible and "CLOSE" or "LOG"
     ui.header.Text=activePage
@@ -471,7 +503,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.20"
+    title.Text = "APL   /   V7.9.21"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -510,8 +542,8 @@ local function layout()
         place(item,164,146+i*39,320,34)
     end
     place(panel,174,73,300,260)
-    for i,t in ipairs({ui.home,summonTab,playTab,food.tab,rewards.tab,toggle,ui.settings}) do
-        place(t,10,52+(i-1)*43,112,36)
+    for i,t in ipairs({ui.home,summonTab,playTab,ui.event.tab,food.tab,rewards.tab,toggle,ui.settings}) do
+        place(t,10,52+(i-1)*35,112,31)
         t.BackgroundTransparency=0.65
         if t.Name==activePage.."Tab" or (t==toggle and panel.Visible) then
             t.BackgroundTransparency=0
@@ -646,7 +678,7 @@ local function savePreferences()
     data=data.." ownParty="..(ui.solo.closeOwn and "1" or "0")
     data=data.." caps="..table.concat(food.caps,",").." foodMinutes="..food.minutes
     if ui.story.value then data=data.." story="..ui.story.value..","..ui.story.world end
-    data=data.." main="..ui.mainMode
+    data=data.." main="..ui.mainMode.." event="..(ui.event.auto and "1" or "0")
     settings[key] = data
     if data == verified then
         settings[key .. "_pending"] = nil
@@ -702,7 +734,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.20 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.21 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1671,6 +1703,7 @@ local function navigate(target, minimized, keepLog)
     refreshPlay()
     if panel.Visible then renderLog() end
 end
+ui.event.tab.Activated:Connect(function() navigate("Events",false) end)
 rewards.tab.Activated:Connect(function() navigate("Rewards",false) end)
 ui.home.Activated:Connect(function() navigate("Overview",false) end)
 ui.settings.Activated:Connect(function() navigate("Settings",false) end)
@@ -1681,7 +1714,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.20")
+gui:SetAttribute("APLVersion","7.9.21")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -3142,6 +3175,9 @@ end
     -- Each selection owns the next entry. A Rush can interrupt that entry
     -- between UI actions, but never changes the selected mode.
     function ui.chooseMain(index)
+        if ui.event.active then
+            ui.playNote.Text="Waiting for Pixelmas raid to finish"
+        end
         local req=ui.request
         if req and req.mode~=ui.modes[4] then
             if req.main or req.autoSolo or req.restore then playDone("Switching main mode")
@@ -3175,6 +3211,7 @@ end
     end)
     function ui.mainQueue(hud,now,busy)
         local n=ui.mainMode
+        if ui.event.active then return end
         if n~=1 and n~=2 then return end
         if busy or not hud or ui.request or now<(ui.mainAfter or 0) then return end
         if rush.phase~=0 or (rush.on and remaining()==0 and now>=rush.retry) then return end
@@ -3210,7 +3247,131 @@ end
         ui.playNote.Text="Opening "..ui.modes[n][1]
         log("Play | "..ui.playNote.Text)
     end
+    local function eventRequest(automatic)
+        if ui.request or rewards.run or food.entered or food.pending or food.opened
+            or (launch and cooldown==0) then
+            ui.event.note.Text="Busy • finish current action first"
+            return
+        end
+        if rush.phase~=0 or (automatic and rush.on and remaining()==0 and os.clock()>=rush.retry) then return end
+        ui.request={mode={"Pixelmas"},event=true,auto=automatic,untilAt=os.clock()+18,nextAt=0}
+        ui.event.note.Text="Opening Pixelmas"
+        log("Pixelmas | Opening event")
+    end
+    ui.event.start.Activated:Connect(function()
+        if ui.event.active then ui.event.note.Text="Event raid already active";return end
+        eventRequest(false)
+    end)
+    ui.event.toggle.Activated:Connect(function()
+        ui.event.auto=not ui.event.auto
+        ui.event.after=0
+        if not ui.event.auto and ui.request and ui.request.event and ui.request.auto and not ui.request.sent then
+            ui.request=nil
+        end
+        ui.event.note.Text=ui.event.auto and "Auto event queued" or "Auto event off"
+        layout()
+        savePreferences()
+    end)
+    function ui.event.queue(hud,now,busy)
+        if not hud then return end
+        local state=rewardText(at(hud,"panel","Label"))
+        local inRaid=state:find("RAID BOSS",1,true) or state:find("บอสการบุกรุก",1,true)
+        if ui.event.active then
+            if inRaid then return end
+            if raidResult(at(playerGui,"RollBrawl") or hud,now) then return end
+            ui.event.active=false
+            ui.event.after=now+30
+            ui.event.note.Text="Event raid ended • retry in 30s"
+            log("Pixelmas | Raid ended")
+        end
+        if not ui.event.auto or busy or ui.request or inRaid or now<ui.event.after then return end
+        if rush.phase~=0 or (rush.on and remaining()==0 and now>=rush.retry) then return end
+        if running(hud) or readResults(hud,true) or inputBusy(true) or (launch and cooldown==0) then return end
+        if raidResult(at(playerGui,"RollBrawl") or hud,now) then return end
+        ui.event.after=now+30
+        eventRequest(true)
+    end
+    function ui.event.tick(req,screen,now)
+        local state=rewardText(at(screen,"HUD","panel","Label"))
+        if state:find("RAID BOSS",1,true) or state:find("บอสการบุกรุก",1,true) then
+            if req.sent then
+                ui.event.active=true
+                ui.event.note.Text="Krampus • raid started"
+                log("Pixelmas | Solo start confirmed by Raid HUD")
+            else
+                ui.event.note.Text="Raid already active • start unconfirmed"
+            end
+            ui.request=nil
+            return
+        end
+        if now>=req.untilAt then
+            ui.event.note.Text="Timed out • check Pixelmas menu"
+            log("Pixelmas | "..ui.event.note.Text)
+            ui.request=nil
+            ui.event.after=now+30
+            return
+        end
+        if req.sent or inputBusy(true) then return end
+        local list=scanText(screen)
+        local root,soloButton
+        for _,line in ipairs(list) do
+            if matches({"PLAY SOLO","เล่นเดี่ยว"},line.t) then
+                local node=line.v.Parent
+                while node and node~=screen do
+                    local sub=scanText(node)
+                    if node.Name~="HUD" and has(sub,"KRAMPUS") and has(sub,"BLIZZARD")
+                        and has(sub,"CREATE PARTY") and has(sub,"FIND PARTY") then
+                        local candidate=owner(line.v,node)
+                        if candidate and (soloButton and soloButton~=candidate or root and root~=node) then
+                            ui.event.note.Text="Ambiguous solo button";return
+                        end
+                        if candidate then root,soloButton=node,candidate end
+                        break
+                    end
+                    node=node.Parent
+                end
+            end
+        end
+        if soloButton then
+            -- Never select Create Party, Find Party, or a shared party button.
+            local name=soloButton.Name:upper()
+            if name:find("PARTY",1,true) or name:find("LOBBY",1,true) then return end
+            if rewardPress(soloButton) then
+                req.sent=true
+                req.untilAt=now+15
+                ui.event.note.Text="Solo sent • waiting for Raid HUD"
+                log("Pixelmas | PLAY SOLO sent")
+            end
+            return
+        end
+        if has(list,"PIXELMAS") and (has(list,"CREATE PARTY") or has(list,"FIND PARTY")) then
+            ui.event.note.Text="Select Krampus / Blizzard in Pixelmas"
+            return
+        end
+        if req.opened then ui.event.note.Text="Waiting for Pixelmas / Krampus";return end
+        local opener
+        local hud=at(screen,"HUD")
+        for _,line in ipairs(list) do
+            if line.t=="PIXELMAS" and hud and line.v:IsDescendantOf(hud) then
+                local candidate=owner(line.v,hud)
+                if not candidate and line.v.Parent and line.v.Parent~=hud then
+                    candidate=openerInside(line.v.Parent)
+                end
+                if candidate and opener and opener~=candidate then
+                    ui.event.note.Text="Ambiguous Pixelmas opener";return
+                end
+                opener=candidate or opener
+            end
+        end
+        if opener and rewardPress(opener) then
+            req.opened=true
+            ui.event.note.Text="Pixelmas opened • waiting for Krampus"
+        else
+            ui.event.note.Text="Waiting for Pixelmas HUD button"
+        end
+    end
     function solo.queue(hud,now,busy)
+        if ui.event.active or (ui.event.auto and now<ui.event.after and ui.request and ui.request.event) then return end
         if ui.mainMode~=3 then return ui.mainQueue(hud,now,busy) end
         if solo.repeatMode~=1 or busy or not hud or ui.request or ui.story.busy(hud,now) then return end
         if rush.phase~=0 or (rush.on and remaining()==0 and now>=rush.retry) then return end
@@ -3401,6 +3562,12 @@ end
         local req=ui.request
         if now<req.nextAt then return end
         req.nextAt=now+0.3
+        if req.event then
+            local screen=at(playerGui,"RollBrawl")
+            if screen then ui.event.tick(req,screen,now)
+            elseif now>=req.untilAt then ui.request=nil; ui.event.note.Text="RollBrawl unavailable" end
+            return
+        end
         if req.solo then
             local hud=at(playerGui,"RollBrawl","HUD")
             local title=rewardText(at(hud,"panel","Label"))
@@ -4078,6 +4245,8 @@ task.defer(function()
                 if not applied then log("Play | "..tostring(problem)) end
             end
             local ok,err=pcall(ui.rush.queue,hud,now,busy)
+            local eventOk,eventErr=pcall(ui.event.queue,hud,now,busy)
+            if not eventOk then ui.event.after=now+30; log("Pixelmas | "..tostring(eventErr)) end
             local success,failure=pcall(ui.solo.queue,hud,now,busy)
             if not success then ui.solo.after=now+5; log("Solo | "..tostring(failure)) end
             if not ok then ui.rush.poll=now+5; log("Rush | "..tostring(err)) end
@@ -4165,3 +4334,4 @@ task.defer(function()
         task.wait(launch and 0.15 or 0.1)
     end
 end)
+
