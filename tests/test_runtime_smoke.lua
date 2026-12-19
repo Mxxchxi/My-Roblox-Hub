@@ -1327,7 +1327,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.16 ready'))
+    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.17 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1376,7 +1376,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.16 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.17 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -1625,6 +1625,46 @@ local function repeatFixture(n)
     f:advance(8)
     assert(table.concat(f.clicks) == 'Pull' .. n)
     return f, child
+end
+for _,variant in ipairs({'card','flat','blocked','thai'}) do
+check('Story from Play 6-1 to 2-5 '..variant,function()
+    local f=summonFixture()
+    local hud=f.roll.Parent.Parent
+    local tab=f.foodButton(hud,'Tab_play','PLAY',120,700)
+    local menu=f.makeFood('Frame','PlayMenu',hud)
+    local card=variant=='flat' and menu or f.makeFood('Frame','StoryCard',menu)
+    f.makeFood('TextLabel','Other',menu,'BOSS RUSH')
+    f.makeFood('TextLabel','Heading',card,variant=='thai' and 'ดำเนินเรื่องต่อ' or 'CONTINUE STORY')
+    f.makeFood('TextLabel','Progress',card,'6-1  HARBOR LANDING')
+    local go=f.foodButton(card,'StoryGo',variant=='thai' and 'ดำเนินการต่อ' or 'CONTINUE',1450,350)
+    f.foodButton(menu,'Return','RETURN TO BATTLE',1110,180)
+    local panel=f.makeFood('Frame','Story',hud)
+    f.makeFood('TextLabel','Title',panel,'STORY MODE')
+    f.foodButton(panel,'World1','WORLD 1',400,180)
+    local c=f.foodButton(panel,'Chapter2','CHAPTER 2',1250,170)
+    local tile=f.foodButton(panel,'Stage25','2-5',650,610)
+    local label=f.makeFood('TextLabel','Selection',panel,'6-1  HARBOR LANDING')
+    local start=f.foodButton(panel,'Replay','REPLAY',1500,800)
+    menu.Visible=false;panel.Visible=false;tile.Visible=false
+    if variant=='blocked' then f.blocked=go end
+    local orig=f.env.firesignal
+    f.env.firesignal=function(event,...)
+        orig(event,...)
+        if event==tab.Activated then menu.Visible=true end
+        if event==go.Activated then menu.Visible=false;panel.Visible=true end
+        if event==c.Activated then tile.Visible=true end
+        if event==tile.Activated then label.Text='2-5  BOSS' end
+        if event==start.Activated then panel.Visible=false end
+    end
+    f:boot()
+    f:button('PLAY').Activated:Fire()
+    local play=f.hub:FindFirstChild('AutoSummon'):FindFirstChild('PlayPage')
+    play:FindFirstChild('StoryStage').Text='2-5'
+    play:FindFirstChild('Mode1').Activated:Fire()
+    f:advance(165)
+    local expect=variant=='blocked' and 'Tab_play' or 'Tab_play,StoryGo,World1,Chapter2,Stage25,Replay'
+    assert(table.concat(f.clicks,',')==expect,variant..' '..table.concat(f.clicks,',')..' '..play:FindFirstChild('PlayStatus').Text)
+end)
 end
 for _,case in ipairs({'normal','locked','invalid','mismatch','world2'}) do
 check('Story selection '..case,function()
