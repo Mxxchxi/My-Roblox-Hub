@@ -318,7 +318,7 @@ check('Stale APL build recovery, repeated stale='..tostring(stale),function()
         if url:find('Games/AnimePixelLegends.lua',1,true) then
             attempts=attempts+1
             if stale or attempts==1 then return 'error("Stale script was executed")' end
-            assert(url:find('e6e63cfd7337470c746c13e3422caf7ca894cfaf',1,true))
+            assert(url:find('40edbb7a84d6540db1b206fb5a3f10c622c03326',1,true))
         end
         return call(self,url)
     end
@@ -328,7 +328,7 @@ check('Stale APL build recovery, repeated stale='..tostring(stale),function()
     if stale then
         assert(current==old and f:loaderStatus():find('Old APL file',1,true),f:loaderStatus())
     else
-        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.23',f:loaderStatus())
+        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.24',f:loaderStatus())
     end
 end)
 end
@@ -1338,7 +1338,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.23 ready'))
+    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.24 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1387,7 +1387,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.23 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.24 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)

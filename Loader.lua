@@ -159,12 +159,12 @@ local ok, err = xpcall(function()
             local v=body:match('SetAttribute%("APLVersion",%s*"([%d%.]+)"%)')
             if not v then return end
             local a,b,c=v:match("^(%d+)%.(%d+)%.(%d+)$")
-            if a and (tonumber(a)>7 or tonumber(a)==7 and (tonumber(b)>9 or tonumber(b)==9 and tonumber(c)>=23)) then return v end
+            if a and (tonumber(a)>7 or tonumber(a)==7 and (tonumber(b)>9 or tonumber(b)==9 and tonumber(c)>=24)) then return v end
         end
         expectedVersion=versionOf(source)
         if not expectedVersion then
-            status("Outdated APL source. Fetching verified V7.9.23...")
-            ref="e6e63cfd7337470c746c13e3422caf7ca894cfaf"
+            status("Outdated APL source. Fetching verified V7.9.24...")
+            ref="40edbb7a84d6540db1b206fb5a3f10c622c03326"
             source=download(entry.script)
             expectedVersion=versionOf(source)
             assert(expectedVersion,"Old APL file returned twice. Previous UI left unchanged.")
