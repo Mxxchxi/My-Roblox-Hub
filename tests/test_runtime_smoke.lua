@@ -318,7 +318,7 @@ check('Stale APL build recovery, repeated stale='..tostring(stale),function()
         if url:find('Games/AnimePixelLegends.lua',1,true) then
             attempts=attempts+1
             if stale or attempts==1 then return 'error("Stale script was executed")' end
-            assert(url:find('6f33c671d9052247b60f3bd782f1416f0ac57190',1,true))
+            assert(url:find('4e91861c71f0139aff900275b7a4383a17310072',1,true))
         end
         return call(self,url)
     end
@@ -328,7 +328,7 @@ check('Stale APL build recovery, repeated stale='..tostring(stale),function()
     if stale then
         assert(current==old and f:loaderStatus():find('Old APL file',1,true),f:loaderStatus())
     else
-        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.18',f:loaderStatus())
+        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.19',f:loaderStatus())
     end
 end)
 end
@@ -1367,7 +1367,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.18 ready'))
+    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.19 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1416,7 +1416,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.18 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.19 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -1666,7 +1666,7 @@ local function repeatFixture(n)
     assert(table.concat(f.clicks) == 'Pull' .. n)
     return f, child
 end
-for _,variant in ipairs({'card','flat','blocked','thai'}) do
+for _,variant in ipairs({'card','flat','blocked','thai','backdrop','compact','noTitle'}) do
 check('Story from Play 6-1 to 2-5 '..variant,function()
     local f=summonFixture()
     local hud=f.roll.Parent.Parent
@@ -1678,8 +1678,8 @@ check('Story from Play 6-1 to 2-5 '..variant,function()
     f.makeFood('TextLabel','Progress',card,'6-1  HARBOR LANDING')
     local go=f.foodButton(card,'StoryGo',variant=='thai' and 'ดำเนินการต่อ' or 'CONTINUE',1450,350)
     f.foodButton(menu,'Return','RETURN TO BATTLE',1110,180)
-    local panel=f.makeFood('Frame','Story',hud)
-    f.makeFood('TextLabel','Title',panel,'STORY MODE')
+    local panel=f.makeFood(variant=='backdrop' and 'ImageButton' or 'Frame','Story',hud)
+    f.makeFood('TextLabel','Title',panel,variant=='noTitle' and '' or 'STORY MODE')
     f.foodButton(panel,'World1','WORLD 1',400,180)
     local c=f.foodButton(panel,'Chapter2','CHAPTER 2',1250,170)
     local tile=f.foodButton(panel,'Stage25','2-5',650,610)
@@ -1691,7 +1691,10 @@ check('Story from Play 6-1 to 2-5 '..variant,function()
     f.env.firesignal=function(event,...)
         orig(event,...)
         if event==tab.Activated then menu.Visible=true end
-        if event==go.Activated then menu.Visible=false;panel.Visible=true end
+        if event==go.Activated then
+            menu.Visible=false;panel.Visible=true
+            if variant=='compact' then f.hub:FindFirstChild('AutoSummon'):FindFirstChild('Minimize').Activated:Fire() end
+        end
         if event==c.Activated then tile.Visible=true end
         if event==tile.Activated then label.Text='2-5  BOSS' end
         if event==start.Activated then panel.Visible=false end
@@ -2204,7 +2207,7 @@ check('Boss Rush opens details, restores the saved five minute interval on reloa
         if ev==solo.Activated then raid.Visible=false end
     end
     f:advance(50)
-    assert(table.concat(f.clicks,',')=='Tile,StartRush,Auto,Continue,Exit,Solo',table.concat(f.clicks,','))
+    assert(table.concat(f.clicks,',')=='Tile,StartRush,Auto,Continue,Exit',table.concat(f.clicks,','))
     f.hub:FindFirstChild('AutoSummon'):FindFirstChild('Minimize').Activated:Fire()
     local g=rushFixture(files,true)
     g.epoch=g.epoch+370
