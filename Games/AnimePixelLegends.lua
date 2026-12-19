@@ -1,6 +1,16 @@
 -- My Roblox Hub | Anime Pixel Legends - Standard and Limited blue gems
-local player = game:GetService("Players").LocalPlayer
-local playerGui = player:WaitForChild("PlayerGui")
+local player
+do
+    local players=game:GetService("Players")
+    local deadline=os.clock()+60
+    repeat
+        player=players.LocalPlayer
+        if player and game:IsLoaded() then break end
+        task.wait(0.1)
+    until os.clock()>=deadline
+    assert(player and game:IsLoaded(),"APL startup timed out waiting for game or player")
+end
+local playerGui = assert(player:WaitForChild("PlayerGui",30),"APL PlayerGui unavailable")
 local uiName = "AnimePixelLegendsHub"
 local previous = playerGui:FindFirstChild(uiName)
 local previousCollect = previous and previous:GetAttribute("WelcomeAttempted")
@@ -113,7 +123,7 @@ if saved.name and saved.name ~= sourceBanner then switchOn = false end
 local function destination()
     return sourceBanner == "Standard" and "Limited" or "Standard"
 end
-if previous then previous:Destroy() end
+
 
 local gui = Instance.new("ScreenGui")
 gui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
@@ -448,7 +458,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.17"
+    title.Text = "APL   /   V7.9.18"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -678,7 +688,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.17 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.18 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1657,6 +1667,8 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
+gui:SetAttribute("APLVersion","7.9.18")
+if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
     ui.manualUntil=os.clock()+8
