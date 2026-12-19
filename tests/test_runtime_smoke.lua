@@ -306,6 +306,46 @@ local function summonFixture()
 end
 
 local oneLineAuto = [[loadstring(game:HttpGet("https://raw.githubusercontent.com/Mxxchxi/My-Roblox-Hub/main/Loader.lua"))("auto")]]
+for _,stale in ipairs({false,true}) do
+check('Stale APL build recovery, repeated stale='..tostring(stale),function()
+    local f=summonFixture()
+    f:boot()
+    local old=f.hub
+    old:SetAttribute('APLVersion','7.9.16')
+    local call=f.env.game.HttpGet
+    local attempts=0
+    function f.env.game:HttpGet(url)
+        if url:find('Games/AnimePixelLegends.lua',1,true) then
+            attempts=attempts+1
+            if stale or attempts==1 then return 'error("Stale script was executed")' end
+            assert(url:find('6f33c671d9052247b60f3bd782f1416f0ac57190',1,true))
+        end
+        return call(self,url)
+    end
+    f:run(loader)
+    assert(attempts==2,f:loaderStatus())
+    local current=f.pg:FindFirstChild('AnimePixelLegendsHub')
+    if stale then
+        assert(current==old and f:loaderStatus():find('Old APL file',1,true),f:loaderStatus())
+    else
+        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.18',f:loaderStatus())
+    end
+end)
+end
+for _,late in ipairs({false,true}) do
+check('Direct APL startup late player='..tostring(late),function()
+    local f=summonFixture()
+    if late then
+        f.services.Players.LocalPlayer=nil
+        f.env.task.wait=function() f.services.Players.LocalPlayer=f.player end
+    end
+    local fn=assert(f.env.loadstring(read('Games/AnimePixelLegends.lua'),'@Games/AnimePixelLegends.lua'))
+    fn()
+    local hub=assert(f.pg:FindFirstChild('AnimePixelLegendsHub'))
+    assert(hub:GetAttribute('StartupReady'))
+    assert(hub:FindFirstChild('AutoSummon'):FindFirstChild('PlayPage'):FindFirstChild('StoryStage'))
+end)
+end
 check('welcome collect gates startup and precedes the first Summon',function()
     local f = summonFixture()
     f:welcomeDialog()
@@ -1327,7 +1367,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.17 ready'))
+    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.18 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1376,7 +1416,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.17 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.18 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
