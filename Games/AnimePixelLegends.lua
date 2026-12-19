@@ -503,7 +503,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.21"
+    title.Text = "APL   /   V7.9.22"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -734,7 +734,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.21 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.22 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1714,7 +1714,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.21")
+gui:SetAttribute("APLVersion","7.9.22")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -2987,7 +2987,7 @@ end
     end
     -- The HUD continues to say RAID BOSS until the result dialog is dismissed.
     -- Restrict navigation to the result container, never the live Leave Raid button.
-    local function raidResult(screen,now)
+    local function raidResult(screen,now,forEvent)
         local title
         for _,v in ipairs(screen:GetDescendants()) do
             local t=rewardText(v):gsub("!+$","")
@@ -3021,7 +3021,7 @@ end
                 local key=stop and "STOP AUTO" or back and "BACK" or "LEAVE"
                 if not result[key] and rewardPress(target) then
                     result[key]=true
-                    if stop then rush.resumeRaid=true; savePreferences() end
+                    if stop and not forEvent then rush.resumeRaid=true; savePreferences() end
                     log("Boss Rush | Raid result • "..key)
                     ui.playNote.Text="Closing Raid • "..key
                 elseif now-result.started>8 and not result.warned then
@@ -3247,131 +3247,170 @@ end
         ui.playNote.Text="Opening "..ui.modes[n][1]
         log("Play | "..ui.playNote.Text)
     end
-    local function eventRequest(automatic)
-        if ui.request or rewards.run or food.entered or food.pending or food.opened
-            or (launch and cooldown==0) then
-            ui.event.note.Text="Busy • finish current action first"
-            return
+    local function soloButton(label,root)
+        local target=owner(label,root)
+        if not target and label.Parent and label.Parent~=root then
+            target=openerInside(label.Parent)
         end
-        if rush.phase~=0 or (automatic and rush.on and remaining()==0 and os.clock()>=rush.retry) then return end
-        ui.request={mode={"Pixelmas"},event=true,auto=automatic,untilAt=os.clock()+18,nextAt=0}
-        ui.event.note.Text="Opening Pixelmas"
-        log("Pixelmas | Opening event")
+        if not target then return end
+        local key=target.Name:upper():gsub("[^A-Z]","")
+        if key:find("PARTY",1,true) or key:find("LOBBY",1,true) or key=="STARTRAID" then return end
+        for _,entry in ipairs(scanText(target)) do
+            if entry.t:find("PARTY",1,true) or entry.t:find("ปาร์ตี้",1,true) or entry.t=="START RAID" then return end
+        end
+        return target
     end
-    ui.event.start.Activated:Connect(function()
-        if ui.event.active then ui.event.note.Text="Event raid already active";return end
-        eventRequest(false)
-    end)
-    ui.event.toggle.Activated:Connect(function()
-        ui.event.auto=not ui.event.auto
-        ui.event.after=0
-        if not ui.event.auto and ui.request and ui.request.event and ui.request.auto and not ui.request.sent then
+    do
+        local e=ui.event
+        local function note(msg)
+            if e.note.Text~=msg then e.note.Text=msg;log("Pixelmas | "..msg) end
+        end
+        local function stop(reason)
             ui.request=nil
+            e.after=os.clock()+30
+            note(reason)
         end
-        ui.event.note.Text=ui.event.auto and "Auto event queued" or "Auto event off"
-        layout()
-        savePreferences()
-    end)
-    function ui.event.queue(hud,now,busy)
-        if not hud then return end
-        local state=rewardText(at(hud,"panel","Label"))
-        local inRaid=state:find("RAID BOSS",1,true) or state:find("บอสการบุกรุก",1,true)
-        if ui.event.active then
-            if inRaid then return end
-            if raidResult(at(playerGui,"RollBrawl") or hud,now) then return end
-            ui.event.active=false
-            ui.event.after=now+30
-            ui.event.note.Text="Event raid ended • retry in 30s"
-            log("Pixelmas | Raid ended")
-        end
-        if not ui.event.auto or busy or ui.request or inRaid or now<ui.event.after then return end
-        if rush.phase~=0 or (rush.on and remaining()==0 and now>=rush.retry) then return end
-        if running(hud) or readResults(hud,true) or inputBusy(true) or (launch and cooldown==0) then return end
-        if raidResult(at(playerGui,"RollBrawl") or hud,now) then return end
-        ui.event.after=now+30
-        eventRequest(true)
-    end
-    function ui.event.tick(req,screen,now)
-        local state=rewardText(at(screen,"HUD","panel","Label"))
-        if state:find("RAID BOSS",1,true) or state:find("บอสการบุกรุก",1,true) then
-            if req.sent then
-                ui.event.active=true
-                ui.event.note.Text="Krampus • raid started"
-                log("Pixelmas | Solo start confirmed by Raid HUD")
-            else
-                ui.event.note.Text="Raid already active • start unconfirmed"
+        e.start.Activated:Connect(function()
+            if e.active or (ui.request and ui.request.event) then return end
+            e.once=true
+            e.blocked=false
+            e.after=0
+            note("Solo queued")
+        end)
+        e.toggle.Activated:Connect(function()
+            e.auto=not e.auto
+            e.blocked=false
+            e.after=0
+            if not e.auto and ui.request and ui.request.event and ui.request.auto and not ui.request.sent then
+                ui.request=nil
             end
-            ui.request=nil
-            return
+            note(e.auto and "Auto event queued" or "Auto event off")
+            layout()
+            savePreferences()
+        end)
+        function e.queue(hud,now,busy)
+            if not (e.active or e.once or e.auto) or e.blocked or now<e.after then return end
+            if not hud then note("Waiting for HUD");return end
+            if ui.request then
+                if not ui.request.event then note("Waiting for "..ui.request.mode[1]) end
+                return
+            end
+            if busy or inputBusy(true) or running(hud) or readResults(hud,true) or (launch and cooldown==0) then
+                note("Waiting for current action");return
+            end
+            local state=rewardText(at(hud,"panel","Label"))
+            if rush.phase~=0 or (rush.on and remaining()==0 and now>=rush.retry)
+                or state:find("BOSS RUSH",1,true) or state:find("บอสรัช",1,true) then
+                note("Waiting for Boss Rush");return
+            end
+            if now<(e.poll or 0) then return end
+            e.poll=now+0.45
+            if raidResult(at(playerGui,"RollBrawl") or hud,now,true) then
+                note("Waiting for raid result to close");return
+            end
+            if state:find("RAID BOSS",1,true) or state:find("บอสการบุกรุก",1,true) then
+                local auto=at(hud,"RaidAutoFight")
+                local label=rewardText(at(auto,"Label")):gsub("%s","")
+                if (label=="AUTORAID:ON" or label=="การโจมตีอัตโนมัติ:เปิด") and not e.paused then
+                    e.paused=rewardPress(auto)
+                end
+                note(e.active and "Event raid running" or "Waiting for current raid to end")
+                return
+            end
+            e.paused=nil
+            if e.active then
+                if state=="" then return end
+                e.active=false
+                ui.mainPending=ui.mainMode==1 or ui.mainMode==2
+                solo.pending=ui.mainMode==3
+                ui.mainAfter,solo.after=0,0
+                note("Raid ended")
+                if not e.auto then return end
+                ui.mainAfter,solo.after=now+3,now+3
+                e.after=now+2
+                return
+            end
+            ui.request={mode={"Pixelmas"},event=true,auto=not e.once,untilAt=now+20,nextAt=0}
+            e.once=false
+            note("Opening Pixelmas")
         end
-        if now>=req.untilAt then
-            ui.event.note.Text="Timed out • check Pixelmas menu"
-            log("Pixelmas | "..ui.event.note.Text)
-            ui.request=nil
-            ui.event.after=now+30
-            return
-        end
-        if req.sent or inputBusy(true) then return end
-        local list=scanText(screen)
-        local root,soloButton
-        for _,line in ipairs(list) do
-            if matches({"PLAY SOLO","เล่นเดี่ยว"},line.t) then
-                local node=line.v.Parent
-                while node and node~=screen do
-                    local sub=scanText(node)
-                    if node.Name~="HUD" and has(sub,"KRAMPUS") and has(sub,"BLIZZARD")
-                        and has(sub,"CREATE PARTY") and has(sub,"FIND PARTY") then
-                        local candidate=owner(line.v,node)
-                        if candidate and (soloButton and soloButton~=candidate or root and root~=node) then
-                            ui.event.note.Text="Ambiguous solo button";return
+        function e.tick(req,screen,now)
+            if now>=req.untilAt then
+                stop("Timeout • "..(req.reason or "no raid confirmation"));return
+            end
+            if inputBusy(true) then return end
+            local hud=at(screen,"HUD")
+            local state=rewardText(at(hud,"panel","Label"))
+            local list=scanText(screen)
+            for _,line in ipairs(list) do
+                if line.t:find("LEAVE YOUR CURRENT PARTY",1,true) or line.t:find("ALREADY IN A PARTY",1,true)
+                    or line.t=="CLOSE PARTY" or line.t=="LEAVE PARTY" then
+                    e.blocked=true
+                    stop("Leave current party, then press PLAY SOLO")
+                    return
+                end
+            end
+            if state:find("RAID BOSS",1,true) or state:find("บอสการบุกรุก",1,true) then
+                e.active=req.sent or false
+                e.once=not req.sent and not req.auto
+                ui.request=nil
+                note(req.sent and "Raid HUD detected after Solo" or "Waiting for current raid")
+                return
+            end
+            if req.sent then return end
+            local function waitFor(msg) req.reason=msg;note(msg) end
+            local target,opener,raidTab
+            local panel=false
+            for _,line in ipairs(list) do
+                local t=line.t:gsub("%s+"," "):gsub("[!]+$","")
+                if t=="PLAY SOLO" or t=="เล่นเดี่ยว" then
+                    local node=line.v.Parent
+                    while node and node~=screen and node~=hud do
+                        local sub=scanText(node)
+                        if has(sub,"KRAMPUS") then
+                            panel=true
+                            if not has(sub,"BLIZZARD") then waitFor("Select Blizzard in Pixelmas");return end
+                            local b=soloButton(line.v,node)
+                            if not b or (target and target~=b) then waitFor("Solo missing or ambiguous");return end
+                            target=b
+                            break
                         end
-                        if candidate then root,soloButton=node,candidate end
-                        break
+                        node=node.Parent
                     end
-                    node=node.Parent
+                elseif t:gsub("%s","")=="PIXELMAS" then
+                    local node=line.v.Parent
+                    while node and node~=screen and node~=hud do
+                        local sub=scanText(node)
+                        if has(sub,"SHARDS") and has(sub,"QUESTS") then
+                            panel=true
+                            raidTab=button(sub,node,"RAID","การโจมตี")
+                            break
+                        end
+                        node=node.Parent
+                    end
+                    if not panel then
+                        local b=rushButton(line.v,screen)
+                        if b and b~=opener and opener then waitFor("Multiple Pixelmas buttons");return end
+                        opener=b or opener
+                    end
                 end
             end
-        end
-        if soloButton then
-            -- Never select Create Party, Find Party, or a shared party button.
-            local name=soloButton.Name:upper()
-            if name:find("PARTY",1,true) or name:find("LOBBY",1,true) then return end
-            if rewardPress(soloButton) then
-                req.sent=true
-                req.untilAt=now+15
-                ui.event.note.Text="Solo sent • waiting for Raid HUD"
-                log("Pixelmas | PLAY SOLO sent")
-            end
-            return
-        end
-        if has(list,"PIXELMAS") and (has(list,"CREATE PARTY") or has(list,"FIND PARTY")) then
-            ui.event.note.Text="Select Krampus / Blizzard in Pixelmas"
-            return
-        end
-        if req.opened then ui.event.note.Text="Waiting for Pixelmas / Krampus";return end
-        local opener
-        local hud=at(screen,"HUD")
-        for _,line in ipairs(list) do
-            if line.t=="PIXELMAS" and hud and line.v:IsDescendantOf(hud) then
-                local candidate=owner(line.v,hud)
-                if not candidate and line.v.Parent and line.v.Parent~=hud then
-                    candidate=openerInside(line.v.Parent)
-                end
-                if candidate and opener and opener~=candidate then
-                    ui.event.note.Text="Ambiguous Pixelmas opener";return
-                end
-                opener=candidate or opener
-            end
-        end
-        if opener and rewardPress(opener) then
-            req.opened=true
-            ui.event.note.Text="Pixelmas opened • waiting for Krampus"
-        else
-            ui.event.note.Text="Waiting for Pixelmas HUD button"
+            if target then
+                if rewardPress(target) then
+                    req.sent=true;req.untilAt=now+15
+                    waitFor("Solo sent • waiting for Raid HUD")
+                else waitFor("Solo disabled or covered") end
+            elseif panel then
+                if not req.tab and raidTab then req.tab=rewardPress(raidTab) end
+                waitFor("Waiting for Krampus on RAID tab")
+            elseif req.opened then waitFor("Waiting for Pixelmas panel")
+            elseif opener and rewardPress(opener) then
+                req.opened=true;waitFor("Opened Pixelmas")
+            else waitFor("Pixelmas button missing or covered") end
         end
     end
     function solo.queue(hud,now,busy)
-        if ui.event.active or (ui.event.auto and now<ui.event.after and ui.request and ui.request.event) then return end
+        if ui.event.active or ui.event.once or (ui.event.auto and not ui.event.blocked and now>=ui.event.after) then return end
         if ui.mainMode~=3 then return ui.mainQueue(hud,now,busy) end
         if solo.repeatMode~=1 or busy or not hud or ui.request or ui.story.busy(hud,now) then return end
         if rush.phase~=0 or (rush.on and remaining()==0 and now>=rush.retry) then return end
@@ -3410,19 +3449,6 @@ end
     solo.open.Activated:Connect(function() requestRaid(false) end)
     -- Only accept an explicit solo action. A shared container may also
     -- include Create Party and Find Party, so never press its first button.
-    local function soloButton(label,root)
-        local target=owner(label,root)
-        if not target and label.Parent and label.Parent~=root then
-            target=openerInside(label.Parent)
-        end
-        if not target then return end
-        local key=target.Name:upper():gsub("[^A-Z]","")
-        if key:find("PARTY",1,true) or key:find("LOBBY",1,true) or key=="STARTRAID" then return end
-        for _,entry in ipairs(scanText(target)) do
-            if entry.t:find("PARTY",1,true) or entry.t:find("ปาร์ตี้",1,true) or entry.t=="START RAID" then return end
-        end
-        return target
-    end
     local function raidStep(screen,list,req)
         local root,inside,play
         for _,line in ipairs(list) do
