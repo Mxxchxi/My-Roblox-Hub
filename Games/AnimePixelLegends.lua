@@ -34,6 +34,8 @@ local read = type(readfile) == "function" and readfile or settings.readfile
 local write = type(writefile) == "function" and writefile or settings.writefile
 local function decode(raw)
     if type(raw) ~= "string" or #raw > 768 then return end
+    local priorItems,minutesItems,lastItems=raw:match("^(v1 .+) items=(%d+),(%d+)$")
+    if priorItems then raw=priorItems end
     local beforeEvent,eventAuto=raw:match("^(v1 .+) event=([01])$")
     if beforeEvent then raw=beforeEvent end
     local beforeMain,main=raw:match("^(v1 .+) main=([0123])$")
@@ -88,7 +90,7 @@ local function decode(raw)
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
     if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Events" and tab ~= "Overview" and tab ~= "Settings" then return end
-    return {eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+    return {itemMinutes=tonumber(minutesItems),lastItems=tonumber(lastItems),eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
 local verified, saved, source
@@ -170,6 +172,12 @@ ui.help=make("TextLabel","Help",launcher,"Left Alt   /   Minimize or restore")
 ui.vault=make("TextBox","VaultSync",launcher,"")
 ui.vault.TextWrapped=false
 ui.vault.ClipsDescendants=true
+ui.itemMinutes=saved.itemMinutes or 30
+ui.lastItems=math.min(saved.lastItems or 0,os.time())
+ui.itemLabel=make("TextLabel","ItemCheckLabel",launcher,"Item check every")
+ui.itemBox=make("TextBox","ItemCheckMinutes",launcher,tostring(ui.itemMinutes))
+ui.itemBox.ClearTextOnFocus=false
+ui.itemUnit=make("TextLabel","ItemCheckUnit",launcher,"min   (0 = OFF)")
 ui.hook=make("TextBox","DiscordURL",launcher,"")
 ui.hook.PlaceholderText="Paste Discord webhook URL"
 ui.hook.TextWrapped=false
@@ -491,7 +499,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.25"
+    title.Text = "APL   /   V7.9.26"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -523,11 +531,15 @@ local function layout()
     place(restore,4,4,190,28)
     restore.BackgroundColor3,restore.TextColor3=readyColor,rgb(17,24,35)
     place(ui.summary,156,63,336,276)
-    place(style,164,82,320,44)
-    place(ui.help,164,140,320,40)
+    place(style,164,62,320,36)
+    place(ui.help,164,99,320,28)
+    for _,item in ipairs({ui.itemLabel,ui.itemBox,ui.itemUnit}) do item.Visible=activePage=="Settings" end
+    place(ui.itemLabel,164,288,126,34)
+    place(ui.itemBox,294,288,68,34)
+    place(ui.itemUnit,366,288,118,34)
     for i,item in ipairs({ui.hook,ui.alert,ui.alertStatus,ui.vault}) do
         item.Visible=activePage=="Settings"
-        place(item,164,146+i*39,320,34)
+        place(item,164,90+i*39,320,34)
     end
     place(panel,174,73,300,260)
     for i,t in ipairs({ui.home,summonTab,playTab,ui.event.tab,food.tab,rewards.tab,toggle,ui.settings}) do
@@ -663,6 +675,7 @@ local function savePreferences()
     data=data.." caps="..table.concat(food.caps,",").." foodMinutes="..food.minutes
     if ui.story.value then data=data.." story="..ui.story.value..","..ui.story.world end
     data=data.." main="..ui.mainMode.." event="..(ui.event.auto and "1" or "0")
+    data=data..string.format(" items=%d,%d",ui.itemMinutes,ui.lastItems)
     settings[key] = data
     if data == verified then
         settings[key .. "_pending"] = nil
@@ -718,7 +731,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.25 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.26 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1629,7 +1642,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.25")
+gui:SetAttribute("APLVersion","7.9.26")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -2170,22 +2183,38 @@ do
         if token and type(v)=="number" and v>=0 and v<=9007199254740991 and v%1==0 then pending[n]=v end
     end
     -- Pairing is stored locally; no Firebase configuration or credentials in git.
-    -- Reserve only a short, idle window before a scheduled upload.
-    local state,after,checkAt=nil,os.clock()+12,0
+    -- Persist the start of each attempt, including interrupted scans.
+    local state,checkAt=nil,os.clock()+12
+    ui.itemBox.FocusLost:Connect(function()
+        local n=tonumber(ui.itemBox.Text:match("^%s*(%d+)%s*$") or "")
+        if n and n<=1440 then
+            if n~=ui.itemMinutes then
+                ui.itemMinutes=n
+                if state then state.cancel="Interval changed" end
+                savePreferences()
+                log("Vault | Item check "..(n==0 and "OFF" or "every "..n.." min"))
+            end
+        else log("Vault | Enter 0–1440 whole minutes") end
+        ui.itemBox.Text=tostring(ui.itemMinutes)
+    end)
     local function stopScan(now,reason)
         state=nil
-        after=now+(reason=="Inventory check finished" and 300 or 30)
-        if reason then log("Vault | "..reason) end
+        checkAt=now+1
+        log("Vault | "..reason)
         return false
     end
-    local function closeFor(screen,anchor)
+    function ui.closeFor(screen,anchor)
         local p=anchor and anchor.Parent
         while p and p~=screen and p.Name~="HUD" do
             local found
             for _,v in ipairs(p:GetDescendants()) do
                 if v:IsA("GuiButton") and isVisible(v) then
-                    local n=v.Name:lower()
-                    if n=="close" or n=="closebtn" or n=="closebutton" or n=="x" or rewardText(v)=="X" or rewardText(v)=="×" then
+                    local n=v.Name:lower():gsub("[_%- ]","")
+                    local label=rewardText(v)
+                    if label=="" then label=rewardText(at(v,"Label")) end
+                    if n=="close" or n=="closebtn" or n=="closebutton" or n=="btnclose" or n=="xbutton"
+                        or n=="closebag" or n=="closeinventory" or n=="closegear" or n=="closeheroes"
+                        or n=="exit" or n=="x" or label=="X" or label=="×" or label=="✕" or label=="CLOSE" or label=="ปิด" then
                         if found then return end
                         found=v
                     end
@@ -2200,14 +2229,15 @@ do
         return pcall(firesignal,v.Activated,nil,1)
     end
     local function idleInventory(hud,now,free)
-        if not token or not free or not hud or now<(ui.manualUntil or 0) or inputBusy(true)
-            or type(firesignal)~="function" then
-            if state then return stopScan(now,"Scan paused") end
-            return false
-        end
-        if not state and now<after then return false end
+        if not state and (ui.itemMinutes==0 or not token or not free
+            or os.time()<ui.lastItems+ui.itemMinutes*60) then return false end
         if now<checkAt then return state~=nil end
         checkAt=now+0.5
+        local busy=not hud or type(firesignal)~="function" or inputBusy(true)
+        local paused=busy or not free or not token or ui.itemMinutes==0 or now<(ui.manualUntil or 0)
+        if paused and not state then return false end
+        if paused then state.cancel=state.cancel or "Scan interrupted" end
+        if busy then return true end
         local screen=at(playerGui,"RollBrawl") or hud
         local list=scanText(screen)
         local bag,heroes,gear
@@ -2224,41 +2254,78 @@ do
             local roll=at(hud,"Roll","panel")
             if bag or heroes or gear or tab or (roll and isVisible(roll)) or running(hud) or readResults(hud,true) then return false end
             local open=button(list,screen,"BAG","กระเป๋า")
-            if not activateNav(open) then after=now+10;return false end
+            if not activateNav(open) then checkAt=now+10;return false end
             state={step="bag",since=now}
+            ui.lastItems=os.time()
+            savePreferences()
             log("Vault | Checking Bag")
             return true
         end
         local s=state
         local age=now-s.since
-        if age>8 then return stopScan(now,"Timeout / "..s.step) end
-        local function move(step) s.step,s.since=step,now;return true end
-        if s.step=="bag" and bag and age>=4 then
-            sampleEggs(screen)
-            if activateNav(closeFor(screen,bag)) then return move("heroes") end
+        if age>8 then s.cancel=s.cancel or ("Timeout / "..s.step) end
+        local function move(step) s.step,s.since,s.retry=step,now,nil;return true end
+        -- Only dismiss windows reached by this scan. Wait for disappearance
+        -- before opening another window, even if activation returned success.
+        local function closeOwned(anchor)
+            if now<(s.retry or 0) then return end
+            s.retry=now+1.5
+            activateNav(ui.closeFor(screen,anchor))
+        end
+        if s.cancel then
+            s.cleanup=s.cleanup or now
+            local anchor
+            if s.step=="bag" then anchor=bag
+            elseif s.step~="heroes" then
+                if s.step=="gear" or s.step=="done" then anchor=gear end
+                anchor=anchor or heroes or tab
+            end
+            if anchor then
+                if now-s.cleanup>=8 then return stopScan(now,s.cancel.." / close not confirmed") end
+                closeOwned(anchor)
+            elseif age>=2 or s.step=="heroes" or s.step=="exit" then
+                return stopScan(now,s.cancel)
+            end
+            return true
+        end
+        if s.step=="bag" then
+            if bag and age>=4 then
+                if not s.sampled then sampleEggs(screen);s.sampled=true end
+                closeOwned(bag)
+            elseif not bag and s.sampled then return move("heroes") end
         elseif s.step=="heroes" and not bag and age>=1 then
+            if tab or heroes or gear then return stopScan(now,"Heroes already open") end
             local open=button(list,screen,"HEROES","ฮีโร่") or button(list,screen,"HERO","ฮีโร")
             if activateNav(open) then return move("tab") end
         elseif s.step=="tab" and tab and not bag and not gear then
             if activateNav(tab) then return move("gear") end
         elseif s.step=="gear" and gear and age>=5 then
-            if activateNav(closeFor(screen,gear)) then return move("done") end
-        elseif s.step=="done" and not gear then
-            if heroes and tab then
-                if activateNav(closeFor(screen,tab)) then return move("exit") end
+            closeOwned(gear)
+            return move("done")
+        elseif s.step=="done" then
+            if gear then closeOwned(gear)
+            elseif heroes or tab then return move("exit")
             else return stopScan(now,"Inventory check finished") end
-        elseif s.step=="exit" and not tab then return stopScan(now,"Inventory check finished") end
+        elseif s.step=="exit" then
+            if heroes or tab then closeOwned(heroes or tab)
+            else return stopScan(now,"Inventory check finished") end
+        end
         return true
     end
     function ui.idleInventory(hud,now,free)
         local ok,result=pcall(idleInventory,hud,now,free)
-        if not ok then return stopScan(now,"Inventory check skipped") end
-        return result
+        if ok then return result end
+        if state then
+            state.cancel="Inventory check failed"
+            state.failedAt=state.failedAt or now
+            if now-state.failedAt<10 then return true end
+        end
+        return stopScan(now,"Inventory check skipped")
     end
     function ui.syncVault(hud,roll)
         if not token or not config then return end
         if roll and isVisible(roll) then ui.observeQty("Pity",readPity(roll)) end
-        pcall(sampleGear,hud)
+        if ui.itemMinutes>0 then pcall(sampleGear,hud) end
         if os.clock()<nextSend then return end
         nextSend=os.clock()+300
         for _,kind in ipairs({"Blue","Paid"}) do
@@ -3370,8 +3437,9 @@ end
     function solo.raidTitle(t)
         return t=="RAID BOSS" or t=="บอสการบุกรุก"
     end
-    function solo.raidView(title,entries)
-        if not solo.raidTitle(title) then return false end
+    function solo.raidView(title,entries,hud,now)
+        local recent=now and now<(solo.confirmedUntil or 0) and title==""
+        if not solo.raidTitle(title) and not recent then return false end
         local back,raidBanner,otherBanner,card
         for _,line in ipairs(entries) do
             local t=line.t
@@ -3385,8 +3453,14 @@ end
             end
             if t:match("^WAVE%s*%d") or t:match("^คลื่น%s*%d") then otherBanner=true end
         end
-        if otherBanner then return false end
-        if back or card then return false,back and raidBanner end
+        if back or card then
+            local toggle=hud and at(hud,"RaidAutoFight")
+            local confirmed=recent or (now and now<(solo.confirmedUntil or 0))
+            local inBattle=toggle and isVisible(toggle)
+            if confirmed or inBattle or (raidBanner and not otherBanner) then return false,true end
+            return false
+        end
+        if otherBanner or recent then return false end
         return true
     end
     function solo.queue(hud,now,busy)
@@ -3398,10 +3472,16 @@ end
         if running(hud) or readResults(hud,true) or inputBusy(true) then return end
         local state=rewardText(at(hud,"panel","Label"))
         if state:find("BOSS RUSH",1,true) or state:find("บอสรัช",1,true) then return end
-        if solo.raidTitle(state) then
+        if solo.raidTitle(state) or (state=="" and now<(solo.confirmedUntil or 0)) then
             if now<(solo.checkAt or 0) then return end
             solo.checkAt=now+2
-            if solo.raidView(state,scanText(hud.Parent)) then
+            local active,back=solo.raidView(state,scanText(hud.Parent),hud,now)
+            if back then
+                ui.request={mode=ui.modes[3],solo=true,auto=true,autoSolo=true,closingPlay=true,nextAt=0,untilAt=now+10}
+                return
+            end
+            if active then
+                solo.confirmedUntil=now+5
                 solo.after=0
                 solo.pending=true
                 solo.note.Text="In Raid"
@@ -3409,6 +3489,7 @@ end
             end
             solo.pending=true
         end
+        if not solo.raidTitle(state) and state~="" then solo.confirmedUntil=nil end
         if now<solo.after then return end
         if not solo.pending and not (state:find("WAVE",1,true) or state:find("คลื่น",1,true) or state:find("BEAT A RAID BOSS",1,true)) then return end
         solo.pending=false
@@ -3589,14 +3670,28 @@ end
             local title=rewardText(at(hud,"panel","Label"))
             local screen=at(playerGui,"RollBrawl")
             local entries=screen and scanText(screen) or {}
-            local active,back=solo.raidView(title,entries)
-            if back and not req.sent then
-                req.raidSeen=nil
-                if now>=req.untilAt then playDone("Solo | Return to Battle timeout");return end
-                if not req.returned and not inputBusy(true) then
-                    req.returned=rushPress(req,playTarget(screen,entries,ui.modes[8]),"RETURN TO BATTLE")
+            local active,back=solo.raidView(title,entries,hud,now)
+            if back or req.closingPlay then
+                local anchor
+                for _,line in ipairs(entries) do
+                    if matches(ui.modes[8][3],line.t) or matches(ui.modes[3][2],line.t) then anchor=line.v;break end
                 end
-                return
+                if back or anchor then
+                    req.raidSeen=nil
+                    req.closingPlay=true
+                    if now>=req.untilAt then playDone("Solo | Play close unconfirmed");return end
+                    if inputBusy(true) or now<(req.closeNext or 0) or (req.closeTries or 0)>=3 then return end
+                    req.closeNext=now+1.5
+                    req.closeTries=(req.closeTries or 0)+1
+                    local target=playTarget(screen,entries,ui.modes[8])
+                    if not target or req.closeTries==2 then target=ui.closeFor(screen,anchor) or target end
+                    if target then rewardPress(target) end
+                    return
+                end
+                if not active then
+                    if now>=req.untilAt then playDone("Solo | Waiting for Raid HUD after Play closed") end
+                    return
+                end
             end
             if active then
                 -- Require two consecutive combat samples after menu transitions.
@@ -3604,7 +3699,8 @@ end
                 if req.restore then rush.phase=0; rush.resumeRaid=false; savePreferences() end
                 solo.pending=solo.repeatMode==1
                 solo.after=0
-                playDone("Solo | IN RAID • Raid HUD detected")
+                solo.confirmedUntil=now+5
+                playDone(req.closingPlay and "Solo | IN RAID • Play closed" or "Solo | IN RAID • Raid HUD detected")
                 return
             end
             req.raidSeen=nil
