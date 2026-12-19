@@ -83,16 +83,12 @@ local function decode(raw)
     if body then raw = body end
     local resume, flag = raw:match("^(v1 .+) resume=([01])$")
     if resume then raw = resume end
-    local base, threshold, enabled = raw:match("^(v1 %a+ %d+ %d %a+ [01] [01]) (%d+) ([01])$")
-    if base then
-        threshold = tonumber(threshold)
-        if threshold < 1 or threshold > 5000 then return end
-        raw = base
-    end
+    -- Discard the two retired fields in previously saved preferences.
+    raw=raw:match("^(v1 %a+ %d+ %d %a+ [01] [01]) %d+ [01]$") or raw
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
     if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Events" and tab ~= "Overview" and tab ~= "Settings" then return end
-    return {eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, threshold=(not body and threshold == 4500) and 4950 or threshold, enabled=enabled=="1", name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+    return {eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
 local verified, saved, source
@@ -122,13 +118,6 @@ local quantity = pending and prior or requested or (allowed[saved.size] and save
 local batch = "x" .. quantity
 local sourceBanner, sourceSize = banner, quantity
 if pending and saved.name then sourceBanner, sourceSize = saved.name, saved.size end
-local threshold, switchOn = saved.threshold or 4950, saved.enabled or false
-if saved.name and saved.name ~= sourceBanner then switchOn = false end
-local function destination()
-    return sourceBanner == "Standard" and "Limited" or "Standard"
-end
-
-
 local gui = Instance.new("ScreenGui")
 gui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
 gui.Name = uiName
@@ -227,9 +216,7 @@ local banners = {
     Limited = make("TextButton", "LimitedBanner", launcher, "LIMITED"),
 }
 local pityMeter = make("TextLabel", "PityMeter", launcher, "Pity  -- / --")
-local targetBox = make("TextBox", "PityTarget", launcher, tostring(threshold))
-targetBox.ClearTextOnFocus = false
-local route = make("TextButton", "PitySwitch", launcher, "")
+ui.quote=make("TextLabel","SummonQuote",launcher,"")
 local summonTab = make("TextButton", "SummonTab", launcher, "SUMMON")
 local playTab = make("TextButton", "PlayTab", launcher, "PLAY")
 local minimize = make("TextButton", "Minimize", launcher, "-")
@@ -260,7 +247,7 @@ ui.modes={
     {"Story",{"CONTINUE STORY","STORY","ดำเนินเรื่องต่อ"},{"CONTINUE","ดำเนินการต่อ","CONTINUE STORY"}},
     {"Infinity",{"INFINITE","INFINITY","อินฟินิตี้"},{"PLAY INFINITE","PLAY INFINITY","PLAY ENDLESS","เล่นแบบไม่มีที่สิ้นสุด","PLAY"}},
     {"Raid Boss",{"RAID","RAIDS","การโจมตี"},{"VIEW BOSSES","VIEW BOSS","ดูบอส"}},
-    {"Boss Rush",{"BOSS RUSH","บอสรัช"},{"START A RUSH","START RUSH","START BOSS RUSH","START","เริ่มการเร่งด่วน","เริ่มการเร่ง"}},
+    {"Boss Rush",{"BOSS RUSH","บอสรัช"},{"START A RUSH","เริ่มการเร่งด่วน","เริ่มการเร่ง"}},
     {"Element Rush",{"ELEMENT RUSH","ELEMENTAL RUSH","การเร่งธาตุ"},{"VIEW BOSSES","VIEW BOSS","ดูบอส"}},
     {"World Boss",{"WORLD BOSS","บอสโลก"},{"FIGHT","ต่อสู้"}},
     {"DPS Dummy",{"DPS DUMMY","DPS TRAINING","หุ่นจำลอง DPS"},{"TEST","ทดสอบ"}},
@@ -451,6 +438,7 @@ do
         place(ui.rush.box,450,306,52,30)
         place(ui.rush.timer,504,306,126,30)
         place(ui.modes[4].control,340,340,286,27)
+        ui.groups[4][2].Text="BOSS RUSH   /   TAILED BEAST RUSH"
         for col,index in ipairs({3,1,2}) do
             local control=ui.modes[index].control
             place(control,12+(col-1)*97,192,92,32)
@@ -503,7 +491,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.22"
+    title.Text = "APL   /   V7.9.23"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -603,22 +591,18 @@ local function layout()
     end
     for name, control in pairs(banners) do
         control.Visible = not hideSummon
-        place(control, name == "Standard" and 160 or 166+half, 124, half, 34)
+        place(control, name == "Limited" and 160 or 166+half, 124, half, 34)
         if name == banner then
             control.BackgroundColor3, control.TextColor3 = readyColor, rgb(17,24,35)
         end
     end
-    pityMeter.Visible, targetBox.Visible, route.Visible = not hideSummon, not hideSummon, not hideSummon
+    pityMeter.Visible,ui.quote.Visible=not hideSummon,not hideSummon
     place(pityMeter,160,59,328,38)
-    pityMeter.TextSize=17
-    place(targetBox, 160,214,80,34)
-    place(route, 246,214,242,34)
-    route.Text = switchOn and ("AT PITY → " .. destination():upper()) or "PITY SWITCH OFF"
-    if switchOn then
-        route.BackgroundColor3, route.TextColor3 = readyColor, rgb(17,24,35)
-    end
-    gui:SetAttribute("PityTarget", threshold)
-    gui:SetAttribute("PitySwitch", switchOn)
+    pityMeter.TextSize=16
+    place(ui.quote,160,211,328,38)
+    ui.quote.BackgroundTransparency=0
+    ui.quote.Text=string.upper(banner).."  /  "..batch.."   •   Blue gems"
+    ui.quote.TextColor3=styleIndex==3 and skin[6] or readyColor
     local y = 166
     local width = 105
     for i, size in ipairs({1,10,50}) do
@@ -659,8 +643,8 @@ local restart = (player.UserId or 0) > 0 and saved.restart or nil
 local cooldown = saved.deadline or 0
 if cooldown <= os.time() or restart == "0" then cooldown = 0 end
 local function savePreferences()
-    local data = string.format("v1 %s %d %d %s %d %d %d %d", sourceBanner, sourceSize, styleIndex, page,
-        compact and 1 or 0, logOpen and 1 or 0, threshold, switchOn and 1 or 0)
+    local data = string.format("v1 %s %d %d %s %d %d", sourceBanner, sourceSize, styleIndex, page,
+        compact and 1 or 0, logOpen and 1 or 0)
     if restart then data = data .. " resume=" .. restart end
     data = data .. " cd=" .. tostring(cooldown)
     data = data .. string.format(" food=%d,%d,%d",food.index,food.craft and 1 or 0,food.eat and 1 or 0)
@@ -734,7 +718,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.22 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.23 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -832,8 +816,27 @@ local function numberFrom(text)
 end
 
 local function blueGemQuote(hud, pullButton)
-    local label = visibleText(at(pullButton, "Label"))
+    local label = visibleText(at(pullButton, "Label")) or visibleText(pullButton)
+    if label then label=label:gsub("×","x"):upper() end
+    if pullButton and isVisible(pullButton) and (not label or label=="" or label:match("^%s*X"..quantity.."%s*$")) then
+        local amount,priceText
+        for _,child in ipairs(pullButton:GetDescendants()) do
+            local t=visibleText(child)
+            if t then
+                t=t:upper():gsub("×","X"):match("^%s*(.-)%s*$")
+                if t=="X"..quantity then amount=t
+                elseif t=="FREE" or t=="ฟรี" or numberFrom(t) then
+                    if priceText and priceText~=t then return end
+                    priceText=t
+                elseif t~="" then return end
+            end
+        end
+        if amount and priceText then label=amount.." "..priceText end
+    end
     local price = numberFrom(label and label:match("^%s*[xX]" .. quantity .. "%s+([%d,]+)%s*$"))
+    if price==0 then price=nil end
+    if banner=="Standard" and quantity==10 and label and
+        (label:match("^%s*X10%s+FREE%s*$") or label:match("^%s*X10%s+ฟรี%s*$")) then price=0 end
     local balance = numberFrom(visibleText(at(hud, "Gems", "BlueGems", "Label")))
     return price, balance
 end
@@ -909,7 +912,7 @@ end
 
 local function bannerLabel(label)
     if label == "STANDARD" or label == "มาตรฐาน" then return "Standard" end
-    if label == "LIMITED" or label:match("^LIMITED%s*:") or label:match("^จำกัด%s*:") or label == "จำกัด" then
+    if label=="สุนัขล่าเนื้อของราชินี" or label=="QUEEN'S HOUNDS" or label=="THE QUEEN'S HOUNDS" or label == "LIMITED" or label:match("^LIMITED%s*:") or label:match("^จำกัด%s*:") or label == "จำกัด" then
         return "Limited"
     end
 end
@@ -975,7 +978,7 @@ local function nextButton(hud)
         return nil, nil, "Waiting for " .. banner .. " " .. batch
     end
     local price, balance = blueGemQuote(hud, pull)
-    if not price or price < 1 or not balance then
+    if not price or not balance then
         return nil, nil, "Waiting for blue gem balance and " .. batch .. " price"
     end
     if balance < price then
@@ -985,10 +988,11 @@ local function nextButton(hud)
     -- Keep both banners under the same worker across the guarantee.
     local pity, limit = readPity(roll)
     if pity and pity == limit then return nil, nil, "Waiting for Pity reset" end
-    if switchOn or (pity and mode == "AUTO SUMMON: OFF") then
-        if mode ~= "AUTO SUMMON: OFF" then
-            return nil, nil, "Turn off in-game Auto for Pity switch"
-        end
+    if price==0 then
+        if mode~="AUTO SUMMON: OFF" then return nil,nil,"Turn off in-game Auto before FREE x10" end
+        return "pull",pull,"Standard x10 / FREE"
+    end
+    if pity and mode == "AUTO SUMMON: OFF" then
         return "pull", pull, string.format("%s %s / %d blue gems", banner, batch, price)
     end
     if mode == "AUTO SUMMON: OFF" then
@@ -1212,11 +1216,6 @@ end
 local function finishLaunch(message)
     status(message)
     launch = nil
-    targetBox.TextEditable = true
-    if switchOn and gui:GetAttribute("SummonStep") ~= "active" then
-        banner, quantity, batch = sourceBanner, sourceSize, "x" .. sourceSize
-        layout()
-    end
     action.Text = "START AUTO " .. batch
 end
 
@@ -1268,7 +1267,6 @@ local function beginCooldown(hud, price)
     launch = {closeUntil = os.clock() + 8}
     gui:SetAttribute("SummonStep", nil)
     action.Interactable, action.Text = true, "CANCEL COOLDOWN"
-    targetBox.TextEditable = false
     savePreferences()
     log("Low gems / need " .. price .. " / cooldown 1 hour")
 end
@@ -1319,69 +1317,12 @@ local function logQuote(hud, stage)
 end
 
 local function updateMeter(roll)
-    local value, cap = readPity(roll, "Standard")
-    if not value then value, cap = readPity(roll, "Limited") end
+    local value, cap = readPity(roll,banner)
     local text = value and ("Pity  " .. value .. " / " .. cap) or "Pity  -- / --"
-    if value and switchOn and banner == sourceBanner then
-        text = text .. "   |   " .. math.max(0, threshold - value) .. " left"
-    end
     if pityMeter.Text ~= text then
         pityMeter.Text = text
         place(ui.fill,0,0,value and cap and cap>0 and math.floor(328*math.min(1,value/cap)) or 0,6)
     end
-end
-
--- This runs only before a new purchase, never during confirmation.
-local function planRound(hud)
-    if not switchOn then return true end
-    local roll = at(hud, "Roll", "panel")
-    if not roll or not isVisible(roll) then return true end
-    local value, cap = readPity(roll)
-    if not value then
-        local currentPage = at(roll, pages[banner])
-        if not currentPage or not isVisible(currentPage) then return true end
-        launch.candidate = nil
-        status("Waiting for readable Pity")
-        return false
-    end
-    if threshold > cap then
-        finishLaunch("Pity target exceeds " .. cap)
-        return false
-    end
-    if value == cap then
-        launch.candidate = nil
-        status("Waiting for Pity reset")
-        return false
-    end
-    if banner ~= sourceBanner then
-        if value >= threshold then return true end
-        log("Pity reset to " .. value .. " / returning to " .. sourceBanner)
-        banner, quantity, batch = sourceBanner, sourceSize, "x" .. sourceSize
-        launch = {completed=launch.completed}
-        setStep(nil)
-        layout()
-        return false
-    end
-    local remaining = threshold - value
-    local size = sourceSize
-    if remaining <= 0 then
-        banner = destination()
-        log("Pity " .. value .. " reached. Switching to " .. banner)
-    elseif remaining < size then
-        size = remaining >= 10 and 10 or 1
-    end
-    if size ~= quantity or banner ~= sourceBanner then
-        quantity, batch = size, "x" .. size
-        launch.candidate = nil
-        layout()
-        log("Next: " .. banner .. " " .. batch)
-        if banner ~= sourceBanner then
-            launch = {completed = launch.completed}
-            setStep(nil)
-        end
-        return false
-    end
-    return true
 end
 
 local function roundConfirmed(roll, hud, balance)
@@ -1392,7 +1333,7 @@ local function roundConfirmed(roll, hud, balance)
     local guarantee = expected and expected >= launch.cap
     if readResults(hud) then
         launch.sawResults = true
-        if not switchOn and not guarantee then return "results" end
+        if not guarantee then return "results" end
     end
     if not current or not previous or cap ~= launch.cap then return end
     -- The UI can show 5000/5000 for a frame. Do not buy again at the cap.
@@ -1443,7 +1384,6 @@ local function launchTick(hud)
             launch.candidate = nil
             return
         end
-        if not planRound(hud) then return end
         local roll, _, pull = summonButtons(hud)
         if not pull or not isVisible(pull) then
             status("Waiting for " .. banner .. " " .. batch)
@@ -1465,6 +1405,12 @@ local function launchTick(hud)
         local evidence = roundConfirmed(roll, hud, balance)
         if launch.sawResults then dismissResults(hud) end
         if evidence then
+            if launch.price==0 then
+                gui:SetAttribute("SummonStep","stopped")
+                rememberStart(false)
+                finishLaunch("FREE x10 confirmed • stopped before paid pulls")
+                return
+            end
             local completed = (launch.completed or 0) + 1
             logQuote(hud, "Confirmed")
             status("Round " .. completed .. " " .. batch .. " | " .. evidence)
@@ -1504,7 +1450,6 @@ local function launchTick(hud)
         return
     end
 
-    if not launch.nextAt and not planRound(hud) then return end
     local step, button, message, need = nextButton(hud)
     if need then
         launch.candidate = nil
@@ -1561,6 +1506,7 @@ local function launchTick(hud)
             return
         end
         launch.price = blueGemQuote(hud, button)
+        if launch.price==0 then rememberStart(false) end
         launch.pity, launch.cap = readPity(at(hud, "Roll", "panel"))
         launch.before = logQuote(hud, "Before")
         launch.nextAt = nil
@@ -1597,7 +1543,6 @@ local function startLaunch(resume)
         banner, quantity, batch = sourceBanner, sourceSize, "x" .. sourceSize
         layout()
     end
-    targetBox.TextEditable = false
     launch = {}
     setStep(resume)
     if resume == "pull" then
@@ -1615,7 +1560,6 @@ local function selectSummon(name, size)
         log("Stop Auto before changing banner or size")
         return
     end
-    if sourceBanner ~= name then switchOn = false end
     sourceBanner, sourceSize = name, size
     banner, quantity, batch = name, size, "x" .. size
     layout()
@@ -1630,38 +1574,9 @@ for size, choice in pairs(choices) do
     choice.Activated:Connect(function() selectSummon(sourceBanner, size) end)
 end
 
-local function editPity()
-    if launch or not action.Interactable then
-        targetBox.Text = tostring(threshold)
-        log("Stop Auto before editing Pity")
-        return false
-    end
-    local n = numberFrom(targetBox.Text)
-    if not n or n < 1 or n > 5000 then
-        targetBox.Text = tostring(threshold)
-        status("Enter Pity from 1 to 5000")
-        return false
-    end
-    threshold = n
-    targetBox.Text = tostring(n)
-    return true
-end
-targetBox.FocusLost:Connect(function()
-    if editPity() then layout(); savePreferences() end
-end)
-route.Activated:Connect(function()
-    if not editPity() then return end
-    switchOn = not switchOn
-    banner, quantity, batch = sourceBanner, sourceSize, "x" .. sourceSize
-    layout()
-    savePreferences()
-    status(switchOn and (sourceBanner .. " to " .. destination() .. " at " .. threshold) or "Pity switch off")
-end)
-
 action.Activated:Connect(function()
     if not action.Interactable then return end
     if not launch then
-        if switchOn and not editPity() then return end
         startLaunch(nil)
         if launch then rememberStart(true) end
     elseif cooldown > 0 then
@@ -1714,7 +1629,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.22")
+gui:SetAttribute("APLVersion","7.9.23")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -1800,7 +1715,6 @@ if restart == "1" or (restart == nil and autoDefault) then
     if cooldown > os.time() then
         launch = {}
         action.Text = "CANCEL COOLDOWN"
-        targetBox.TextEditable = false
         log("Cooldown restored")
     elseif previousStep == "active" then
         status("Checking previous Auto state")
@@ -1925,15 +1839,21 @@ do
     local function has(list,t)
         for _,r in ipairs(list) do if r.t==t then return true end end
     end
-    local function kitchen(list,hud)
-        for _,r in ipairs(list) do
-            if r.t=="KITCHEN" or r.t=="ห้องครัว" or r.t=="ครัว" then
-                local p=r.v.Parent
-                while p and p~=hud do
+    local function kitchen(list,screen)
+        -- BAG owns both the category strip and the recipe/inventory content.
+        for _,line in ipairs(list) do
+            if line.t=="KITCHEN" or line.t=="ครัว" or line.t=="ห้องครัว" then
+                local p=line.v.Parent
+                local fallback
+                while p and p~=screen and p.Name~="HUD" do
                     local sub=scanText(p)
-                    if has(sub,"FOOD BAG") and has(sub,"RECIPES") then return p,sub end
+                    if has(sub,"FOOD BAG") and has(sub,"RECIPES") then
+                        fallback=p
+                        if has(sub,"BAG") or has(sub,"กระเป๋า") then return p,sub end
+                    end
                     p=p.Parent
                 end
+                if fallback then return fallback,scanText(fallback) end
             end
         end
     end
@@ -2354,7 +2274,7 @@ end
         food.entered,food.bagAt=nil,nil
         food.closeSent=closeKitchen(root)
         food.opened,food.last,food.pending,food.cooked,food.maxAt,food.eaten=false,nil,nil,nil,nil,0
-        food.step,food.waitSince=nil,nil
+        food.step,food.waitSince,food.since=nil,nil,nil
         savePreferences()
         note(why.." / cooldown "..food.minutes.." min")
     end
@@ -2374,133 +2294,57 @@ end
         end
         if has(list,"NO FOOD ON") then return 0 end
     end
-    -- Follow visible navigation controls across sibling screens under RollBrawl.
-    -- Never send Heroes again just because the next screen has not loaded yet.
-    local aliases={
-        HEROES=1,HERO=1,["ฮีโร่"]=1,["ฮีโร"]=1,["วีรบุรุษ"]=1,
-        UPGRADE=2,UPGRADES=2,["อัปเกรด"]=2,["อัพเกรด"]=2,
-        KITCHEN=3,["ครัว"]=3,["ห้องครัว"]=3,
-    }
-    local stages={"Heroes","Upgrade","Kitchen","Recipes"}
     local function navKey(t)
         return t:upper():gsub("[%s_%-]+",""):gsub("[!>]+$","")
     end
-    local function navigateFood(root,all,hud)
-        local step=food.step or 1
-        local choices,score,ambiguous,blocked={},{},{},{}
-        -- Localized Heroes has two Upgrade buttons. Identify the navigation
-        -- row by adjacent tabs, never by a fixed screen coordinate.
-        local peers,upgradeLabels={},0
-        local marks={TEAM=1,["ทีม"]=1,GEAR=2,["เกียร์"]=2,INDEX=3,["ดัชนี"]=3,
-            DELETE=4,["ลบ"]=4}
-        for _,r in ipairs(all) do
-            local caption=navKey(r.t)
-            if aliases[caption]==2 then upgradeLabels=upgradeLabels+1 end
-            local mark=marks[caption]
-            if mark then
-                local ref=owner(r.v,root) or r.v
-                if ref.AbsolutePosition and ref.AbsoluteSize then
-                    local x,y=buttonCenter(ref)
-                    peers[#peers+1]={mark=mark,x=x,y=y}
+    local function foodTab(root,list,want)
+        local found
+        for _,r in ipairs(list) do
+            local t=r.t
+            if t==want or (want=="BAG" and t=="กระเป๋า")
+                or (want=="KITCHEN" and (t=="ครัว" or t=="ห้องครัว")) then
+                local b=owner(r.v,root)
+                if not b and r.v.Parent~=root and r.v.Parent.Name~="HUD" then
+                    local inner=openerInside(r.v.Parent)
+                    if inner and (textOf(inner)=="" or textOf(inner)==t) then b=inner end
+                end
+                if b and found and b~=found then return nil end
+                found=b or found
+            end
+        end
+        if found then return found end
+        for _,v in ipairs(root:GetDescendants()) do
+            if v:IsA("GuiButton") and isVisible(v) then
+                local key=navKey(v.Name):gsub("^TAB",""):gsub("TAB$",""):gsub("BUTTON$","")
+                if key==navKey(want) and textOf(v)=="" then
+                    if found and found~=v then return nil end
+                    found=v
                 end
             end
         end
-        local function upgradeRow(obj)
-            local x,y=buttonCenter(obj)
-            local aligned={}
-            for _,p in ipairs(peers) do
-                if math.abs(p.y-y)<=math.max(8,obj.AbsoluteSize.Y*0.55) then
-                    if p.mark==4 then return false end
-                    if (p.mark<3 and p.x<x) or (p.mark==3 and p.x>x) then aligned[p.mark]=true end
-                end
-            end
-            if aligned[2] and (aligned[1] or aligned[3]) then return true end
-            if aligned[1] and aligned[3] then return true end
-            if #peers>=2 then return false end
+        return found
+    end
+    local function navigateFood(screen,all,hud)
+        local now=os.clock()
+        if food.since and now-food.since>15 then
+            food.step,food.opened,food.since,food.last=nil,nil,nil,nil
+            food.nextAt=now+15
+            note("BAG / KITCHEN timeout • retry in 15s")
+            return
         end
-        local function offer(obj,n,weight)
-            if not n or n<step or not obj or not obj:IsA("GuiButton") or not isVisible(obj)
-                or not obj.Active or not obj.Interactable or obj.AbsoluteSize.X<8 or obj.AbsoluteSize.Y<8 then return end
-            local key=navKey(obj.Name)
-            local parent=navKey(obj.Parent.Name)
-            if n==2 then
-                -- Prefer navigation tabs over upgrade actions on individual hero cards.
-                local tab=key:find("TAB",1,true) or parent:find("TAB",1,true)
-                    or key:find("MENU",1,true) or parent:find("MENU",1,true)
-                local row=upgradeRow(obj)
-                if row==false or (not row and not tab and upgradeLabels>1) then return end
-                if row then tab=true; weight=weight+10 end
-                local group=obj.Parent
-                local heroPanel=false
-                while group and group~=root and group~=hud do
-                    local g=navKey(group.Name)
-                    if g:find("CARD",1,true) or g:find("PURCHASE",1,true) or g:find("SHOP",1,true)
-                        or g:find("DETAIL",1,true) or g:find("CONFIRM",1,true) then return end
-                    if g:find("HEROES",1,true) or g=="HERO" then heroPanel=true end
-                    group=group.Parent
-                end
-                if not tab and not heroPanel and (key~="UPGRADE" and key~="UPGRADES" and key~="UPGRADEBUTTON"
-                    and key~="BTNUPGRADE" and key~="UPGRADEBTN") then return end
-                if not tab and not heroPanel and step==1 and not has(all,"HEROES") then return end
-                for _,item in ipairs(scanText(obj)) do
-                    if item.t:find("%d") or item.t:find("COST",1,true) then return end
-                end
-                if tab then weight=weight+5 end
+        if food.step==3 then note("Waiting for RECIPES / FOOD BAG");return end
+        local tab=foodTab(screen,all,"KITCHEN")
+        if tab then
+            if send(tab,"Opening KITCHEN") then
+                food.step,food.opened,food.since=3,true,now
             end
-            local hit,cover=overButton(obj,buttonCenter(obj))
-            if not hit then blocked[n]=cover and cover.Name or "outside view"; return end
-            if not score[n] or weight>score[n] then
-                choices[n],score[n],ambiguous[n]=obj,weight,false
-            elseif weight==score[n] and choices[n]~=obj then ambiguous[n]=true end
+            return
         end
-        for _,r in ipairs(all) do
-            local n=aliases[navKey(r.t)]
-            if n and n>=step then
-                local obj=owner(r.v,root)
-                if obj then offer(obj,n,3)
-                elseif r.v.Parent~=hud and r.v.Parent~=root then
-                    local wrap=r.v.Parent
-                    local inner=openerInside(wrap)
-                    if inner and ((n==3 and (step==3 or has(all,"การตื่นรู้") or has(all,"AWAKENING"))
-                        and inner.Parent==wrap and (textOf(inner)=="" or aliases[navKey(textOf(inner))]==3))
-                        or inner:IsDescendantOf(r.v) or navKey(wrap.Name):find("TAB",1,true)
-                        or navKey(wrap.Name):find(navKey(r.t),1,true)) then
-                        offer(inner,n,2)
-                    end
-                end
-            end
-        end
-        for _,obj in ipairs(root:GetDescendants()) do
-            if obj:IsA("GuiButton") and isVisible(obj) then
-                local key=navKey(obj.Name)
-                local short=key:gsub("^TAB",""):gsub("^BTN",""):gsub("BUTTON$",""):gsub("BTN$",""):gsub("TAB$","")
-                local n=aliases[short]
-                if n and (textOf(obj)=="" or aliases[navKey(textOf(obj))]==n) then offer(obj,n,1) end
-            end
-        end
-        for n=3,step,-1 do
-            if ambiguous[n] then note("Multiple "..stages[n].." controls"); return end
-            if choices[n] then
-                if send(choices[n],"Opening "..stages[n]) then
-                    food.step,food.opened,food.since=n+1,true,os.clock()
-                    log("Food | "..stages[n].." > "..stages[n+1].." / "..choices[n].Name)
-                end
-                return
-            end
-            if blocked[n] then note(stages[n].." is covered by "..blocked[n]); return end
-        end
-        note("Waiting for "..stages[step])
-        if food.since and os.clock()-food.since>6 and food.reported~=step then
-            food.reported=step
-            local seen={}
-            for _,r in ipairs(all) do
-                if owner(r.v,root) and (r.t:find("UPGRAD",1,true) or r.t:find("KITCH",1,true)
-                    or r.t:find("HERO",1,true) or aliases[navKey(r.t)]) then
-                    seen[#seen+1]=r.v.Parent.Name.." / "..r.t:sub(1,36)
-                    if #seen==6 then break end
-                end
-            end
-            log("Food | Waiting for "..stages[step].." | "..table.concat(seen,", "))
+        if food.step==2 then note("Waiting for KITCHEN");return end
+        local direct=at(hud,"Menu","Tab_bag") or at(hud,"Menu","Tab_Bag")
+        local bag=direct and isVisible(direct) and openerInside(direct) or foodTab(hud,scanText(hud),"BAG")
+        if send(bag,"Opening BAG") then
+            food.step,food.opened,food.since=2,true,now
         end
     end
     -- Use the Rewards window containing all three tabs, never HUD-wide Claim buttons.
@@ -3124,29 +2968,33 @@ end
     end
     -- Require both the detail heading and a run-specific stat before starting.
     local function rushDetail(screen,list)
+        local detail,found=false,nil
         for _,line in ipairs(list) do
-            if matches(ui.modes[4][2],line.t) then
+            if matches(ui.modes[4][2],line.t) or line.t=="TAILED BEAST RUSH" then
                 local root=line.v.Parent
-                while root and root~=screen do
+                while root and root~=screen and root.Name~="HUD" do
                     local inside=scanText(root)
+                    local stats=has(inside,"TAILED BEAST RUSH")
                     for _,r in ipairs(inside) do
                         if r.t:find("BEST RUN",1,true) or r.t:find("การวิ่งที่ดีที่สุด",1,true)
-                            or r.t:match("^10%s*BOSSES$") or r.t:match("^10%s*บอส$") then
-                            local target
-                            for _,entry in ipairs(inside) do
-                                if matches(ui.modes[4][3],entry.t) or entry.t=="START BOSS RUSH" then
-                                    local b=rushButton(entry.v,root)
-                                    if b and target and target~=b then return true end
-                                    target=b or target
-                                end
+                            or r.t:match("^10%s*BOSSES$") or r.t:match("^10%s*บอส$") then stats=true end
+                    end
+                    if stats then
+                        detail=true
+                        for _,entry in ipairs(inside) do
+                            if matches({"START RUSH","START BOSS RUSH","เริ่มการเร่งด่วน","เริ่มการเร่ง"},entry.t) then
+                                local b=rushButton(entry.v,root)
+                                if b and found and found~=b then return true end
+                                found=b or found
                             end
-                            return true,target
                         end
+                        if found then break end
                     end
                     root=root.Parent
                 end
             end
         end
+        return detail,found
     end
     local solo=ui.solo
     solo.back.Activated:Connect(function()
@@ -3710,7 +3558,7 @@ end
                 end
                 return
             end
-            if req.tile then rushWait(req,"Waiting for Rush details / Best Run"); return end
+            if req.tile then rushWait(req,"Waiting for TAILED BEAST RUSH"); return end
             for _,entry in ipairs(list) do
                 local minutes=tonumber(entry.t:match("BEASTS ARE BACK IN%s*(%d+)%s*M"))
                 if minutes and minutes>0 and minutes<=60 and has(list,"BOSS RUSH") then
@@ -3777,7 +3625,7 @@ end
         end
         if sent and req.mode==ui.modes[4] then
             req.tile=true
-            ui.playNote.Text="Waiting for Boss Rush details"
+            ui.playNote.Text="Waiting for START RUSH"
             return
         end
         playDone(req.mode[1]..(sent and " • action sent" or " • blocked or disabled"))
@@ -4152,7 +4000,7 @@ end
                 food.last=nil
                 note((shortage or unavailable) and "Ingredients unavailable / checking bag" or "Craft timeout / checking bag")
             elseif bag or not row then
-                if not has(list,"COOK") then send(button(list,root,"RECIPES"),"RECIPES")
+                if not has(list,"COOK") then send(foodTab(root,list,"RECIPES"),"RECIPES")
                 else note("Find "..name.." in Kitchen") end
                 return
             elseif not max then
@@ -4194,11 +4042,11 @@ end
                 return
             end
         end
-        if not food.eat or stock==0 then rest(root,name.." x"..tostring(stock or 0)); return end
+        if not food.eat or (bag and stock==0) then rest(root,name.." x"..tostring(stock or 0)); return end
         if not bag then
             food.bagAt=food.bagAt or now
             if now-food.bagAt>=8 then rest(root,"Bag unavailable"); return end
-            send(button(list,root,"FOOD BAG"),"FOOD BAG")
+            send(foodTab(root,list,"FOOD BAG"),"FOOD BAG")
             return
         end
         local remaining=buffSeconds(list,sub,name)
@@ -4340,6 +4188,12 @@ task.defer(function()
         local roll = at(hud, "Roll", "panel")
         pcall(ui.syncVault,hud,roll)
         updateMeter(roll)
+        if ui.quote.Visible and hud then
+            local selected=at(roll,pages[banner],"Pull"..quantity)
+            local cost=selected and isVisible(selected) and blueGemQuote(hud,selected)
+            local quote=cost==0 and "FREE • one batch" or cost and (cost.." blue gems") or "Blue gems"
+            ui.quote.Text=banner:upper().."  /  "..batch.."   •   "..quote
+        end
         ui.gems.Text="Blue gems   "..(visibleText(at(hud,"Gems","BlueGems","Label")) or "--")
         if page=="Overview" then
                 ui.summary.Text=action.Text.."\n\n"..banner.."  /  "..batch.."\n\n"..pityMeter.Text.."\n\n"..dishes[food.index].."   ·   "..food.state.Text.."\n\n"..rewards.status.Text.."\n\n"..codes.status.Text
