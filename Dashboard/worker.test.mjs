@@ -65,3 +65,52 @@ test('dashboard client script parses',async()=>{
   assert.doesNotThrow(()=>new Function(html.split('<script>')[1].split('</script>')[0]));
 });
 
+test('new gear atlas uses the uploaded game artwork and preserves reference slot order', async()=>{
+  const html=await (await worker.fetch(request('/'),env)).text();
+  const atlas=html.match(/\.newGearIcon\{[^}]*data:image\/webp;base64,([A-Za-z0-9+/=]+)\)/)?.[1];
+  assert.ok(atlas,'embedded reference artwork must exist');
+  const bytes=Buffer.from(atlas,'base64');
+  assert.equal(bytes.toString('ascii',0,4),'RIFF');
+  assert.equal(bytes.toString('ascii',8,12),'WEBP');
+  assert.equal(bytes.length,12470);
+  const {createHash}=await import('node:crypto');
+  assert.equal(createHash('sha256').update(bytes).digest('hex'),'d4ff2f86c7094c24f16c8adeaa0834d172ebf1569c020dd792ad057f93b8c819');
+  const js=html.split('<script>')[1].split('</script>')[0];
+  const artSource=js.slice(js.indexOf('const newGearSlots='),js.indexOf('function allGear('));
+  const art=new Function('document',artSource+';return originalArt')({documentElement:{classList:{contains:()=>false}}});
+  for(const [slot,cell] of [[0,0],[8,1],[2,2],[17,3],[5,4],[6,5],[7,6],[9,7],[14,8],[15,9]]){
+    assert.match(art(slot),/class="newGearIcon"/);
+    assert.ok(art(slot).includes('data-reference-slot="'+slot+'"'));
+    assert.ok(art(slot).includes('background-position:'+(cell%5)*25+'% '+Math.floor(cell/5)*100+'%'));
+  }
+  assert.match(art(1),/class="gameIcon"/);
+  assert.doesNotMatch(art(1),/newGearIcon/);
+});
+test('new art respects existing manual matching and opt-out without changing live gear stats',async()=>{
+  const html=await (await worker.fetch(request('/'),env)).text();
+  const js=html.split('<script>')[1].split('</script>')[0];
+  const source=js.slice(js.indexOf('function matchReference('),js.indexOf('let optionsGear=[]'));
+  const storage=new Map([['gear-map-111','3'],['gear-seen-v2-222','5'],['gear-map-333','-1']]);
+  const match=new Function('window','localStorage',source+';return matchReference')({},{
+    getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v))
+  });
+  const original=[
+    {icon:'135171715005845',pct:84,level:7,rank:'A'},
+    {icon:'111',pct:79,level:4,rank:'B'},
+    {icon:'222',pct:56,level:3,rank:'C'},
+    {icon:'333',pct:63,level:2,rank:'B'},
+    {icon:'444',pct:40,level:0,rank:'C'}
+  ];
+  const accounts=[{name:'Player',gear:JSON.stringify({bag:{rows:original}})}];
+  assert.equal(match(accounts).length,10);
+  const rows=JSON.parse(accounts[0].gear).bag.rows;
+  assert.deepEqual(rows.map(r=>r.slot),[8,17,6,undefined,undefined]);
+  assert.equal(rows[1].source,'เลือกเอง');
+  for(let i=0;i<original.length;i++){
+    assert.equal(rows[i].pct,original[i].pct);
+    assert.equal(rows[i].level,original[i].level);
+    assert.equal(rows[i].rank,original[i].rank);
+  }
+  assert.equal(rows[3].item,undefined);
+  assert.equal(rows[4].item,undefined);
+});
