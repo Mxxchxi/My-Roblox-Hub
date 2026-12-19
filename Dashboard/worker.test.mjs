@@ -89,7 +89,7 @@ test('new gear atlas uses the uploaded game artwork and preserves reference slot
 test('new art respects existing manual matching and opt-out without changing live gear stats',async()=>{
   const html=await (await worker.fetch(request('/'),env)).text();
   const js=html.split('<script>')[1].split('</script>')[0];
-  const source=js.slice(js.indexOf('function matchReference('),js.indexOf('let optionsGear=[]'));
+  const source=js.slice(js.indexOf('function gearName('),js.indexOf('let optionsGear=[]'));
   const storage=new Map([['gear-map-111','3'],['gear-seen-v2-222','5'],['gear-map-333','-1']]);
   const match=new Function('window','localStorage',source+';return matchReference')({},{
     getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v))
@@ -116,7 +116,7 @@ test('new art respects existing manual matching and opt-out without changing liv
 });
 test('raid names resolve across accounts without overriding opt-outs or ambiguous IDs',async()=>{
   const html=await (await worker.fetch(request('/'),env)).text();
-  const source=html.slice(html.indexOf('function matchReference('),html.indexOf('let optionsGear=[]'));
+  const source=html.slice(html.indexOf('function gearName('),html.indexOf('let optionsGear=[]'));
   const match=new Function('window','localStorage',source+';return matchReference')({},{getItem:k=>k==='gear-map-3'?'-1':null});
   const account=rows=>({name:'Test',gear:JSON.stringify({bag:{rows}})});
   const accounts=[account([{item:'ARSENAL HORROR’S MAW'},{icon:'2',item:'Glacier Leash'},{icon:'3',item:'Frostfire Bow'},{icon:'4',item:'Arsenal Horror Heart'},{icon:'4',item:'Arsenal Horror Rifle'}]),account([{icon:'2'},{icon:'4'}])];
@@ -126,4 +126,13 @@ test('raid names resolve across accounts without overriding opt-outs or ambiguou
   assert.equal(a[2].noReference,true);
   assert.equal(a[4].rarity,'Mythic');
   assert.deepEqual(b.map(r=>r.slot),[27,undefined]);
+});
+test('legacy names, decorated names and Roblox asset URLs resolve to current artwork',async()=>{
+  const html=await (await worker.fetch(request('/'),env)).text();
+  const source=html.slice(html.indexOf('function gearName('),html.indexOf('let optionsGear=[]'));
+  const match=new Function('window','localStorage',source+';return matchReference')({},{getItem:()=>null});
+  const rows=[{item:'ปืนกระดูกสีแดง'},{item:'[Secret] Glacier Leash +5',icon:'rbxassetid://123'},{icon:'123:0:0'},{item:'Arsenal Horror Maw'}];
+  const accounts=[{name:'Player',gear:JSON.stringify({bag:{rows}})}];
+  match(accounts);
+  assert.deepEqual(JSON.parse(accounts[0].gear).bag.rows.map(r=>r.slot),[5,27,27,0]);
 });
