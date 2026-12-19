@@ -25,7 +25,7 @@ if type(getgenv) == "function" then
     if envOk and type(env) == "table" then environment = env end
 end
 local requestedRef = type(environment) == "table" and environment.MyRobloxHubRef or nil
-if autoStart or type(requestedRef) ~= "string" or not requestedRef:match("^[%w_%-/]+$") or requestedRef:find("..", 1, true) then
+if autoStart or mode == "main" or type(requestedRef) ~= "string" or not requestedRef:match("^[%w_%-/]+$") or requestedRef:find("..", 1, true) then
     requestedRef = "main"
 end
 local gui, label, copyButton
@@ -151,6 +151,26 @@ local ok, err = xpcall(function()
     stage = "SCRIPT_DOWNLOAD"
     status("Downloading " .. entry.script .. "...")
     local source = download(entry.script)
+    -- Keep a known working build when a CDN returns stale registry and script files.
+    local expectedVersion, previousUI
+    if requestedRef=="main" and entry.script=="Games/AnimePixelLegends.lua" then
+        stage="VERSION_CHECK"
+        local function versionOf(body)
+            local v=body:match('SetAttribute%("APLVersion",%s*"([%d%.]+)"%)')
+            if not v then return end
+            local a,b,c=v:match("^(%d+)%.(%d+)%.(%d+)$")
+            if a and (tonumber(a)>7 or tonumber(a)==7 and (tonumber(b)>9 or tonumber(b)==9 and tonumber(c)>=18)) then return v end
+        end
+        expectedVersion=versionOf(source)
+        if not expectedVersion then
+            status("Outdated APL source. Fetching verified V7.9.18...")
+            ref="6f33c671d9052247b60f3bd782f1416f0ac57190"
+            source=download(entry.script)
+            expectedVersion=versionOf(source)
+            assert(expectedVersion,"Old APL file returned twice. Previous UI left unchanged.")
+        end
+        previousUI=playerGui:FindFirstChild(entry.uiName)
+    end
     if entry.revisionPattern then
         local rev = tonumber(source:match(entry.revisionPattern))
         assert(rev and rev >= (entry.minRevision or 0), "Script revision check failed")
@@ -183,11 +203,15 @@ local ok, err = xpcall(function()
         assert(playerGui, "Cannot verify UI: PlayerGui unavailable")
         local mainUI = playerGui:FindFirstChild(entry.uiName)
         assert(mainUI, "Game script returned but expected UI is missing: " .. entry.uiName)
+        if expectedVersion then
+            assert(mainUI~=previousUI and mainUI:GetAttribute("APLVersion")==expectedVersion,
+                "APL UI did not switch to V"..expectedVersion)
+        end
         assert(mainUI:GetAttribute("StartupReady") ~= false,
             "Game script UI was created but startup failed. Read the STARTUP ERROR panel.")
     end
     stage = "READY"
-    status("Started " .. tostring(entry.name or game.PlaceId) .. " · " .. ref:sub(1, 7))
+    status("Started " .. tostring(entry.name or game.PlaceId) .. " · " .. ref:sub(1, 7) .. (expectedVersion and " · V"..expectedVersion or ""))
     if gui then
         local completed = gui
         task.delay(8, function()
