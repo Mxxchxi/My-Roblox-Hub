@@ -318,7 +318,7 @@ check('Stale APL build recovery, repeated stale='..tostring(stale),function()
         if url:find('Games/AnimePixelLegends.lua',1,true) then
             attempts=attempts+1
             if stale or attempts==1 then return 'error("Stale script was executed")' end
-            assert(url:find('4e91861c71f0139aff900275b7a4383a17310072',1,true))
+            assert(url:find('89b8a1eff9d11f911161d464c8058dcfe51f33ee',1,true))
         end
         return call(self,url)
     end
@@ -328,7 +328,7 @@ check('Stale APL build recovery, repeated stale='..tostring(stale),function()
     if stale then
         assert(current==old and f:loaderStatus():find('Old APL file',1,true),f:loaderStatus())
     else
-        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.19',f:loaderStatus())
+        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.20',f:loaderStatus())
     end
 end)
 end
@@ -1367,7 +1367,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.19 ready'))
+    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.20 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1416,7 +1416,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.19 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.20 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -1777,8 +1777,8 @@ end)
 check('Play shortcuts use matching cards and respect disabled controls',function()
     local cases={
         {'Story','ดำเนินเรื่องต่อ','ดำเนินการต่อ'},
-        {'Infinite','อินฟินิตี้','เล่นแบบไม่มีที่สิ้นสุด'},
-        {'Raid','RAIDS','VIEW BOSSES'},
+        {'Infinity','อินฟินิตี้','เล่นแบบไม่มีที่สิ้นสุด'},
+        {'VIEW BOSSES','RAIDS','VIEW BOSSES'},
         {'Boss Rush','BOSS RUSH','START A RUSH'},
         {'World Boss','บอสโลก','ต่อสู้'},
         {'DPS Dummy','หุ่นจำลอง DPS','ทดสอบ'},
@@ -1798,7 +1798,6 @@ check('Play shortcuts use matching cards and respect disabled controls',function
         f:boot()
         f:button('PLAY').Activated:Fire()
         f:button(case[1]).Activated:Fire()
-        if case[1]=='Raid' then f:button('VIEW BOSSES').Activated:Fire() end
         f:advance(90)
         assert(table.concat(f.clicks)==(case[4] and '' or 'Target'),case[1])
     end
@@ -1823,7 +1822,6 @@ check('Raid selects a Thai boss, confirms auto, starts solo once and restores se
     end
     f:boot()
     f:button('PLAY').Activated:Fire()
-    f:button('Raid').Activated:Fire()
     f:button('Twin Devils').Activated:Fire()
     f:button('AUTO RAID   OFF').Activated:Fire()
     f:button('-').Activated:Fire()
@@ -1831,7 +1829,6 @@ check('Raid selects a Thai boss, confirms auto, starts solo once and restores se
     assert(table.concat(f.clicks,',')=='Twin,Repeat,Solo',table.concat(f.clicks,','))
     local g=preferencesFixture(files)
     g:boot()
-    g:button('Raid').Activated:Fire()
     assert(g:button('AUTO RAID   ON') and #g.clicks==0)
 end)
 check('Auto Raid restores solo entry once on reload and never enters party',function()
@@ -1839,7 +1836,6 @@ check('Auto Raid restores solo entry once on reload and never enters party',func
     local f=preferencesFixture(files)
     f:boot()
     f:button('PLAY').Activated:Fire()
-    f:button('Raid').Activated:Fire()
     f:button('AUTO RAID   OFF').Activated:Fire()
     local g=preferencesFixture(files)
     local hud=g.roll.Parent.Parent
@@ -1864,7 +1860,6 @@ check('Auto Raid OFF cancels queued entry',function()
     f.foodButton(f.roll.Parent.Parent,'Tab_play','PLAY',120,700)
     f:boot()
     f:button('PLAY').Activated:Fire()
-    f:button('Raid').Activated:Fire()
     f:button('AUTO RAID   OFF').Activated:Fire()
     f:button('AUTO RAID   ON').Activated:Fire()
     f:advance(50)
@@ -1891,7 +1886,6 @@ check('Solo presses only the explicit solo control and ignores party or ambiguou
         end
         f:boot()
         f:button('PLAY').Activated:Fire()
-        f:button('Raid').Activated:Fire()
         f:button('AUTO RAID   OFF').Activated:Fire()
         f:advance(165)
         assert(table.concat(f.clicks)==(variant=='wrapped' and 'SoloHit' or ''),variant..table.concat(f.clicks))
@@ -1909,7 +1903,6 @@ check('Raid steps through Nightmare to Abyss and waits for each difficulty chang
     f.foodButton(root,'Solo','PLAY SOLO',450,790)
     f:boot()
     f:button('PLAY').Activated:Fire()
-    f:button('Raid').Activated:Fire()
     for _,v in ipairs({'KEEP','NORMAL','NIGHTMARE'}) do f:button('Difficulty   /   '..v).Activated:Fire() end
     f:button('AUTO RAID   OFF').Activated:Fire()
     f:advance(20)
@@ -1945,7 +1938,6 @@ check('Raid opens from Play, waits for matching boss and never starts the wrong 
         end
         f:boot()
         f:button('PLAY').Activated:Fire()
-        f:button('Raid').Activated:Fire()
         f:button('AUTO RAID   OFF').Activated:Fire()
         f:advance(190)
         assert(table.concat(f.clicks,',')==(confirm and 'Tile,Pick,Solo' or 'Tile,Pick'))
@@ -1974,6 +1966,80 @@ local function rushFixture(files,keepRush)
     f:boot()
     return f
 end
+for _,main in ipairs({'Raid Boss','Story','Infinity'}) do
+for _,result in ipairs({'RUSH CLEARED!','RUSH FAILED!'}) do
+check('Priority Rush then '..main..' / '..result,function()
+    local files={}
+    local f=rushFixture(files)
+    local hud=f.roll.Parent.Parent
+    local page=f.hub:FindFirstChild('AutoSummon'):FindFirstChild('PlayPage')
+    f:button('PLAY').Activated:Fire()
+    f:button('AUTO RUSH   OFF').Activated:Fire()
+    if main=='Story' then page:FindFirstChild('StoryStage').Text='2-5' end
+    f:button(main).Activated:Fire()
+    f:advance(45)
+    assert(table.concat(f.clicks,',')=='Tile,StartRush',table.concat(f.clicks,','))
+    local win=f.makeFood('Frame','Result',hud)
+    f.makeFood('TextLabel','Title',win,result)
+    f.foodButton(win,'Egg','HATCH EGG',730,740)
+    local exit=f.foodButton(win,'Exit','INFINITE',1300,740)
+    local root=f.makeFood('Frame','Destination',hud)
+    local start
+    if main=='Raid Boss' then
+        f.makeFood('TextLabel','Title',root,'ARSENAL HORROR')
+        f.makeFood('TextLabel','Difficulty',root,'DIFFICULTY')
+        f.foodButton(root,'Auto','AUTO RAID: ON',990,840)
+        start=f.foodButton(root,'Solo','PLAY SOLO',450,790)
+    elseif main=='Story' then
+        f.makeFood('TextLabel','Title',root,'STORY MODE')
+        f.makeFood('TextLabel','Selection',root,'2-5  BOSS')
+        start=f.foodButton(root,'Stage25','REPLAY',1450,850)
+    else
+        f.makeFood('TextLabel','Title',root,'INFINITE')
+        start=f.foodButton(root,'Endless','PLAY INFINITE',460,810)
+    end
+    root.Visible=false
+    local orig=f.env.firesignal
+    f.env.firesignal=function(event,...)
+        orig(event,...)
+        if event==exit.Activated then win.Visible=false;root.Visible=true end
+        if event==start.Activated then root.Visible=false end
+    end
+    f:advance(85)
+    assert(table.concat(f.clicks,',')=='Tile,StartRush,Exit,'..start.Name,main..' '..table.concat(f.clicks,',')..' '..page:FindFirstChild('PlayStatus').Text)
+    local g=preferencesFixture(files)
+    g:boot()
+    assert(g:button('STOP MAIN  •  '..main))
+end)
+end
+end
+check('Switching main modes during Rush restores only last choice, Wave is already Infinity',function()
+    local f=rushFixture({})
+    local hud=f.roll.Parent.Parent
+    f:button('PLAY').Activated:Fire()
+    f:button('AUTO RUSH   OFF').Activated:Fire()
+    f:button('Raid Boss').Activated:Fire()
+    f:advance(35)
+    f:button('Story').Activated:Fire()
+    f:button('Infinity').Activated:Fire()
+    assert(f:button('AUTO RAID   OFF'))
+    local result=f.makeFood('Frame','Result',hud)
+    f.makeFood('TextLabel','Title',result,'RUSH FAILED!')
+    local exit=f.foodButton(result,'Exit','INFINITE',1300,740)
+    f.foodButton(hud,'Tab_play','PLAY',120,700)
+    local orig=f.env.firesignal
+    f.env.firesignal=function(event,...)
+        orig(event,...)
+        if event==exit.Activated then
+            result.Visible=false
+            f.makeFood('TextLabel','Label',f.makeFood('Frame','panel',hud),'WAVE 1')
+        end
+    end
+    f:advance(140)
+    assert(table.concat(f.clicks,',')=='Tile,StartRush,Exit',table.concat(f.clicks,','))
+    f:button('STOP MAIN  •  Infinity').Activated:Fire()
+    assert(f:button('Select a main mode'))
+end)
 check('Own Sidebar does not block Rush, but an unrelated Sidebar still does',function()
     local f=rushFixture({})
     local old=f.pg.GetGuiObjectsAtPosition
@@ -2006,7 +2072,6 @@ check('Rush reads the 42 minute cooldown on the Play card and resumes solo',func
     f.foodButton(raids,'View','VIEW BOSSES',600,670)
     f:boot()
     f:button('PLAY').Activated:Fire()
-    f:button('Raid').Activated:Fire()
     f:button('AUTO RAID   OFF').Activated:Fire()
     f:button('< PLAY').Activated:Fire()
     f:button('AUTO RUSH   OFF').Activated:Fire()
@@ -2049,7 +2114,6 @@ check('Raid View Bosses goes directly to PlaySolo and starts an owned party',fun
         end
         f:boot()
         f:button('PLAY').Activated:Fire()
-        f:button('Raid').Activated:Fire()
         f:button('AUTO RAID   OFF').Activated:Fire()
         f:advance(30)
         if case=='delayed' then
