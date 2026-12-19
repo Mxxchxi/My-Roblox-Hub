@@ -458,7 +458,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.18"
+    title.Text = "APL   /   V7.9.19"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -688,7 +688,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.18 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.19 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1667,7 +1667,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.18")
+gui:SetAttribute("APLVersion","7.9.19")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -2664,30 +2664,71 @@ end
                 end
                 parent=parent.Parent
             end
-            if not rewardPress(obj) then req.reason="Locked or covered • "..key; return end
+            if not rewardPress(obj) then
+                local _,block=overButton(obj,buttonCenter(obj))
+                req.reason=key.." blocked • "..(block and block.Name or obj.Name)
+                ui.playNote.Text=req.reason
+                return
+            end
             req[key]=true
             req.reason="Waiting after "..key
             ui.playNote.Text="Story "..req.story.." • "..key
             log(ui.playNote.Text.." / "..obj.Name)
             req.untilAt=os.clock()+12
-            if key=="start" then req.sent=obj end
+            if key=="start" then req.sent=obj; st.hold=os.clock()+8; st.started=req.story end
         end
         local titles={"STORY","STORY MODE","STORY STAGES","SELECT STAGE","STAGE SELECT","SELECT CHAPTER","SELECT WORLD","เนื้อเรื่อง","โหมดเนื้อเรื่อง","เลือกด่าน","เลือกบท","เลือกโลก"}
+        -- The Story backdrop may itself be a GuiButton. Treat it as
+        -- a boundary, never as the owner of a title or a stage label.
         local function panel(screen,list)
+            local function inspect(node)
+                local sub=scanText(node)
+                local worlds,chapters,stages=0,0,0
+                for _,entry in ipairs(sub) do
+                    local t=entry.t
+                    if t:match("^WORLD %d+") or t:match("^โลก %d+") then worlds=worlds+1 end
+                    if t:match("^CHAPTER %d+") or t:match("^บทที่ %d+") or t:match("^บท %d+") then chapters=chapters+1 end
+                    if stageCode(t) then stages=stages+1 end
+                end
+                if worlds+chapters+stages>0 and (worlds+chapters>0 or stages>=2 or has(sub,"REPLAY") or has(sub,"เล่นซ้ำ")) then
+                    return node,sub
+                end
+            end
+            local direct=at(screen,"HUD","Story") or at(screen,"Story")
+            if direct and isVisible(direct) then
+                local root,sub=inspect(direct)
+                if root then st.modal=root;return root,sub end
+            end
             for _,line in ipairs(list) do
-                if matches(titles,line.t) and not owner(line.v,screen) then
+                if matches(titles,line.t) or line.t=="WORLD 1" or line.t=="โลก 1" then
                     local node=line.v.Parent
                     while node and node~=screen and node.Name~="HUD" do
-                        local sub=scanText(node)
-                        if has(sub,"RAIDS") or has(sub,"BOSS RUSH") or has(sub,"บอสรัช") then break end
-                        for _,entry in ipairs(sub) do
-                            if stageCode(entry.t) or entry.t:match("^WORLD %d+") or entry.t:match("^CHAPTER %d+")
-                                or entry.t:match("^บท %d+") or entry.t:match("^โลก %d+") then return node,sub end
-                        end
+                        local root,sub=inspect(node)
+                        if root and (node.Name=="Story" or has(sub,"STORY MODE") or has(sub,"โหมดเนื้อเรื่อง")
+                            or has(sub,"REPLAY") or has(sub,"เล่นซ้ำ")) then st.modal=root;return root,sub end
                         node=node.Parent
                     end
                 end
             end
+        end
+        function st.busy(hud,now)
+            if ui.request and ui.request.story then return true end
+            if st.modal and isVisible(st.modal) then return true end
+            st.modal=nil
+            if now<(st.hold or 0) then return true end
+            if st.started then
+                local title=rewardText(at(hud,"panel","Label"))
+                if title:find("STORY",1,true) or title:find("STAGE",1,true) or title:find("ด่าน",1,true)
+                    or stageCode(title)==st.started then return true end
+                st.started=nil
+            end
+            local direct=at(hud,"Story") or at(hud and hud.Parent,"Story")
+            if direct and isVisible(direct) and now>=(st.check or 0) then
+                st.check=now+0.6
+                panel(hud.Parent,{})
+                return st.modal~=nil
+            end
+            return false
         end
         function st.tick(req,screen,list)
             local target=req.story
@@ -2698,9 +2739,23 @@ end
             end
             local root,sub=panel(screen,list)
             if root then
+                if not req.detected then
+                    req.detected=true
+                    log("Story | Panel "..root.Name.." / "..#sub.." labels / World "..req.world.." • "..target)
+                end
                 local world=find(sub,root,function(t)
                     return t=="WORLD "..req.world or t=="โลก "..req.world
                 end)
+                if world and not req.worldPick then
+                    local alt=find(sub,root,function(t)
+                        return t=="WORLD "..(3-req.world) or t=="โลก "..(3-req.world)
+                    end)
+                    if alt and world.BackgroundColor3 and alt.BackgroundColor3 and world.BackgroundColor3.R
+                        and alt.BackgroundColor3.R and world.BackgroundColor3.R>alt.BackgroundColor3.R+0.15 then
+                        req.worldPick=true
+                        log("Story | World "..req.world.." already selected")
+                    end
+                end
                 if world and not req.worldPick then
                     for _,v in ipairs(world:GetDescendants()) do
                         if v.Name:lower():match("^lock") and isVisible(v) then
@@ -2726,7 +2781,7 @@ end
                         return t=="WORLD "..(3-req.world) or t=="โลก "..(3-req.world)
                     end)
                     if other and world.BackgroundColor3 and other.BackgroundColor3
-                        and other.BackgroundColor3.R>world.BackgroundColor3.R+0.15 then
+                        and other.BackgroundColor3.R and world.BackgroundColor3.R and other.BackgroundColor3.R>world.BackgroundColor3.R+0.15 then
                         req.reason="World selection unconfirmed";return
                     end
                 end
@@ -2936,7 +2991,7 @@ end
     function rush.queue(hud,now,busy)
         local left=remaining()
         rush.timer.Text=rush.phase==1 and "In Rush" or left>0 and string.format("min  %02d:%02d:%02d",math.floor(left/3600),math.floor(left/60)%60,left%60) or "min  •  Ready"
-        if not rush.on or busy or ui.request or not hud or now<(rush.poll or 0) then return end
+        if not rush.on or busy or ui.request or not hud or now<(rush.poll or 0) or ui.story.busy(hud,now) then return end
         rush.poll=now+0.45
         if inputBusy(true) then return end
         local screen=at(playerGui,"RollBrawl") or hud
@@ -2967,7 +3022,9 @@ end
         local inRaid=state:find("RAID BOSS",1,true) or state:find("บอสการบุกรุก",1,true)
         if rush.phase==2 then
             rush.exit,rush.seen=nil,nil
-            if inRaid then rush.phase=0; savePreferences(); return end
+            if inRaid or (ui.solo.repeatMode~=1 and not rush.resumeRaid) then
+                rush.phase=0; rush.resumeRaid=false; savePreferences(); return
+            end
             rush.retry=now+30
             ui.request={mode=ui.modes[3],solo=true,auto=true,restore=true,nextAt=0,untilAt=now+18}
             ui.solo.note.Text="Opening Play for Solo Raid"
@@ -3050,7 +3107,7 @@ end
         savePreferences()
     end)
     function solo.queue(hud,now,busy)
-        if solo.repeatMode~=1 or busy or not hud or ui.request then return end
+        if solo.repeatMode~=1 or busy or not hud or ui.request or ui.story.busy(hud,now) then return end
         if rush.on and (rush.phase~=0 or (remaining()==0 and now>=rush.retry)) then return end
         if launch and cooldown==0 and gui:GetAttribute("SummonStep") and not (launch.nextAt and now>=launch.nextAt) then return end
         if running(hud) or readResults(hud,true) or inputBusy(true) then return end
@@ -3239,6 +3296,19 @@ end
                 local t=ui.story.box.Text
                 target=ui.story.parse(t)
                 if not target and not t:match("^%s*$") then playDone("Use chapter-stage, e.g. 7-4"); return end
+                if target then
+                    local state=rewardText(at(playerGui,"RollBrawl","HUD","panel","Label"))
+                    if state:find("BOSS RUSH",1,true) or state:find("บอสรัช",1,true) then
+                        playDone("Finish Boss Rush first");return
+                    end
+                    if rush.phase==1 and (state:match("^WAVE %d+") or state:match("^คลื่น %d+")) then
+                        finishRush("previous Rush ended before Story")
+                    end
+                    if rush.phase==2 then rush.phase=0 end
+                    rush.resumeRaid=false
+                    rush.paused=nil
+                    ui.story.hold=os.clock()+3
+                end
                 ui.story.set(target)
             end
             ui.request={mode=mode,story=target,world=ui.story.world,untilAt=os.clock()+12,nextAt=0}
@@ -3302,8 +3372,17 @@ end
             end
             return
         end
-        if now>=req.untilAt or (not req.auto and (page~="Play" or compact or launch and cooldown==0)) then
+        if now>=req.untilAt or (not req.auto and ((not req.story and (page~="Play" or compact)) or launch and cooldown==0)) then
             if req.story then
+                local view=at(playerGui,"RollBrawl","HUD","Story") or at(playerGui,"RollBrawl","Story")
+                if view and isVisible(view) then
+                    local labels={}
+                    for _,entry in ipairs(scanText(view)) do
+                        if #labels>=8 then break end
+                        labels[#labels+1]=entry.t:sub(1,40)
+                    end
+                    log("Story | Visible labels • "..table.concat(labels," / "))
+                end
                 playDone("Story "..req.story.." • "..(req.reason or "Check stage list"))
             elseif req.solo and now>=req.untilAt then
                 playDone("Solo timeout • "..(solo.note.Text~="" and solo.note.Text or "waiting for Play menu"))
