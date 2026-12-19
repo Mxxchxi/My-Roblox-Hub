@@ -499,7 +499,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.26"
+    title.Text = "APL   /   V7.9.27"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -731,7 +731,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.26 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.27 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1642,7 +1642,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.26")
+gui:SetAttribute("APLVersion","7.9.27")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -3055,6 +3055,30 @@ end
         ui.playNote.Text="Waiting for Raid result buttons"
         return true
     end
+    -- Rush priority suspends solo.queue. Recover an already open Play panel
+    -- before either scheduler tries to pause RaidAutoFight under the overlay.
+    function ui.solo.recoverPlay(hud,now)
+        local r=ui.solo
+        if now<(r.menuPoll or 0) then return false end
+        r.menuPoll=now+1
+        if not r.raidTitle(rewardText(at(hud,"panel","Label"))) then return false end
+        local screen=at(playerGui,"RollBrawl")
+        if not screen then return false end
+        local entries=scanText(screen)
+        local back,card
+        for _,line in ipairs(entries) do
+            if matches(ui.modes[8][3],line.t) then back=true end
+            if matches(ui.modes[3][3],line.t) or matches(ui.modes[4][2],line.t)
+                or matches(ui.modes[1][2],line.t) then card=true end
+        end
+        if not (back and card) then return false end
+        r.menuPoll=now+12
+        ui.request={mode=ui.modes[3],solo=true,auto=true,closingPlay=true,
+            dismissOnly=true,nextAt=0,untilAt=now+7}
+        ui.playNote.Text="Raid • closing Play"
+        log("Raid | Play overlay detected • returning to battle")
+        return true
+    end
     function rush.queue(hud,now,busy)
         local left=remaining()
         rush.timer.Text=rush.phase==1 and "In Rush" or left>0 and string.format("min  %02d:%02d:%02d",math.floor(left/3600),math.floor(left/60)%60,left%60) or "min  •  Ready"
@@ -3128,6 +3152,7 @@ end
             return
         end
         if inRaid then
+            if ui.solo.recoverPlay(hud,now) then return end
             local auto=at(hud,"RaidAutoFight")
             local label=rewardText(at(auto,"Label")):gsub("%s","")
             if not rush.paused and (label=="AUTORAID:ON" or label=="การโจมตีอัตโนมัติ:เปิด") then
@@ -3243,6 +3268,7 @@ end
         local state=rewardText(at(hud,"panel","Label"))
         if state:find("BOSS RUSH",1,true) or state:find("บอสรัช",1,true) then return end
         if state:find("RAID BOSS",1,true) or state:find("บอสการบุกรุก",1,true) then
+            if ui.solo.recoverPlay(hud,now) then return end
             local toggle=at(hud,"RaidAutoFight")
             local text=rewardText(at(toggle,"Label")):gsub("%s","")
             if text=="AUTORAID:ON" or text=="การโจมตีอัตโนมัติ:เปิด" then
@@ -3674,18 +3700,30 @@ end
             if back or req.closingPlay then
                 local anchor
                 for _,line in ipairs(entries) do
-                    if matches(ui.modes[8][3],line.t) or matches(ui.modes[3][2],line.t) then anchor=line.v;break end
+                    if matches(ui.modes[8][3],line.t) then anchor=line.v;break end
+                    if matches(ui.modes[3][2],line.t) then anchor=line.v end
                 end
                 if back or anchor then
                     req.raidSeen=nil
                     req.closingPlay=true
+                    req.hiddenOnce=nil
                     if now>=req.untilAt then playDone("Solo | Play close unconfirmed");return end
                     if inputBusy(true) or now<(req.closeNext or 0) or (req.closeTries or 0)>=3 then return end
                     req.closeNext=now+1.5
                     req.closeTries=(req.closeTries or 0)+1
                     local target=playTarget(screen,entries,ui.modes[8])
                     if not target or req.closeTries==2 then target=ui.closeFor(screen,anchor) or target end
-                    if target then rewardPress(target) end
+                    local sent=target and rewardPress(target)
+                    log("Raid | Close Play "..req.closeTries.." • "..(sent and target.Name or "blocked / missing"))
+                    return
+                end
+                if req.dismissOnly then
+                    if not screen then
+                        if now>=req.untilAt then playDone("Raid | Play close unconfirmed") end
+                        return
+                    end
+                    if not req.hiddenOnce then req.hiddenOnce=true;return end
+                    playDone("Raid | Play closed • checking battle")
                     return
                 end
                 if not active then
