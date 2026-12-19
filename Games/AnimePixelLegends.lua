@@ -491,7 +491,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.23"
+    title.Text = "APL   /   V7.9.24"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -718,7 +718,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.23 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.24 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1629,7 +1629,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.23")
+gui:SetAttribute("APLVersion","7.9.24")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -1887,6 +1887,93 @@ do
         s=s:gsub("<.->",""):gsub("%s+"," "):match("^%s*(.-)%s*$")
         if #s>1 and #s<=120 and not s:match("^%d+$") then return s end
     end
+    -- Only canonical equipment names are learned. Never infer identity from rolls.
+    local aliases,learned={},{}
+    local mapFile=key.."_gear_names_v1.json"
+    local function normalizeGear(s)
+        if type(s)~="string" then return "" end
+        return (s:gsub("<.->",""):lower():gsub("%s*%+%d+%s*$",""):gsub("[^a-z0-9]",""))
+    end
+    for _,name in ipairs({
+        "Arsenal Horror's Maw","Arsenal Horror Rifle","Arsenal Horror Heart",
+        "Frostbite Katana","Staff of Seven Jewels","Fused Devil Scythe",
+        "Frostfire Bow","Twin Devil Claws","Twin Devil Mantle","Twin Soul Pendant","Glacier Leash"
+    }) do aliases[normalizeGear(name)]=name end
+    aliases.arsenalhorrormaw=aliases.arsenalhorrorsmaw
+    local function canonical(s)
+        local n=normalizeGear(s)
+        return aliases[n] or aliases[(n:gsub("^secret",""):gsub("^mythic",""):gsub("^limited",""))]
+    end
+    local function merge(a,b)
+        if a==false or b==false or (a and b and a~=b) then return false end
+        return a or b
+    end
+    local function gearLabel(v)
+        if not isVisible(v) then return end
+        local n=merge(canonical(v:GetAttribute("GearName")),canonical(v:GetAttribute("ItemName")))
+        n=merge(n,canonical(v.Name))
+        local txt=visibleText(v)
+        if txt then n=merge(n,merge(canonical(txt),canonical(v.Text))) end
+        return n
+    end
+    local dirty=false
+    local function learn(id,name)
+        if not id or name==nil then return end
+        local value=merge(learned[id],name)
+        if learned[id]==value then return end
+        learned[id],dirty=value,true
+        log("Vault | "..(value or "Conflicting gear names").." / "..id)
+    end
+    pcall(function()
+        local saved=game:GetService("HttpService"):JSONDecode(read(mapFile))
+        for id,name in pairs(saved) do
+            if type(id)=="string" and id:match("^%d+:0:0$") then
+                if name==false then learned[id]=false else learned[id]=canonical(name) end
+            end
+        end
+    end)
+    local function saveNames()
+        if not dirty or type(write)~="function" then return end
+        local ok=pcall(function() write(mapFile,game:GetService("HttpService"):JSONEncode(learned)) end)
+        if ok then dirty=false end
+    end
+    -- Constrain the portrait to the Equipment popup, away from raid drop tiles.
+    local function inspectEquipment(screen)
+        for _,title in ipairs(screen:GetDescendants()) do
+            local text=visibleText(title)
+            if text and (normalizeGear(title.Text)=="equipment" or normalizeGear(text)=="equipment" or text=="อุปกรณ์") then
+                local panel=title.Parent
+                while panel and panel~=screen do
+                    if panel:IsA("GuiObject") then
+                        local p,s=panel.AbsolutePosition,panel.AbsoluteSize
+                        local name,id,conflict,stats=nil,nil,false,false
+                        for _,v in ipairs(panel:GetDescendants()) do
+                            if v:IsA("GuiObject") and isVisible(v) and s.X>0 and s.Y>0 then
+                                local pos,size=v.AbsolutePosition,v.AbsoluteSize
+                                local x,y=(pos.X-p.X)/s.X,(pos.Y-p.Y)/s.Y
+                                local t=visibleText(v)
+                                if t and y>0.23 and (normalizeGear(v.Text):match("^stats") or normalizeGear(v.Text):match("^passive") or t:find("สถิติ",1,true)) then stats=true end
+                                if y>=0 and y<0.32 and x>=0.18 and t then name=merge(name,gearLabel(v)) end
+                                if x>=0 and x<0.22 and y>=0.04 and y<0.29 and size.X/s.X>=0.10 and size.X/s.X<=0.23 and math.abs(size.X-size.Y)<size.X*0.2 then
+                                    local k=imageKey(v)
+                                    local tag=v.Name:lower()
+                                    if k and k:match(":0:0$") and v.ImageRectSize.X==0 and v.ImageRectSize.Y==0 and not tag:find("frame") and not tag:find("border") and not tag:find("glow") and not tag:find("background") then
+                                        if id and id~=k then conflict=true end
+                                        id=k
+                                    end
+                                end
+                            end
+                        end
+                        if stats then
+                            if name and id and not conflict then learn(id,name) end
+                            return
+                        end
+                    end
+                    panel=panel.Parent
+                end
+            end
+        end
+    end
     local function readGear(screen)
         local header,count
         for _,o in ipairs(screen:GetDescendants()) do
@@ -1924,10 +2011,12 @@ do
                     row.rarity=cleanName(tile:GetAttribute("Rarity") or tile:GetAttribute("GearRarity"))
                     local size,pos=tile.AbsoluteSize,tile.AbsolutePosition
                     local best,iconScore=0,0
+                    local match=gearLabel(tile)
                     for _,v in ipairs(tile:GetDescendants()) do
                         local txt=(visibleText(v) or ""):gsub("<.->",""):gsub("%s","")
                         row.rank=row.rank or txt:match("^([A-Z][+]?)$")
                         row.level=row.level or tonumber(txt:match("^%+(%d+)$"))
+                        match=merge(match,gearLabel(v))
                         local tag=v.Name:lower()
                         if tag=="heroname" or tag=="fightername" or tag=="equippedby" then row.hero=row.hero or cleanName(txt) end
                         if tag=="geartype" or tag=="slottype" then row.kind=row.kind or cleanName(txt) end
@@ -1951,11 +2040,28 @@ do
                             end
                         end
                     end
-                    if row.rank then items[#items+1]=row end
+                    if row.rank then
+                        row.matched=match
+                        items[#items+1]=row
+                    end
                 end
             end
         end
         if #items~=count then return end
+        for _,r in ipairs(items) do learn(r.icon,r.matched) end
+        local named=0
+        for _,r in ipairs(items) do
+            if r.matched==false then
+                r.item=nil
+            elseif r.matched then
+                r.item=r.matched
+                named=named+1
+            elseif not r.item and learned[r.icon] then
+                r.item=learned[r.icon]
+                named=named+1
+            end
+            r.matched=nil
+        end
         local faces={}
         for _,r in ipairs(items) do if r.face then faces[r.face]=true end end
         local names={}
@@ -1977,7 +2083,7 @@ do
             end
         end
         for _,r in ipairs(items) do r.hero=r.hero or names[r.face] or nil end
-        return game:GetService("HttpService"):JSONEncode({count=count,rows=items})
+        return game:GetService("HttpService"):JSONEncode({count=count,rows=items}),named,count
     end
     local function sampleEggs(screen)
         local aliases={["BEAST EGG"]="Beast Egg",["PET EGG"]="Pet Egg",["ไข่สัตว์ร้าย"]="Beast Egg",["ไข่สัตว์เลี้ยง"]="Pet Egg"}
@@ -2013,11 +2119,14 @@ do
         if now<nextGear then return end
         nextGear=now+2
         sampleEggs(at(playerGui,"RollBrawl") or hud)
-        local value=readGear(at(playerGui,"RollBrawl") or hud)
+        local screen=at(playerGui,"RollBrawl") or hud
+        pcall(inspectEquipment,screen)
+        local value,named,count=readGear(screen)
+        saveNames()
         if value and value==candidate and value~=lastGear and #value<31000 then
             lastGear=value
             gearPending='{"at":'..os.time()..',"bag":'..value..'}'
-            log("Vault | Gear snapshot queued")
+            log("Vault | Gear snapshot queued / names "..named.."/"..count)
         end
         candidate=value
     end
