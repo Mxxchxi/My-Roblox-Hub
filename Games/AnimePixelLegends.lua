@@ -89,7 +89,7 @@ local function decode(raw)
     raw=raw:match("^(v1 %a+ %d+ %d %a+ [01] [01]) %d+ [01]$") or raw
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
-    if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Events" and tab ~= "Overview" and tab ~= "Settings" then return end
+    if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Crests" and tab ~= "Events" and tab ~= "Overview" and tab ~= "Settings" then return end
     return {itemMinutes=tonumber(minutesItems),lastItems=tonumber(lastItems),eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
@@ -231,6 +231,66 @@ local minimize = make("TextButton", "Minimize", launcher, "-")
 local restore = make("TextButton", "Restore", gui, "APL  +")
 local playPage = make("Frame", "PlayPage", launcher)
 ui.event={auto=saved.eventAuto or false,active=false,after=0}
+do
+    local c={buttons={},data={
+        {"Void Monarch","Secret","0.0005%","+30% HP   +25% ATK   +25% Special\n+15% Defense   +15% Speed   +20% Energy gain"},
+        {"Celestial Sovereign","Secret","0.0005%","+40% HP   +20% ATK   +20% Special\n+25% Defense   +10% Speed   +25% Energy gain"},
+        {"Drums of Liberation","Mythic","0.033333%","+30% ATK   +25% Speed   +10% Dodge chance"},
+        {"Twin Dragon Sovereign","Mythic","0.033333%","+40% Special   +30% Energy gain   +12% Crit chance"},
+        {"Moonlight Miracle","Mythic","0.033333%","+45% HP   +15% Defense   +5% Lifesteal"},
+        {"Eternal Dragon","Legendary","0.33333%","+30% HP   +10% Defense"},
+        {"Phoenix of Rebirth","Legendary","0.33333%","+20% ATK   +4% Lifesteal"},
+        {"Perfect Susanoo","Legendary","0.33333%","+25% ATK   +12% Defense"},
+    },selected=1}
+    ui.crest=c
+    c.tab=make("TextButton","CrestsTab",launcher,"CRESTS")
+    c.view=make("Frame","CrestsPage",launcher)
+    place(c.view,146,56,640,378)
+    local function field(kind,key,text,x,y,w,h)
+        local v=make(kind,key,c.view,text)
+        place(v,x,y,w,h)
+        if kind=="TextBox" then v.ClearTextOnFocus=false end
+        return v
+    end
+    local function label(k,t,x,y,w,h)return field("TextLabel",k,t,x,y,w,h) end
+    local function btn(k,t,x,y,w,h)return field("TextButton",k,t,x,y,w,h) end
+    label("Targets","TARGET CREST   /   1 TOKEN PER ROLL",10,5,300,25)
+    for i,row in ipairs(c.data) do
+        local b=btn("Target"..i,row[1].."  ·  "..row[2],10,34+(i-1)*42,300,36)
+        c.buttons[i]=b
+        b.Activated:Connect(function() if not c.run then c.selected=i;c.paint() end end)
+    end
+    label("HeroTitle","HERO   /   Open Heroes > Crests and hide odds",325,5,305,25)
+    c.prev=btn("Previous","<",325,34,35,36)
+    c.hero=field("TextBox","Hero","",365,34,225,36)
+    c.hero.PlaceholderText="Exact hero name"
+    c.next=btn("Next",">",595,34,35,36)
+    c.read=btn("UseHero","USE CURRENT HERO",325,77,305,30)
+    c.name=label("TargetName","",325,112,305,26)
+    c.stats=label("Stats","",325,138,305,51)
+    label("Rates","Secret 0.001%   ·   Mythic 0.1%   ·   Legendary 1%",325,189,305,24)
+    label("Limit","Max rolls   /   1–10,000",325,218,195,32)
+    c.limit=field("TextBox","MaxRolls","1",525,218,105,32)
+    c.start=btn("Start","START",325,258,305,38)
+    c.note=label("Status","Turn game Auto and Auto Skip OFF.\nReview target or Secret before equipping.",325,300,305,68)
+    function c.paint()
+        local row=c.data[c.selected]
+        c.name.Text=row[1].."   ·   "..row[3]
+        c.stats.Text=row[4]
+        local skin=styles[styleIndex]
+        c.view.BackgroundColor3=skin[3]
+        local colors={Secret=rgb(204,175,255),Mythic=rgb(255,115,147),Legendary=rgb(255,210,100)}
+        for i,b in ipairs(c.buttons) do
+            local color=colors[c.data[i][2]]
+            b.BackgroundColor3=i==c.selected and color or skin[4]
+            b.TextColor3=i==c.selected and rgb(19,21,31) or color
+        end
+        c.name.TextColor3=colors[row[2]]
+        c.start.Text=c.run and "STOP  /  "..c.run.used.." of "..c.run.limit or "START"
+        c.start.BackgroundColor3=c.run and rgb(255,124,133) or skin[5]
+        c.start.TextColor3=rgb(18,20,32)
+    end
+end
 ui.event.tab=make("TextButton","EventsTab",launcher,"EVENTS")
 ui.event.view=make("Frame","EventsPage",launcher)
 ui.event.title=make("TextLabel","EventTitle",ui.event.view,"PIXELMAS  /  RAID")
@@ -371,7 +431,7 @@ do
     ui.minutesLabel=label(ui.solo.view,"Interval","Cooldown (min)",14,309,110)
     ui.minutesLabel.TextSize=11
     function ui.arrange(active,skin)
-        local wide=active=="Play"
+        local wide=active=="Play" or active=="Crests"
         ui.header.Visible=wide
         local width,height=wide and 800 or 516,wide and 448 or 366
         local vp=workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
@@ -396,16 +456,16 @@ do
             v.TextColor3=styleIndex==1 and rgb(163,168,183) or skin[6]
         end
         ui.accent.BackgroundColor3=skin[5]
-        for i,v in ipairs({ui.home,summonTab,playTab,ui.event.tab,food.tab,rewards.tab,toggle,ui.settings}) do
-            local y=80+(i-1)*(wide and 43 or 31)
-            place(v,8,y,116,30)
+        for i,v in ipairs({ui.home,summonTab,playTab,ui.crest.tab,ui.event.tab,food.tab,rewards.tab,toggle,ui.settings}) do
+            local y=80+(i-1)*(wide and 38 or 27)
+            place(v,8,y,116,wide and 30 or 26)
             local selected=(v==toggle and logOpen) or v.Name==active.."Tab"
             v.BackgroundTransparency=selected and 0 or 1
             v.BackgroundColor3=skin[4]
             v.TextColor3=selected and skin[5] or (styleIndex==1 and rgb(166,170,184) or skin[6])
             if selected then place(ui.accent,8,y+6,3,18) end
         end
-        if not wide then return end
+        if active~="Play" then return end
         local r=ui.solo
         playPage.ZIndex=2
         for button,parts in pairs(ui.switches) do
@@ -499,7 +559,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.27"
+    title.Text = "APL   /   V7.9.28"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -542,7 +602,7 @@ local function layout()
         place(item,164,90+i*39,320,34)
     end
     place(panel,174,73,300,260)
-    for i,t in ipairs({ui.home,summonTab,playTab,ui.event.tab,food.tab,rewards.tab,toggle,ui.settings}) do
+    for i,t in ipairs({ui.home,summonTab,playTab,ui.crest.tab,ui.event.tab,food.tab,rewards.tab,toggle,ui.settings}) do
         place(t,10,52+(i-1)*35,112,31)
         t.BackgroundTransparency=0.65
         if t.Name==activePage.."Tab" or (t==toggle and panel.Visible) then
@@ -627,6 +687,8 @@ local function layout()
     end
     place(notice,160,252,328,44)
     place(action,160,300,328,40)
+    ui.crest.view.Visible=activePage=="Crests"
+    ui.crest.paint()
     ui.arrange(activePage,skin)
 end
 local history, offset, started = {}, 0, os.clock()
@@ -731,7 +793,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.27 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.28 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1631,6 +1693,7 @@ local function navigate(target, minimized, keepLog)
     refreshPlay()
     if panel.Visible then renderLog() end
 end
+ui.crest.tab.Activated:Connect(function() navigate("Crests",false) end)
 ui.event.tab.Activated:Connect(function() navigate("Events",false) end)
 rewards.tab.Activated:Connect(function() navigate("Rewards",false) end)
 ui.home.Activated:Connect(function() navigate("Overview",false) end)
@@ -1642,7 +1705,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.27")
+gui:SetAttribute("APLVersion","7.9.28")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -2549,6 +2612,185 @@ end
         if not obj or not obj:IsA("GuiButton") or not obj.Active or not obj.Interactable or not isVisible(obj)
             or obj.AbsoluteSize.X<8 or obj.AbsoluteSize.Y<8 or not overButton(obj,buttonCenter(obj)) then return false end
         return pcall(firesignal,obj.Activated,nil,1)
+    end
+    do
+        local c=ui.crest
+        local catalog={}
+        for _,row in ipairs(c.data) do catalog[row[1]:upper()]=row[2] end
+        local function norm(t)return t:upper():gsub("%s+"," "):match("^%s*(.-)%s*$") end
+        local function finish(msg)
+            c.run=nil
+            c.note.Text=msg
+            c.paint()
+            log("Crests | "..msg)
+        end
+        local function center(v)
+            return v.AbsolutePosition.X+v.AbsoluteSize.X/2,v.AbsolutePosition.Y+v.AbsoluteSize.Y/2
+        end
+        -- Read the hero between the token heading and current crest, never from the odds grid.
+        local function read(entries)
+            local screen=at(playerGui,"RollBrawl")
+            if not screen then return end
+            local all=entries or scanText(screen)
+            local roll=button(all,screen,"REROLL CREST","ROLL CREST")
+            if not roll then return end
+            local root=roll.Parent
+            while root and root~=screen and root.Name~="HUD" do
+                local list=scanText(root)
+                if has(list,"CREST TOKENS") then
+                    local rx,ry=center(roll)
+                    local ty,hero,hy,stock,current
+                    for _,v in ipairs(list) do
+                        if v.t=="CREST TOKENS" then ty=select(2,center(v.v)) end
+                    end
+                    if not ty or ry<=ty then return end
+                    for _,v in ipairs(list) do
+                        local x,y=center(v.v)
+                        local t=v.t
+                        local q=t:gsub(",",""):match("^X?%s*(%d+)$")
+                        if q and y<ty and ty-y<(ry-ty)*0.25 and x<rx+roll.AbsoluteSize.X/2 then stock=tonumber(q) end
+                        if y>ty and y<ty+(ry-ty)*0.23 and t:find("%a") and not owner(v.v,root)
+                            and not t:find("ODDS",1,true) and not catalog[t] and not t:find("CREST",1,true) then
+                            if not hy or y<hy then hero,hy=t,y end
+                        end
+                        if catalog[t] and y>ty and y<ry and x>rx then current=t end
+                    end
+                    local panel=root
+                    while panel and panel~=screen and panel.Name~="HUD" do
+                        local items=scanText(panel)
+                        if has(items,"CRESTS") and (has(items,"TEAM") or has(items,"AWAKEN")) then
+                            local heroes,seen={},{}
+                            for _,v in ipairs(items) do
+                                local name=v.t
+                                local b=owner(v.v,panel)
+                                if b and not v.v:IsDescendantOf(root) and not seen[name] and not catalog[name]
+                                    and name:match("^[A-Z][A-Z '%-%.]+$") and #name>2
+                                    and not ({TEAM=true,GEAR=true,CRESTS=true,AWAKEN=true,HEROES=true,ALL=true,LOCKED=true})[name] then
+                                    seen[name]=true
+                                    heroes[#heroes+1]=name
+                                end
+                            end
+                            return {screen=screen,all=all,roll=roll,hero=hero,stock=stock,current=current,
+                                heroes=heroes,panel=panel,items=items,odds=has(items,"HIDE ODDS")}
+                        end
+                        panel=panel.Parent
+                    end
+                    return
+                end
+                root=root.Parent
+            end
+        end
+        local function choose(delta)
+            if c.run then return end
+            local v=read()
+            if not v then return finish("Open Heroes > Crests in game first") end
+            if delta==0 then
+                if not v.hero then return finish("Cannot verify hero name") end
+                c.hero.Text=v.hero
+            else
+                if v.odds or #v.heroes==0 then return finish("Hide odds or select hero in game, then USE CURRENT HERO") end
+                local i=delta==1 and 0 or 1
+                for j,name in ipairs(v.heroes) do if name==norm(c.hero.Text) then i=j end end
+                c.hero.Text=v.heroes[(i-1+delta)%#v.heroes+1]
+            end
+            c.note.Text="Active: "..(v.hero or "?").."  /  Tokens: "..(v.stock or "?").."\nTurn off game Auto and Auto Skip"
+        end
+        c.prev.Activated:Connect(function()choose(-1)end)
+        c.next.Activated:Connect(function()choose(1)end)
+        c.read.Activated:Connect(function()choose(0)end)
+        c.start.Activated:Connect(function()
+            if c.run then return finish("Stopped • check any pending roll") end
+            local limit=tonumber(c.limit.Text)
+            if not limit or limit%1~=0 or limit<1 or limit>10000 then return finish("Enter 1–10,000 rolls") end
+            local hero=norm(c.hero.Text)
+            if hero=="" then return finish("Choose a hero first") end
+            if ui.request or launch or rewards.run or food.entered or food.opened or food.pending or ui.checkingItems then
+                return finish("Busy • finish current action first")
+            end
+            c.run={hero=hero,target=c.data[c.selected][1]:upper(),used=0,limit=limit,phase="select",nextAt=os.clock()+0.3,deadline=os.clock()+12}
+            c.note.Text="Checking "..hero
+            c.paint()
+        end)
+        -- Only compare results within the common confirmation dialog. Never read the odds list.
+        local function result(keep,equip,screen,r)
+            local p=keep.Parent
+            while p and p~=screen and p.Name~="HUD" do
+                if equip:IsDescendantOf(p) then
+                    local list=scanText(p)
+                    if has(list,"CREST TOKENS") or has(list,"REROLL CREST") then return end
+                    local found,low
+                    for _,line in ipairs(list) do
+                        local t=line.t
+                        if t==r.target or catalog[t]=="Secret" or t:match("^SECRET") then return "review",t end
+                        if catalog[t] and t~=r.old then found=t end
+                        if t=="COMMON" or t=="EPIC" or t=="COMMON CREST" or t=="EPIC CREST" then low=true end
+                    end
+                    if found or low then return "skip",found or "Common / Epic" end
+                    return
+                end
+                p=p.Parent
+            end
+        end
+        function c.tick(now)
+            local r=c.run
+            if not r then return end
+            if launch or ui.request or page~="Crests" or logOpen or compact or norm(c.hero.Text)~=r.hero or tonumber(c.limit.Text)~=r.limit then return finish("Stopped • selection or page changed") end
+            if now<r.nextAt then return end
+            r.nextAt=now+0.45
+            if now>r.deadline then return finish("No confirmation • check result in game") end
+            if inputBusy(true) then return end
+            local screen=at(playerGui,"RollBrawl")
+            if not screen then return end
+            local all=scanText(screen)
+            local keep=button(all,screen,"KEEP OLD","KEEP OLD CREST")
+            local equip=button(all,screen,"EQUIP NEW","EQUIP NEW CREST")
+            if keep or equip then
+                if r.phase=="kept" then return end
+                if r.phase~="result" then return finish("Resolve existing roll in game first") end
+                if not keep or not equip then return end
+                local action,name=result(keep,equip,screen,r)
+                if action=="review" then return finish(name.." • review and EQUIP NEW in game") end
+                if action~="skip" then return finish("Unknown result • review in game") end
+                -- Wait for the comparison to settle before discarding a roll.
+                if r.seen~=name or r.keep~=keep then r.seen,r.keep=name,keep;return end
+                if r.used>=r.limit then return finish("Limit reached • review last roll") end
+                if not rewardPress(keep) then return finish("KEEP OLD blocked") end
+                r.phase="kept"
+                r.deadline=now+6
+                return
+            end
+            if r.phase=="result" then return end
+            local v=read(all)
+            if not v or not v.hero then return finish("Open Heroes > Crests • cannot verify hero") end
+            if v.odds then return finish("Press HIDE ODDS in game") end
+            if has(v.items,"STOP AUTO") or has(v.items,"AUTO: ON") or has(v.items,"AUTO ON") then return finish("Stop game Auto first") end
+            if v.hero~=r.hero then
+                if r.phase=="switch" then return end
+                if r.phase~="select" then return finish("Hero changed • stopped") end
+                local b=button(v.items,v.panel,r.hero)
+                if not b or not rewardPress(b) then return finish("Select hero in game then USE CURRENT HERO") end
+                r.phase="switch"
+                return
+            end
+            if v.current==r.target or catalog[v.current]=="Secret" then return finish("Already equipped • "..v.current) end
+            if not v.stock or v.stock<1 then return finish("No tokens or unreadable balance") end
+            if r.phase=="kept" then
+                if v.stock==r.before then return end
+                if v.stock~=r.before-1 then return finish("Balance changed • stopped") end
+            end
+            if r.used>=r.limit then return finish("Limit reached") end
+            if r.phase=="switch" then
+                r.phase="verify"
+                return
+            end
+            if not rewardPress(v.roll) then return finish("Reroll blocked • check game panel") end
+            r.seen,r.keep=nil,nil
+            r.old,r.before,r.phase,r.deadline=v.current,v.stock,"result",now+10
+            r.used=r.used+1
+            c.note.Text=r.hero.." • "..r.used.." / "..r.limit.."\nWaiting for result"
+            c.paint()
+        end
+        function c.stop()finish("Stopped • check Crests panel")end
     end
     do
     local speedButton, speedRetry, probing, capped
@@ -4397,10 +4639,15 @@ task.defer(function()
             if due and launch then retryKitchen=now+60 end
             kitchenUntil,closingRoll=nil,nil
         end
-        local checking=ui.idleInventory(hud,now,ready and not waiting and not ui.request and not rewards.run
+        local checking=ui.crest.run~=nil or ui.idleInventory(hud,now,ready and not waiting and not ui.request and not rewards.run
             and not kitchenUntil and not due and not food.entered and not food.opened and not food.pending
             and (not launch or (cooldown>os.time()+25 and not launch.closeUntil))
             and not (ui.rush.on and ui.rush.phase~=0) and not ui.rush.resumeRaid and now>=(ui.rush.reserve or 0))
+        ui.checkingItems=checking and not ui.crest.run
+        if ui.crest.run then
+            local ok,err=pcall(ui.crest.tick,now)
+            if not ok then ui.crest.stop();log("Crests | "..tostring(err)) end
+        end
         if not checking then
         if ready and not waiting then
             local busy=rewards.run or kitchenUntil or food.entered or food.opened or food.pending or (launch and launch.closeUntil)
