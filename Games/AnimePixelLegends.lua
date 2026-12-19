@@ -448,7 +448,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.16"
+    title.Text = "APL   /   V7.9.17"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -678,7 +678,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.16 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.17 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -2744,22 +2744,42 @@ end
             local pick=find(list,screen,function(t)
                 return matches({"SELECT STAGE","STAGE SELECT","VIEW STAGES","CHANGE STAGE","เลือกด่าน","เปลี่ยนด่าน","STORY","STORY MODE","เนื้อเรื่อง"},t)
             end)
-            local resumeButton=playTarget(screen,list,ui.modes[1])
-            if pick and pick~=resumeButton then press(req,pick,"selector");return end
-            if resumeButton then
-                local node=resumeButton.Parent
-                while node and node~=screen and node.Name~="HUD" do
-                    local lines=scanText(node)
-                    if has(lines,"RAIDS") or has(lines,"BOSS RUSH") or has(lines,"บอสรัช") then break end
-                    local banner=find(lines,screen,function(t)
-                        return t=="CONTINUE STORY" or t=="ดำเนินเรื่องต่อ"
-                    end)
-                    if banner and banner~=resumeButton then press(req,banner,"selector");return end
-                    node=node.Parent
+            if req.selector then
+                req.reason="Continue sent • waiting for Story Mode"
+                ui.playNote.Text=req.reason
+                return
+            end
+            local go=playTarget(screen,list,ui.modes[1])
+            if pick and pick~=go then press(req,pick,"selector");return end
+            local storyTitle=has(list,"CONTINUE STORY") or has(list,"ดำเนินเรื่องต่อ")
+            if storyTitle then
+                -- Some layouts keep the title and action in separate frames.
+                local action,ambiguous
+                for _,line in ipairs(list) do
+                    if line.t=="CONTINUE" or line.t=="ดำเนินการต่อ" then
+                        local obj=rushButton(line.v,screen)
+                        if obj and action and action~=obj then ambiguous=true end
+                        action=obj or action
+                    end
                 end
-                req.reason="Open Story Mode"
-                ui.playNote.Text=req.reason.." • "..target
-            elseif not req.selector then press(req,playOpener(screen,list),"opened") end
+                if action and not ambiguous then go=action end
+                if not go or ambiguous then
+                    req.reason="Continue missing or ambiguous"
+                    ui.playNote.Text=req.reason
+                    return
+                end
+            end
+            if go then
+                press(req,go,"selector")
+                if not req.selector then ui.playNote.Text=req.reason or "Checking Continue" end
+                return
+            end
+            if req.opened or has(list,"BOSS RUSH") or has(list,"บอสรัช") then
+                req.reason="Waiting for Continue Story"
+                ui.playNote.Text=req.reason
+                return
+            end
+            press(req,playOpener(screen,list),"opened")
         end
     end
     local rush=ui.rush
