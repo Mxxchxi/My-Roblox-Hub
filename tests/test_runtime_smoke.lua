@@ -318,7 +318,7 @@ check('Stale APL build recovery, repeated stale='..tostring(stale),function()
         if url:find('Games/AnimePixelLegends.lua',1,true) then
             attempts=attempts+1
             if stale or attempts==1 then return 'error("Stale script was executed")' end
-            assert(url:find('0d74f90fe870aea23e7c6dda9d36723f983d7283',1,true))
+            assert(url:find('e6e63cfd7337470c746c13e3422caf7ca894cfaf',1,true))
         end
         return call(self,url)
     end
@@ -328,7 +328,7 @@ check('Stale APL build recovery, repeated stale='..tostring(stale),function()
     if stale then
         assert(current==old and f:loaderStatus():find('Old APL file',1,true),f:loaderStatus())
     else
-        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.22',f:loaderStatus())
+        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.23',f:loaderStatus())
     end
 end)
 end
@@ -728,123 +728,94 @@ local function kitchenFixture(files)
     f.bagTab=bag
     return f
 end
-check('Food opens Heroes then Upgrade then Kitchen',function()
+for _,mode in ipairs({'craft','eat','both','thai','delayed'}) do
+check('BAG > KITCHEN routes '..mode..' without Heroes or Upgrade',function()
     local f=kitchenFixture()
     local hud=f.kitchen.Parent
-    local heroes=f.foodButton(hud,'Heroes','HEROES',745,90)
-    local upgrade=f.foodButton(hud,'Upgrade','UPGRADE',845,90)
-    local open=f.foodButton(hud,'Kitchen','KITCHEN',945,90)
-    f.kitchen.Visible,upgrade.Visible,open.Visible=false,false,false
+    local menu=f.makeFood('Frame','Menu',hud)
+    local open=f.foodButton(menu,'Tab_bag',mode=='thai' and 'กระเป๋า' or 'BAG',745,90)
+    f.foodButton(menu,'Heroes','HEROES',845,90)
+    f.foodButton(hud,'Upgrade','UPGRADE',900,500)
+    local panel=f.makeFood('Frame','BagPanel',hud.Parent)
+    f.makeFood('TextLabel','Header',panel,'BAG')
+    local strip=f.makeFood('Frame','Categories',panel)
+    local tab=f.foodButton(strip,'Hit',mode=='thai' and 'ห้องครัว' or 'KITCHEN',945,90)
+    tab.caption.Parent=strip
+    tab.caption.Active=false
+    tab.caption.BackgroundTransparency=1
+    f.kitchen.Parent=panel
+    f.kitchen:FindFirstChild('Title').Visible=false
+    panel.Visible,f.kitchen.Visible=false,false
+    if mode=='eat' then f.qty.Text='x1 IN BAG';f.stock.Text='IN BAG: 1'
+    else
+        f.kitchen:FindFirstChild('Cards').Visible=false
+        f.kitchen:FindFirstChild('Info').Visible=false
+    end
     local orig=f.env.firesignal
     f.env.firesignal=function(ev,...)
         orig(ev,...)
-        if ev==heroes.Activated then upgrade.Visible=true
-        elseif ev==upgrade.Activated then open.Visible=true
-        elseif ev==open.Activated then f.kitchen.Visible=true end
+        if ev==open.Activated and mode~='delayed' then panel.Visible=true
+        elseif ev==tab.Activated then f.kitchen.Visible=true end
     end
     f:boot()
     f:button('FOOD').Activated:Fire()
-    f:button('AUTO CRAFT   OFF').Activated:Fire()
-    f:advance(125)
-    assert(table.concat(f.clicks,',')=='Heroes,Upgrade,Kitchen,Fish,Max,Cook',table.concat(f.clicks,','))
-end)
-check('both food switches retain navigation when Heroes disappears and Upgrade loads late',function()
-    for _,variant in ipairs({'label','sibling','named','thai','generic'}) do
-        local f=kitchenFixture()
-        local hud=f.kitchen.Parent
-        local heroes=f.foodButton(hud,'Tab_heroes','HEROES',745,90)
-        local panel=f.makeFood('Frame','HeroesPanel',hud.Parent)
-        local tab=f.makeFood('Frame','Tabs',panel)
-        local upgrade=f.foodButton(tab,variant=='named' and 'Tab_upgrades' or 'tab_off','UPGRADE',845,90)
-        if variant=='generic' then tab.Name='Frame'; upgrade.Name='Button' end
-        if variant=='sibling' then upgrade.caption.Parent=tab; upgrade.caption.Active=false; upgrade.caption.BackgroundTransparency=1 end
-        if variant=='named' then upgrade.caption.Text='' end
-        if variant=='thai' then upgrade.caption.Text='อัปเกรด' end
-        local open=f.foodButton(panel,'Kitchen','KITCHEN',945,90)
-        f.kitchen.Visible,panel.Visible,open.Visible=false,false,false
-        local orig=f.env.firesignal
-        f.env.firesignal=function(ev,...)
-            orig(ev,...)
-            if ev==heroes.Activated then heroes.Visible=false
-            elseif ev==upgrade.Activated then open.Visible=true; tab.Visible=false
-            elseif ev==open.Activated then f.kitchen.Visible=true; panel.Visible=false end
-        end
-        f:boot()
-        f:button('FOOD').Activated:Fire()
-        f:button('AUTO CRAFT   OFF').Activated:Fire()
-        f:advance(3)
-        f:button('AUTO EAT   OFF').Activated:Fire()
-        f:advance(50)
-        assert(#f.clicks==1)
+    if mode~='eat' then f:button('AUTO CRAFT   OFF').Activated:Fire() end
+    if mode~='craft' then f:button('AUTO EAT   OFF').Activated:Fire() end
+    if mode=='delayed' then
+        f:advance(30)
+        assert(table.concat(f.clicks)== 'Tab_bag')
         panel.Visible=true
-        f:advance(120)
-        assert(table.concat(f.clicks,',')=='Tab_heroes,'..upgrade.Name..',Kitchen,Fish,Max,Cook,Bag,EatFish',variant..' '..table.concat(f.clicks,','))
     end
+    f:advance(160)
+    local expected='Tab_bag,Hit'..(mode=='eat' and '' or ',Recipes,Fish,Max,Cook')..(mode=='craft' and '' or ',Bag,EatFish')
+    assert(table.concat(f.clicks,',')==expected,mode..' '..table.concat(f.clicks,','))
 end)
-check('Food never toggles Heroes closed while waiting for an unblocked navigation tab',function()
+end
+check('BAG Kitchen starts on Food Bag and returns to Eat Again after crafting',function()
     local f=kitchenFixture()
-    local hud=f.kitchen.Parent
-    f.kitchen.Visible=false
-    f.foodButton(hud,'Tab_heroes','HEROES',745,90)
-    local panel=f.makeFood('Frame','Heroes',hud)
-    local tab=f.foodButton(panel,'UpgradeTab','UPGRADE',845,90)
-    local card=f.makeFood('Frame','HeroCard',panel)
-    f.foodButton(card,'Upgrade','UPGRADE',945,90)
-    panel.Visible=false
+    f.kitchen:FindFirstChild('Cards').Visible=false
+    f.kitchen:FindFirstChild('Info').Visible=false
+    f.kitchen:FindFirstChild('Inventory').Visible=true
+    f.eatButton.caption.Text='EAT AGAIN'
+    f.buff.Text='EATING: TAIYAKI 1:34:42'
+    f.qty.Text='EATING 1:34:42 - x242 IN BAG'
+    f.stock.Text='IN BAG: 242'
     f:boot()
     f:button('FOOD').Activated:Fire()
     f:button('AUTO CRAFT   OFF').Activated:Fire()
-    f:advance(55)
-    panel.Visible=true
-    f.blocked=tab
-    f:advance(35)
-    assert(table.concat(f.clicks,',')=='Tab_heroes')
-    f.blocked=nil
-    f:advance(70)
-    assert(table.concat(f.clicks,',')=='Tab_heroes,UpgradeTab')
+    f:button('AUTO EAT   OFF').Activated:Fire()
+    f:advance(150)
+    assert(table.concat(f.clicks,','):find('Recipes,Fish,Max,Cook,Bag,EatFish',1,true)==1,table.concat(f.clicks,','))
 end)
-check('Thai Heroes uses Gear-Upgrade-Index row, never the yellow Upgrade next to Delete',function()
-    for _,covered in ipairs({true,false}) do
-        local f=kitchenFixture()
-        local hud=f.kitchen.Parent
-        local hero=f.foodButton(hud,'Tab_heroes','ฮีโร่',90,350)
-        local pane=f.makeFood('Frame','Heroes',hud)
-        f.foodButton(pane,'Blue','ทีม',430,155)
-        f.foodButton(pane,'Blue','เกียร์',700,155)
-        local tab=f.foodButton(pane,'Blue','อัพเกรด',970,155)
-        f.foodButton(pane,'Blue','ดัชนี',1240,155)
-        f.foodButton(pane,'Remove','ลบ',1300,550)
-        f.foodButton(pane,'Upgrade','อัพเกรด',1500,550)
-        local popup=f.makeFood('Frame','UpgradePanel',hud)
-        local tile=f.makeFood('Frame','Card',popup)
-        local open=f.foodButton(tile,'Hit','ห้องครัว',1260,530)
-        open.caption.Parent=tile
-        open.caption.Active=false
-        open.caption.BackgroundTransparency=1
-        f.makeFood('TextLabel','Title',popup,'อัพเกรด')
-        f.makeFood('TextLabel','Title',popup,'การตื่นรู้')
-        f.makeFood('TextLabel','Title',popup,'ตราสัญลักษณ์')
-        f.kitchen.Visible,pane.Visible,popup.Visible=false,false,false
-        local orig=f.env.firesignal
-        f.env.firesignal=function(ev,...)
-            orig(ev,...)
-            if ev==hero.Activated then pane.Visible=true
-            elseif ev==tab.Activated then popup.Visible=true; pane.Visible=false
-            elseif ev==open.Activated then f.kitchen.Visible=true; popup.Visible=false end
-        end
-        f:boot()
-        f:button('FOOD').Activated:Fire()
-        f:button('AUTO CRAFT   OFF').Activated:Fire()
-        f:button('AUTO EAT   OFF').Activated:Fire()
-        if covered then
-            f.blocked=tab
-            f:advance(40)
-            assert(table.concat(f.clicks,',')=='Tab_heroes',table.concat(f.clicks,','))
-            f.blocked=nil
-        end
-        f:advance(130)
-        assert(table.concat(f.clicks,',')=='Tab_heroes,Blue,Hit,Fish,Max,Cook,Bag,EatFish',table.concat(f.clicks,','))
+check('Tailed Beast Rush separates the card from the start action and ignores More Info',function()
+    local f=preferencesFixture({})
+    local hud=f.roll.Parent.Parent
+    local menu=f.makeFood('Frame','Play',hud)
+    local card=f.makeFood('Frame','Card',menu)
+    f.makeFood('TextLabel','Title',card,'BOSS RUSH')
+    f.makeFood('TextLabel','Best',card,'BEST: 10 / 10')
+    local tile=f.foodButton(card,'Tile','START A RUSH',900,400)
+    f.foodButton(menu,'Other','VIEW BOSSES',350,400)
+    local detail=f.makeFood('Frame','RushPage',hud)
+    local header=f.makeFood('Frame','Header',detail)
+    f.makeFood('TextLabel','Title',header,'BOSS RUSH')
+    f.makeFood('TextLabel','Type',header,'TAILED BEAST RUSH')
+    f.makeFood('TextLabel','Count',header,'10 BOSSES')
+    f.foodButton(detail,'Info','MORE INFO',1000,620)
+    f.foodButton(detail,'Wrong','START',1100,620)
+    local start=f.foodButton(detail,'Begin','START RUSH',1300,700)
+    detail.Visible=false
+    local orig=f.env.firesignal
+    f.env.firesignal=function(ev,...)
+        orig(ev,...)
+        if ev==tile.Activated then menu.Visible=false; detail.Visible=true end
+        if ev==start.Activated then detail.Visible=false end
     end
+    f:boot()
+    f:button('PLAY').Activated:Fire()
+    f:button('Boss Rush').Activated:Fire()
+    f:advance(65)
+    assert(table.concat(f.clicks,',')=='Tile,Begin',table.concat(f.clicks,','))
 end)
 check('Food cooldown can shorten a running timer and survives reload',function()
     local files={}
@@ -1056,13 +1027,13 @@ check('hourly Kitchen runs in background before saved Summon then yields back',f
     g:advance(160)
     assert(table.concat(g.clicks,',')=='Fish,Max,Cook,Bag,EatFish,Close,Summon,AutoSummon,Pull10',table.concat(g.clicks,','))
 end)
-check('4950 migrates once and compact bar sits top left',function()
+check('retired preferences ignored and compact bar sits top left',function()
     local files = {['AnimePixelLegends_42_settings_v1.txt']='v1 Standard 50 2 Summon 1 0 4500 1'}
     local f = preferencesFixture(files)
     f:boot()
     local bar = f.hub:FindFirstChild('Restore')
     assert(bar.Visible and bar.Position.X==4 and bar.Position.Y==4 and bar.Size.X==190)
-    assert(f.hub:GetAttribute('PityTarget')==4950 and f.hub:GetAttribute('PitySwitch'))
+    assert(not f.hub:GetAttribute('PityTarget') and not f.hub:GetAttribute('PitySwitch'))
 end)
 check('low gems closes once, saves an hour and resumes only after expiry',function()
     local files = {}
@@ -1367,7 +1338,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.22 ready'))
+    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.23 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1416,7 +1387,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.22 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.23 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -1492,34 +1463,6 @@ check('a deduction without an Auto indicator is not treated as running',function
     assert(f.message.Text:find('decreased') and #f.clicks == 1)
     assert(f.hub:GetAttribute('SummonStep') == 'pull')
 end)
-local function pityFixture(value, n, target, files)
-    local f = preferencesFixture(files or {})
-    f.roll.Visible = true
-    local function make(parent, name, kind)
-        local node = f.env.Instance.new(kind or 'Frame')
-        node.Name, node.Parent = name, parent
-        return node
-    end
-    f.pity = make(make(make(f.page,'Pity'),'bar'),'Label','TextLabel')
-    f.pity.Text = value
-    f.limitedPity = make(make(make(f.limited,'Pity'),'bar'),'Label','TextLabel')
-    f.limitedPity.Text = value
-    local send = f.env.firesignal
-    f.env.firesignal=function(event,...)
-        send(event,...)
-        if event==f.limitedTab.Activated then f.limitedPity.Text=f.pity.Text
-        elseif event==f.standard.Activated then f.pity.Text=f.limitedPity.Text end
-    end
-    f:boot()
-    local main = f.hub:FindFirstChild('AutoSummon')
-    f:button('x' .. n).Activated:Fire()
-    local box = main:FindFirstChild('PityTarget')
-    box.Text = target
-    box.FocusLost:Fire()
-    main:FindFirstChild('PitySwitch').Activated:Fire()
-    f:button('START AUTO x' .. n).Activated:Fire()
-    return f
-end
 check('early Secret closes once and resumes after the grid disappears',function()
     local f=summonFixture()
     f.roll.Visible=true
@@ -1559,96 +1502,53 @@ check('single banner guarantee dismisses complete results once and resumes after
     f:advance(26)
     assert(table.concat(f.clicks,',')=='Pull1,Results,Pull1',f.message.Text)
 end)
-check('unchanged guarantee meter never retries from a gem decrease alone',function()
-    local f=pityFixture('4950 / 5000',50,'4950')
-    f:advance(18)
-    f.balance.Text='3,052,164'
-    f:advance(120)
-    assert(table.concat(f.clicks,',')=='LimitedTab,Pull50')
-    f:button('STOP REPEAT').Activated:Fire()
-    f.limitedPity.Text='0 / 5000'
+check('Legacy threshold cannot change the selected banner or batch',function()
+    local f=preferencesFixture({['AnimePixelLegends_42_settings_v1.txt']='v1 Standard 50 2 Summon 0 0 4500 1'})
+    f.roll.Visible=true
+    f.makeFood('TextLabel','Label',f.makeFood('Frame','bar',f.makeFood('Frame','Pity',f.page)),'4,999 / 5,000')
+    f:boot()
+    local main=f.hub:FindFirstChild('AutoSummon')
+    assert(not main:FindFirstChild('PityTarget') and not main:FindFirstChild('PitySwitch'))
+    f:button('START AUTO x50').Activated:Fire()
+    f:advance(30)
+    assert(table.concat(f.clicks)== 'Pull50',table.concat(f.clicks))
+end)
+check('Thai event banner selected only on explicit Limited request',function()
+    local f=summonFixture()
+    f.roll.Visible=true
+    f.limitedTab.caption.Text='สุนัขล่าเนื้อของราชินี'
+    f:boot()
+    f:button('LIMITED').Activated:Fire()
+    f:button('START AUTO x10').Activated:Fire()
     f:advance(25)
-    assert(#f.clicks==2)
+    assert(table.concat(f.clicks,',')=='LimitedTab,AutoSummon,Pull10',table.concat(f.clicks,','))
 end)
-check('two complete guarantee cycles reset Limited to Standard without animation',function()
-    local f=pityFixture('4900 / 5000',50,'4950')
-    f:advance(10)
-    for cycle=1,2 do
-        f.pity.Text='4950 / 5000'
-        f:advance(30)
-        assert(f.hub:GetAttribute('Banner')=='Limited' and f.selected==f.limitedPull[50],f.message.Text)
-        if cycle==1 then
-            f.limitedPity.Text='5,000 / 5,000'
-            f:advance(100)
-            assert(#f.clicks==3)
-        end
-        f.limitedPity.Text='0 / 5,000'
-        f:advance(30)
-        assert(f.hub:GetAttribute('Banner')=='Standard' and f.clicks[#f.clicks]=='Pull50',f.message.Text)
-        if cycle==1 then
-            for n=50,4900,50 do
-                f.pity.Text=tostring(n)..' / 5000'
-                f:advance(22)
-            end
-        end
-    end
-    assert(#f.clicks==107,#f.clicks)
+check('Separate quantity and blue price labels use the selected banner only',function()
+    local f=summonFixture()
+    f.roll.Visible=true
+    f.large.caption.Text='×50'
+    f.makeFood('TextLabel','Cost',f.large,'5,000')
+    f:boot()
+    f:button('x50').Activated:Fire()
+    f:advance(5)
+    local quote=f.hub:FindFirstChild('AutoSummon'):FindFirstChild('SummonQuote')
+    assert(quote.Text:find('5000 blue gems',1,true),quote.Text)
+    f:button('START AUTO x50').Activated:Fire()
+    f:advance(25)
+    assert(table.concat(f.clicks,',')=='AutoSummon,Pull50',table.concat(f.clicks,','))
 end)
-check('rollover inside a batch and early mythic with gem change return to source',function()
-    for _,start in ipairs({4997,4960}) do
-        local f=pityFixture(start..' / 5000',10,'4950')
-        f:advance(18)
-        if start==4960 then f.balance.Text='3,092,164' end
-        f.limitedPity.Text='7 / 5000'
-        f:advance(30)
-        assert(table.concat(f.clicks,',')=='LimitedTab,Pull10,tab_off,Pull10',f.message.Text)
-    end
-end)
-check('4950 changes to Limited at the configured cutoff',function()
-    local f=pityFixture('4,940 / 5,000',10,'4950')
-    f:advance(12)
-    assert(table.concat(f.clicks)== 'Pull10')
-    f.pity.Text='4950 / 5000'
-    f:advance(50)
-    assert(f.selected==f.limitedPull[10])
-end)
-check('Standard 4490 to 4500 then Limited x10 without repeating Standard',function()
-    local f = pityFixture('4,490 / 5,000',10,'4500')
-    f:advance(9)
-    assert(table.concat(f.clicks) == 'Pull10')
-    f.pity.Text = '4,500 / 5,000'
-    f:advance(45)
-    assert(table.concat(f.clicks, ',') == 'Pull10,LimitedTab,Pull10')
-    assert(f.selected == f.limitedPull[10] and f.hub:GetAttribute('Banner') == 'Limited')
-end)
-check('Pity trims x50 to x10 then x1 and restores x50 on destination',function()
-    local files = {}
-    local f = pityFixture('4489 / 5000',50,'4,500',files)
-    f:advance(12)
-    assert(table.concat(f.clicks) == 'Pull10')
-    f.pity.Text = '4499 / 5000'
-    f:advance(22)
-    assert(table.concat(f.clicks, ',') == 'Pull10,Pull1')
-    f.pity.Text = '4500 / 5000'
-    f:advance(50)
-    assert(f.selected == f.limitedPull[50])
-    local g = preferencesFixture(files)
-    g:boot()
-    assert(g.hub:GetAttribute('Banner') == 'Standard' and g.hub:GetAttribute('Quantity') == 50)
-    assert(g.hub:GetAttribute('PitySwitch') and g.hub:GetAttribute('PityTarget') == 4500)
-end)
-check('Pity routes on entry, respects balance, waits on missing banner or unreadable counter',function()
-    for _, reason in ipairs({'missing','insufficient','unreadable','ready'}) do
-        local f = pityFixture(reason == 'unreadable' and '--' or '4,964 / 5,000',10,'4200')
-        if reason == 'missing' then f.limitedTab.Visible = false end
-        if reason == 'insufficient' then f.balance.Text = '9,999' end
-        f:advance(50)
-        if reason == 'ready' then
-            assert(f.selected == f.limitedPull[10])
-        else
-            assert(not table.concat(f.clicks):find('Pull'), reason)
-        end
-    end
+check('Free Standard x10 does not roll into paid batches',function()
+    local f=summonFixture()
+    f.roll.Visible=true
+    f.pull.caption.Text='×10 FREE'
+    local meter=f.makeFood('TextLabel','Label',f.makeFood('Frame','bar',f.makeFood('Frame','Pity',f.page)),'1,267 / 5,000')
+    f:boot(oneLineAuto)
+    f:advance(15)
+    f.pull.caption.Text='x10 1,000'
+    meter.Text='1,277 / 5,000'
+    f:advance(60)
+    assert(table.concat(f.clicks)== 'Pull10',table.concat(f.clicks))
+    assert(f.message.Text:find('FREE x10 confirmed',1,true),f.message.Text)
 end)
 local function repeatFixture(n)
     local f = summonFixture()
