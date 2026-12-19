@@ -1327,7 +1327,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.15 ready'))
+    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.16 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1376,7 +1376,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.15 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.16 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -1625,6 +1625,47 @@ local function repeatFixture(n)
     f:advance(8)
     assert(table.concat(f.clicks) == 'Pull' .. n)
     return f, child
+end
+for _,case in ipairs({'normal','locked','invalid','mismatch','world2'}) do
+check('Story selection '..case,function()
+    local files={}
+    local f=preferencesFixture(files)
+    local hud=f.roll.Parent.Parent
+    local panel=f.makeFood('Frame','Story',hud)
+    f.makeFood('TextLabel','Title',panel,'STORY MODE')
+    local w=f.foodButton(panel,'World1','WORLD 1',400,180)
+    local w2=f.foodButton(panel,'World2','WORLD 2',525,260)
+    local c=f.foodButton(panel,'Chapter5','CHAPTER 5',1250,170)
+    local tile=f.foodButton(panel,'Stage52','5-2',650,610)
+    tile.Visible=false
+    tile.Interactable=case~='locked'
+    local label=f.makeFood('TextLabel','Selection',panel,'4-2  WRONG')
+    local start=f.foodButton(panel,'Replay','REPLAY',1500,800)
+    local orig=f.env.firesignal
+    f.env.firesignal=function(event,...)
+        orig(event,...)
+        if event==c.Activated then tile.Visible=true end
+        if event==tile.Activated and case~='mismatch' then label.Text='5-2  THE BELL TOWER' end
+        if event==start.Activated then panel.Visible=false end
+    end
+    f:boot()
+    f:button('PLAY').Activated:Fire()
+    local play=f.hub:FindFirstChild('AutoSummon'):FindFirstChild('PlayPage')
+    if case=='world2' then play:FindFirstChild('StoryWorld').Activated:Fire() end
+    local box=play:FindFirstChild('StoryStage')
+    box.Text=case=='invalid' and '5-8' or '5-2'
+    box.FocusLost:Fire()
+    play:FindFirstChild('Mode1').Activated:Fire()
+    f:advance(165)
+    local expect=({normal='World1,Chapter5,Stage52,Replay',world2='World2,Chapter5,Stage52,Replay',invalid='',locked='World1,Chapter5',mismatch='World1,Chapter5,Stage52'})[case]
+    assert(table.concat(f.clicks,',')==expect,case..' '..table.concat(f.clicks,',')..' '..play:FindFirstChild('PlayStatus').Text)
+    if case=='world2' then
+        local g=preferencesFixture(files)
+        g:boot()
+        local view=g.hub:FindFirstChild('AutoSummon'):FindFirstChild('PlayPage')
+        assert(view:FindFirstChild('StoryWorld').Text=='World 2' and view:FindFirstChild('StoryStage').Text=='5-2')
+    end
+end)
 end
 check('Play separates two identical Thai boss actions and sends once',function()
     local f=summonFixture()
