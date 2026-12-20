@@ -576,7 +576,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.33"
+    title.Text = "APL   /   V7.9.34"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -814,7 +814,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.33 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.34 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1726,7 +1726,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.33")
+gui:SetAttribute("APLVersion","7.9.34")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -4024,10 +4024,91 @@ end
             e.once=false
             note("Opening Pixelmas")
         end
+        -- A partially loaded PixelmasWindow can show only a title and X.
+        -- Do not mistake the PIXELMAS launcher on the HUD for that modal.
+        local function pixelPanel(screen)
+            local root=screen:FindFirstChild("PixelmasWindow",true)
+            if not root then
+                root=screen:FindFirstChild("Pixelmas",true)
+                if root and root:IsA("GuiButton") then return end
+            end
+            if not root or not isVisible(root) then return end
+            local list=scanText(root)
+            local title
+            for _,line in ipairs(list) do
+                if line.t:gsub("%s","")=="PIXELMAS" then title=line.v;break end
+            end
+            local close=title and ui.closeFor(screen,title)
+            if close then
+                local p=close.Parent
+                while p and p~=root do p=p.Parent end
+                if not p then close=nil end
+            end
+            if not close then
+                for _,v in ipairs(root:GetDescendants()) do
+                    if v:IsA("GuiButton") and isVisible(v) and v.Name:lower():find("close",1,true) then
+                        if close then close=nil;break end
+                        close=v
+                    end
+                end
+            end
+            if title or close then return root,close,list end
+        end
+        function e.guard(req,screen,now)
+            local root,x,list=pixelPanel(screen)
+            if not root then
+                req.blankAt=nil
+                if not req.dismiss then return false end
+                local why=req.dismiss
+                req.dismiss,req.closeTry,req.closePoll=nil,nil,nil
+                if not req.event then
+                    note("Pixelmas closed • resuming Play")
+                    req.nextAt=now+0.5
+                elseif req.retryPanel then
+                    req.retryPanel=nil
+                    req.reopened=true
+                    req.tabRetryAt,req.tabRetried=nil,nil
+                    req.opened,req.tab,req.reason,req.problem=nil,nil,nil,nil
+                    req.untilAt=now+20;req.nextAt=now+0.8
+                    note("Pixelmas closed • reopening once")
+                else
+                    if req.fromQuest and not req.sent then e.questRaid=nil end
+                    if req.quest or req.fromQuest then e.questAt=now+300;qnote(why.." • retry in 5 min") end
+                    stop(why.." • Pixelmas closed")
+                end
+                return true
+            end
+            if not req.dismiss then
+                if not req.event then
+                    req.dismiss="Pixelmas blocking Play"
+                elseif now>=req.untilAt then
+                    req.dismiss=req.problem or req.reason or "Event timeout"
+                elseif req.closing or req.sent then
+                    return false
+                else
+                    local ready=has(list,"QUESTS") or has(list,"เควส") or has(list,"ภารกิจ")
+                        or has(list,"PLAY SOLO") or has(list,"เล่นเดี่ยว")
+                    if ready then req.blankAt=nil;return false end
+                    req.blankAt=req.blankAt or now
+                    if now-req.blankAt<3 then return true end
+                    req.dismiss="Empty Pixelmas window"
+                    req.retryPanel=not req.reopened and not req.waiting and not req.taken
+                end
+                note(req.dismiss.." • closing")
+            end
+            if inputBusy(true) or now<(req.closePoll or 0) then return true end
+            req.closeTry=(req.closeTry or 0)+1
+            req.closePoll=now+(req.closeTry>=3 and 10 or 1.5)
+            if not rewardPress(x) or req.closeTry>=3 then
+                note("Waiting for Pixelmas X • Play paused")
+            end
+            return true
+        end
         function e.tick(req,screen,now)
             if req.quest then e.questTick(req,screen,now);return end
             if req.fromQuest and not e.quests and not req.sent then stop("Quest raid cancelled");return end
             if now>=req.untilAt then
+                if req.fromQuest and not req.sent then e.questRaid=nil end
                 stop("Timeout • "..(req.reason or "no raid confirmation"));return
             end
             if inputBusy(true) then return end
@@ -4094,6 +4175,11 @@ end
                 else waitFor("Solo disabled or covered") end
             elseif panel then
                 if not req.tab and raidTab then req.tab=rewardPress(raidTab) end
+                if req.tab and not req.tabRetryAt then req.tabRetryAt=now+3 end
+                if req.tabRetryAt and now>=req.tabRetryAt and not req.tabRetried and raidTab then
+                    req.tabRetried=rewardPress(raidTab)
+                    if req.tabRetried then note("Retrying Pixelmas RAID tab") end
+                end
                 waitFor("Waiting for Krampus on RAID tab")
             elseif req.opened then waitFor("Waiting for Pixelmas panel")
             elseif opener and rewardPress(opener) then
@@ -4332,8 +4418,10 @@ end
         local req=ui.request
         if now<req.nextAt then return end
         req.nextAt=now+0.3
+        local window=at(playerGui,"RollBrawl")
+        if window and ui.event.guard(req,window,now) then return end
         if req.event then
-            local screen=at(playerGui,"RollBrawl")
+            local screen=window
             if screen then ui.event.tick(req,screen,now)
             elseif now>=req.untilAt then ui.request=nil; ui.event.note.Text="RollBrawl unavailable" end
             return
