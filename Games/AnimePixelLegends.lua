@@ -34,6 +34,8 @@ local read = type(readfile) == "function" and readfile or settings.readfile
 local write = type(writefile) == "function" and writefile or settings.writefile
 local function decode(raw)
     if type(raw) ~= "string" or #raw > 768 then return end
+    local beforeTier,eventTier=raw:match("^(v1 .+) frost=([123])$")
+    if beforeTier then raw=beforeTier end
     local priorQuest,quests,claim=raw:match("^(v1 .+) pixel2=([01]),([01])$")
     if not priorQuest then
         -- Upgrade the previous OFF/OFF default while retaining mixed preferences.
@@ -97,7 +99,7 @@ local function decode(raw)
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
     if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Crests" and tab ~= "Events" and tab ~= "Overview" and tab ~= "Settings" then return end
-    return {quests=quests~="0",claim=claim~="0",itemMinutes=tonumber(minutesItems),lastItems=tonumber(lastItems),eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+    return {eventTier=tonumber(eventTier),quests=quests~="0",claim=claim~="0",itemMinutes=tonumber(minutesItems),lastItems=tonumber(lastItems),eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
 local verified, saved, source
@@ -237,7 +239,7 @@ local playTab = make("TextButton", "PlayTab", launcher, "PLAY")
 local minimize = make("TextButton", "Minimize", launcher, "-")
 local restore = make("TextButton", "Restore", gui, "APL  +")
 local playPage = make("Frame", "PlayPage", launcher)
-ui.event={quests=saved.quests~=false,claim=saved.claim~=false,questAt=0,auto=saved.eventAuto or false,active=false,after=0}
+ui.event={tier=saved.eventTier or 3,levels={},quests=saved.quests~=false,claim=saved.claim~=false,questAt=0,auto=saved.eventAuto or false,active=false,after=0}
 do
     local c={buttons={},data={
         {"Void Monarch","Secret","0.0005%","+30% HP   +25% ATK   +25% Special\n+15% Defense   +15% Speed   +20% Energy gain"},
@@ -301,7 +303,9 @@ end
 ui.event.tab=make("TextButton","EventsTab",launcher,"EVENTS")
 ui.event.view=make("Frame","EventsPage",launcher)
 ui.event.title=make("TextLabel","EventTitle",ui.event.view,"PIXELMAS  /  RAID")
-ui.event.boss=make("TextLabel","EventBoss",ui.event.view,"KRAMPUS  •  BLIZZARD")
+for i,name in ipairs({"LEVEL 1","LEVEL 2","3 • BLIZZARD"}) do
+    ui.event.levels[i]=make("TextButton","EventLevel"..i,ui.event.view,name)
+end
 ui.event.start=make("TextButton","EventStart",ui.event.view,"PLAY SOLO")
 ui.event.toggle=make("TextButton","EventAuto",ui.event.view,"AUTO EVENT  OFF")
 ui.event.note=make("TextLabel","EventStatus",ui.event.view,"Ready to open Pixelmas")
@@ -309,7 +313,7 @@ ui.event.questToggle=make("TextButton","EventQuests",ui.event.view,"")
 ui.event.claimToggle=make("TextButton","EventClaim",ui.event.view,"")
 ui.event.check=make("TextButton","EventCheck",ui.event.view,"CHECK & CLAIM NOW")
 ui.event.qstatus=make("TextLabel","QuestStatus",ui.event.view,"Pixelmas quests  /  5 min")
-ui.event.hint=make("TextLabel","EventHint",ui.event.view,"Select Krampus / Blizzard in the game menu")
+ui.event.hint=make("TextLabel","EventHint",ui.event.view,"Difficulty applies to Solo, Auto Event and Quests")
 local rewards={on=true,due=saved.rewardDue or 0}
 rewards.tab=make("TextButton","RewardsTab",launcher,"REWARDS")
 rewards.view=make("Frame","RewardsPage",launcher)
@@ -543,11 +547,13 @@ local function layout()
     ui.event.view.BackgroundColor3=skin[3]
     place(ui.event.view,144,58,360,290)
     place(ui.event.title,12,5,336,28)
-    place(ui.event.boss,12,34,336,22)
-    place(ui.event.start,12,60,164,33)
-    place(ui.event.toggle,184,60,164,33)
-    place(ui.event.note,12,95,336,26)
-    place(ui.event.hint,12,120,336,24)
+    for i,v in ipairs(ui.event.levels) do
+        place(v,12+(i-1)*114,36,108,30)
+    end
+    place(ui.event.start,12,72,164,33)
+    place(ui.event.toggle,184,72,164,33)
+    place(ui.event.note,12,106,336,22)
+    place(ui.event.hint,12,128,336,20)
     place(ui.event.questToggle,12,150,164,34)
     place(ui.event.claimToggle,184,150,164,34)
     place(ui.event.check,12,191,336,34)
@@ -559,7 +565,6 @@ local function layout()
     ui.event.title.BackgroundTransparency=0
     ui.event.title.BackgroundColor3=rgb(112,30,55)
     ui.event.title.TextColor3=rgb(255,232,191)
-    ui.event.boss.TextSize=15
     ui.event.hint.TextSize=11
     ui.event.note.TextSize=12
     ui.event.toggle.Text=ui.event.auto and "AUTO EVENT  ON" or "AUTO EVENT  OFF"
@@ -576,7 +581,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.36"
+    title.Text = "APL   /   V7.9.37"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -704,6 +709,8 @@ local function layout()
     end
     place(notice,160,252,328,44)
     place(action,160,300,328,40)
+    local selectedTier=ui.event.levels[ui.event.tier]
+    selectedTier.BackgroundColor3,selectedTier.TextColor3=skin[5],rgb(17,24,35)
     for _,v in ipairs({ui.event.questToggle,ui.event.claimToggle,ui.event.toggle}) do
         if v.Text:match(" ON$") then v.BackgroundColor3,v.TextColor3=skin[5],rgb(17,24,35) end
     end
@@ -759,6 +766,7 @@ local function savePreferences()
     data=data.." main="..ui.mainMode.." event="..(ui.event.auto and "1" or "0")
     data=data..string.format(" items=%d,%d",ui.itemMinutes,ui.lastItems)
     data=data.." pixel2="..(ui.event.quests and "1" or "0")..","..(ui.event.claim and "1" or "0")
+    if ui.event.tier~=3 then data=data.." frost="..ui.event.tier end
     settings[key] = data
     if data == verified then
         settings[key .. "_pending"] = nil
@@ -814,7 +822,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.36 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.37 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1726,7 +1734,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.36")
+gui:SetAttribute("APLVersion","7.9.37")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -4134,6 +4142,7 @@ end
                     req.retryPanel=nil
                     req.reopened=true
                     req.tabRetryAt,req.tabRetried=nil,nil
+                    req.frostMove,req.frostSteps=nil,nil
                     req.opened,req.tab,req.reason,req.problem=nil,nil,nil,nil
                     req.untilAt=now+20;req.nextAt=now+0.8
                     note("Pixelmas closed • reopening once")
@@ -4192,6 +4201,100 @@ end
             end
             return true
         end
+        for i,v in ipairs(e.levels) do
+            v.Activated:Connect(function()
+                e.tier=i
+                layout()
+                savePreferences()
+                note("Krampus difficulty • "..v.Text)
+            end)
+        end
+        local function eventArrow(root,list,right)
+            local found
+            for _,v in ipairs(list) do
+                if v.t==(right and ">" or "<") or v.t==(right and ">>" or "<<")
+                    or v.t==(right and "›" or "‹") then
+                    local b=owner(v.v,root)
+                    if b and found and b~=found then return end
+                    found=b or found
+                end
+            end
+            if found then return found end
+            for _,v in ipairs(root:GetDescendants()) do
+                if v:IsA("GuiButton") and isVisible(v) then
+                    local key=v.Name:lower():gsub("[^a-z]",""):gsub("difficulty",""):gsub("diff",""):gsub("arrow",""):gsub("button","")
+                    if (right and (key=="right" or key=="next")) or
+                        (not right and (key=="left" or key=="prev" or key=="previous")) then
+                        if found then return end
+                        found=v
+                    end
+                end
+            end
+            return found
+        end
+        -- Use the boss level on the same row as BOSS LV to acknowledge
+        -- a difficulty change. Shard balances and team power can change too.
+        local function bossLevel(list)
+            for _,line in ipairs(list) do
+                if line.t:match("^BOSS LV") then
+                    local inline=line.t:match("(%d+)$")
+                    if inline then return tonumber(inline) end
+                    local p=line.v.AbsolutePosition
+                    local y=p.Y+line.v.AbsoluteSize.Y/2
+                    local found
+                    for _,v in ipairs(list) do
+                        local q=v.v.AbsolutePosition
+                        if v.t:match("^%d+$") and q.X>p.X and
+                            math.abs(q.Y+v.v.AbsoluteSize.Y/2-y)<math.max(6,line.v.AbsoluteSize.Y*0.6) then
+                            if found and found~=tonumber(v.t) then return end
+                            found=tonumber(v.t)
+                        end
+                    end
+                    return found
+                end
+            end
+        end
+        local function eventDifficulty(req,root,list,now,waitFor)
+            local left,right=eventArrow(root,list,false),eventArrow(root,list,true)
+            local current,ice
+            for _,v in ipairs(list) do
+                if v.t:match("^BLIZZARD%f[%A]") then ice=true end
+                local i=v.t:match("%(([123])%s*/%s*3%)$")
+                if i and (v.t:find("DIFFICULTY",1,true) or v.v.Name:lower():find("diff",1,true)) then current=tonumber(i) end
+            end
+            if ice then current=3 end
+            if not current and left and right then
+                if left.Interactable==false and right.Interactable then current=1
+                elseif right.Interactable==false and left.Interactable then current=3 end
+            end
+            local lv=bossLevel(list)
+            local move=req.frostMove
+            if move then
+                local changed=lv and move.lv and (lv-move.lv)*move.dir>0
+                if not current and changed and move.from then current=move.from+move.dir end
+                if (not current and not changed) or (current and current==move.from) then
+                    waitFor("Waiting for difficulty update")
+                    return false
+                end
+                req.frostMove=nil
+            end
+            -- If the first two titles are unknown, locate Blizzard first.
+            if current==e.tier then return true end
+            local up=not current or current<e.tier
+            local arrow
+            if up then arrow=right else arrow=left end
+            if (req.frostSteps or 0)>=4 or not arrow then
+                waitFor("Cannot verify event level "..e.tier)
+                return false
+            end
+            if rewardPress(arrow) then
+                req.frostSteps=(req.frostSteps or 0)+1
+                req.frostMove={from=current,lv=lv,dir=up and 1 or -1}
+                req.nextAt=now+0.8
+                waitFor("Event difficulty "..(up and ">" or "<").." • target "..e.tier)
+            else waitFor("Event difficulty arrow blocked") end
+            return false
+        end
         function e.tick(req,screen,now)
             if req.quest then e.questTick(req,screen,now);return end
             if req.fromQuest and not e.quests and not req.sent then stop("Quest raid cancelled");return end
@@ -4222,27 +4325,28 @@ end
             local function waitFor(msg) req.reason=msg;note(msg) end
             local target,opener,raidTab
             local panel=false
+            local eventRoot,_,inside=pixelPanel(screen)
+            if not eventRoot then eventRoot,inside=questWindow(screen,list) end
+            if eventRoot then
+                local boss,stats,shards
+                for _,v in ipairs(inside) do
+                    if v.t:find("KRAMPUS",1,true) and not goal(v.t) then boss=true end
+                    if v.t:match("^BOSS LV") then stats=true end
+                    if v.t:find("FROST SHARDS",1,true) or v.t=="GLACIER LEASH" then shards=true end
+                end
+                if boss or (stats and shards) then
+                    for _,v in ipairs(inside) do
+                        if v.t=="PLAY SOLO" or v.t=="เล่นเดี่ยว" or v.t=="START SOLO" or v.t=="SOLO RAID" then
+                            local b=soloButton(v.v,eventRoot)
+                            if not b or (target and b~=target) then waitFor("Solo missing or ambiguous");return end
+                            target=b
+                        end
+                    end
+                end
+            end
             for _,line in ipairs(list) do
                 local t=line.t:gsub("%s+"," "):gsub("[!]+$","")
-                if t=="PLAY SOLO" or t=="เล่นเดี่ยว" or t=="START SOLO" or t=="SOLO RAID" then
-                    local node=line.v.Parent
-                    while node and node~=screen and node~=hud do
-                        local sub=scanText(node)
-                        local boss,blizzard
-                        for _,v in ipairs(sub) do
-                            if v.t:find("KRAMPUS",1,true) and not goal(v.t) then boss=true end
-                            if v.t:find("BLIZZARD",1,true) then blizzard=true end
-                        end
-                        if boss and blizzard then
-                            panel=true
-                            local b=soloButton(line.v,node)
-                            if not b or (target and target~=b) then waitFor("Solo missing or ambiguous");return end
-                            target=b
-                            break
-                        end
-                        node=node.Parent
-                    end
-                elseif t:gsub("%s","")=="PIXELMAS" then
+                if t:gsub("%s","")=="PIXELMAS" then
                     local node=line.v.Parent
                     while node and node~=screen and node~=hud do
                         local sub=scanText(node)
@@ -4261,9 +4365,10 @@ end
                 end
             end
             if target then
+                if not eventDifficulty(req,eventRoot,inside,now,waitFor) then return end
                 if rewardPress(target) then
                     req.sent=true;req.untilAt=now+15
-                    waitFor("Solo sent • waiting for Raid HUD")
+                    waitFor("Solo sent • level "..e.tier.." / waiting for Raid HUD")
                 else waitFor("Solo disabled or covered") end
             elseif panel then
                 req.missingAt=nil
