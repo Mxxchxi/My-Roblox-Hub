@@ -640,7 +640,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.51"
+    title.Text = "APL   /   V7.9.52"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -984,7 +984,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.51 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.52 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1897,7 +1897,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.51")
+gui:SetAttribute("APLVersion","7.9.52")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -3889,7 +3889,7 @@ end
         w.toggle.Activated:Connect(function()
             w.on=not w.on
             w.poll,w.retry,w.hold=0,0,false
-            if not w.on and not w.active then resume(os.clock()) end
+            if not w.on and not w.active then w.endedPanel=nil;resume(os.clock()) end
             report(w.on and "Watching for spawn" or "Auto off")
             layout()
             savePreferences()
@@ -3913,9 +3913,16 @@ end
                     local p=line.v.Parent
                     while p and p~=screen and p~=hud do
                         local sub=scanText(p)
-                        local marker,here
+                        local marker,here,ended
                         for _,entry in ipairs(sub) do
                             local label=entry.t
+                            -- The departure countdown can keep ticking at zero HP.
+                            local status=label:gsub("<.->",""):gsub("[%s!]+$","")
+                            local hp=status:gsub(",","")
+                            if status=="DEFEATED" or status=="ESCAPED" or status=="พ่ายแพ้" or status=="หลบหนี"
+                                or hp:match("^0%s*/%s*[1-9]%d*%s*HP$") or hp:match("^0%s*/%s*[1-9]%d*%s*พลังชีวิต$") then
+                                ended=true
+                            end
                             if label:match("^HE IS HERE") or label:match("^HE LEAVES IN")
                                 or label:find("เขาจะออกเดินทางใน",1,true)==1 then here=true end
                             if label:match("^TOP DAMAGE %(ALL SERVERS%)") or label=="BAGS BY YOUR DAMAGE"
@@ -3924,7 +3931,8 @@ end
                         if here or marker then
                             if here then live=true end
                             detail,anchor=p,line.v
-                            if button(sub,p,"FIGHT","ต่อสู้") then break end
+                            if ended then dead=true end
+                            if ended or button(sub,p,"FIGHT","ต่อสู้") then break end
                         end
                         p=p.Parent
                     end
@@ -3982,18 +3990,29 @@ end
                 if w.closeSent then report("Boss panel closed") end
                 w.fightButton,w.coveredAt,w.closeAt,w.closeSent=nil,nil,nil,nil
             end
+            -- Keep ownership through BACK and late-arriving ended panels, even
+            -- when the battle HUD has already switched back to waves.
+            if detail and dead then w.endedPanel=true end
+            if not detail and w.endedPanel then
+                w.endedPanel=nil
+                resume(now)
+                w.staleTitle=true
+                w.retry=now+5
+                report("Returning to main mode")
+                return false
+            end
             -- The HUD and detail window can be visible together. A confirmed
             -- battle must never be treated as another invitation to fight.
             local covered=battle and (fighting or (w.active and not w.again and not w.back)
                 or (w.sent and now-w.sent>=3))
-            if detail and (covered or (w.sent and fighting and state=="")) then
+            if detail and (w.endedPanel or covered or (w.sent and fighting and state=="")) then
                 w.coveredAt=w.coveredAt or now
-                if blocked or now-w.coveredAt<1 or now<(w.closeAt or 0) then return true end
+                if blocked or (not w.endedPanel and now-w.coveredAt<1) or now<(w.closeAt or 0) then return true end
                 local x=ui.closeFor(detail.Parent,anchor)
                 w.closeAt=now+(w.closeSent and 6 or 2)
                 if x and x:IsDescendantOf(detail) and rewardPress(x) then
                     w.closeSent=true
-                    report("Closing boss panel • checking HUD")
+                    report(w.endedPanel and "World Boss ended • closing panel" or "Closing boss panel • checking HUD")
                 else
                     report("Waiting for World Boss close button")
                 end
@@ -4017,7 +4036,7 @@ end
                 w.active=true;w.sent=nil;w.started=nil;w.opened=nil
                 return true
             end
-            if detail and (w.active or w.started) and (dead or rushDue or not w.on) and not blocked then
+            if detail and (w.active or w.started) and (rushDue or not w.on) and not blocked then
                 local x=ui.closeFor(detail.Parent,anchor)
                 if now>=(w.closeAt or 0) and x and x:IsDescendantOf(detail) and rewardPress(x) then
                     w.closeAt=now+2
