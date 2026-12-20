@@ -571,7 +571,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.31"
+    title.Text = "APL   /   V7.9.32"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -809,7 +809,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.31 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.32 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1721,7 +1721,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.31")
+gui:SetAttribute("APLVersion","7.9.32")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -3333,7 +3333,7 @@ end
     end
     -- The HUD continues to say RAID BOSS until the result dialog is dismissed.
     -- Restrict navigation to the result container, never the live Leave Raid button.
-    local function raidResult(screen,now,forEvent)
+    local function raidOutcome(screen)
         local title
         for _,v in ipairs(screen:GetDescendants()) do
             local t=rewardText(v):gsub("!+$","")
@@ -3343,6 +3343,10 @@ end
                 break
             end
         end
+        return title
+    end
+    local function raidResult(screen,now,forEvent)
+        local title=raidOutcome(screen)
         if not title then
             rush.result=nil
             return false
@@ -3653,6 +3657,7 @@ end
             e[key]=not e[key]
             e.questAt=0
             if e[key] then e.blocked=false;e.after=0 end
+            if key=="quests" and not e.quests then e.transfer=nil;e.paused=nil end
             qnote((e.quests or e.claim) and "Check queued • every 5 min" or "Quest checks off")
             layout()
             savePreferences()
@@ -3747,6 +3752,13 @@ end
         local function endCheck(req,msg,now)
             ui.request=nil
             e.questAt=now+300
+            if req.transfer and e.quests and msg==req.closing then
+                -- Re-read progress after the raid, since it can finish a daily.
+                e.transfer=now+150
+                e.questAt=0
+                e.poll=0
+                e.paused=nil
+            end
             if req.farm and e.quests and msg==req.closing and rush.phase==0 and not (rush.on and remaining()==0) then
                 local state=rewardText(at(playerGui,"RollBrawl","HUD","panel","Label"))
                 if state~="" and not solo.raidTitle(state) and not state:find("RUSH",1,true) then
@@ -3776,12 +3788,18 @@ end
                 return
             end
             local function finish(msg)
-                if root and (req.opened or req.farm) then
+                if root and (req.opened or req.farm or req.transfer) then
                     req.closing=msg;req.problem=msg.." • close Pixelmas";req.untilAt=now+5
                 else endCheck(req,msg,now) end
             end
             if not req.manual and not e.claim and not e.quests then finish("Quest checks off");return end
             if not root then
+                if req.inRaid and not req.tab and not req.opened and not open and e.quests and not req.manual
+                    and now>=req.untilAt-22 then
+                    req.transfer=true
+                    req.closing="Pixelmas unavailable • check after raid"
+                    endCheck(req,req.closing,now);return
+                end
                 req.problem="Pixelmas panel not found"
                 if not req.opened and not req.tab and open then req.opened=rewardPress(open) end
                 return
@@ -3844,6 +3862,14 @@ end
                 return
             end
             if not pending then e.questRaid=nil end
+            if e.quests and not req.manual and (farm or (pending and not e.blocked)) then
+                local battle=rewardText(at(screen,"HUD","panel","Label"))
+                if req.inRaid or solo.raidTitle(battle) then
+                    req.transfer=true
+                    finish((pending and "Krampus" or farm).." • queued after raid")
+                    return
+                end
+            end
             if pending and e.quests and not req.manual and not e.blocked then
                 if rush.on and remaining()==0 then finish("Boss Rush ready");return end
                 if e.lastProgress==progress and e.questRaid then
@@ -3901,6 +3927,14 @@ end
                 ui.mainAfter,solo.after=0,0
                 e.poll=0
             end
+            if e.transfer and (not e.quests or now>=e.transfer) then
+                if e.quests then
+                    e.questAt=now+60
+                    qnote("Raid still active • retry in 1 min")
+                end
+                e.transfer=nil
+                e.paused=nil
+            end
             local due=e.manual or ((e.quests or e.claim) and now>=e.questAt)
             if not (e.active or due or ((e.once or e.auto) and not e.blocked)) or now<e.after then return end
             if not hud then note("Waiting for HUD");return end
@@ -3918,22 +3952,48 @@ end
             end
             if now<(e.poll or 0) then return end
             e.poll=now+0.45
+            local inRaid=solo.raidTitle(state)
+            local scanRaid=inRaid and due and not e.active and not e.once and not e.transfer
+            if scanRaid then
+                if raidOutcome(hud.Parent or hud) then
+                    note("Checking quests after raid results")
+                    if e.quests and not e.manual then raidResult(hud.Parent or hud,now,true) end
+                    return
+                end
+                if solo.recoverPlay(hud,now) then return end
+                ui.request={mode={"Pixelmas quests"},event=true,quest=true,inRaid=true,manual=e.manual,auto=true,untilAt=now+25,nextAt=0}
+                e.manual=nil;e.questAt=now+300
+                qnote("Checking Pixelmas quests during raid")
+                return
+            end
             if raidResult(at(playerGui,"RollBrawl") or hud,now,true) then
                 note("Waiting for raid result to close");return
             end
-            if state:find("RAID BOSS",1,true) or state:find("บอสการบุกรุก",1,true) then
+            if inRaid then
+                if solo.recoverPlay(hud,now) then return end
                 local auto=at(hud,"RaidAutoFight")
                 local label=rewardText(at(auto,"Label")):gsub("%s","")
-                if due and not e.active and not e.once and (e.manual or (not e.quests and not e.auto)) then
-                    ui.request={mode={"Pixelmas quests"},event=true,quest=true,manual=e.manual,auto=true,untilAt=now+25,nextAt=0}
-                    e.manual=nil;e.questAt=now+300
-                    return
+                if label=="" then label=rewardText(auto):gsub("%s","") end
+                if label=="" and auto then
+                    for _,line in ipairs(scanText(auto)) do
+                        local t=line.t:gsub("%s","")
+                        if t=="AUTORAID:ON" or t=="การโจมตีอัตโนมัติ:เปิด" then label=t;break end
+                    end
                 end
-                if (label=="AUTORAID:ON" or label=="การโจมตีอัตโนมัติ:เปิด") and not e.paused then
-                    e.paused=rewardPress(auto)
+                if (label=="AUTORAID:ON" or label=="การโจมตีอัตโนมัติ:เปิด") and now>=(e.paused or 0) then
+                    if rewardPress(auto) then
+                        e.paused=now+4
+                        note("Auto Raid pause sent • finishing current raid")
+                    end
                 end
                 note(e.active and "Event raid running" or "Waiting for current raid to end")
                 return
+            end
+            if e.transfer and state=="" then return end
+            if e.transfer then
+                e.transfer=nil
+                e.questAt=0
+                due=true
             end
             e.paused=nil
             if e.active then
@@ -4043,9 +4103,11 @@ end
     function solo.raidView(title,entries,hud,now)
         local recent=now and now<(solo.confirmedUntil or 0) and title==""
         if not solo.raidTitle(title) and not recent then return false end
-        local back,raidBanner,otherBanner,card
+        local back,raidBanner,otherBanner,card,quests,shards
         for _,line in ipairs(entries) do
             local t=line.t
+            if t=="QUESTS" or t=="ภารกิจ" then quests=true end
+            if t=="SHARDS" or t=="CRYSTALS" then shards=true end
             if matches(ui.modes[8][3],t) then back=true end
             if matches(ui.modes[3][3],t) or matches(ui.modes[3][2],t) then card=true end
             if t=="CLOSE PARTY" or t=="ปิดปาร์ตี้" or t=="START RAID"
@@ -4056,6 +4118,7 @@ end
             end
             if t:match("^WAVE%s*%d") or t:match("^คลื่น%s*%d") then otherBanner=true end
         end
+        if quests and shards and not back then return true end
         if back or card then
             local toggle=hud and at(hud,"RaidAutoFight")
             local confirmed=recent or (now and now<(solo.confirmedUntil or 0))
@@ -4067,6 +4130,7 @@ end
         return true
     end
     function solo.queue(hud,now,busy)
+        if ui.event.transfer and ui.event.quests and now<ui.event.transfer then return end
         if ui.event.farmUntil and now<ui.event.farmUntil then return end
         if ui.event.active or ui.event.once or (ui.event.auto and not ui.event.blocked and now>=ui.event.after) then return end
         if ui.mainMode~=3 then return ui.mainQueue(hud,now,busy) end
