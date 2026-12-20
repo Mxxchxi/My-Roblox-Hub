@@ -201,6 +201,8 @@ ui.summary=make("TextLabel","Summary",launcher,"")
 ui.gems=make("TextLabel","Balance",launcher,"")
 ui.manual={resume=make("TextButton","ManualResume",launcher,"MANUAL  /  RESUME")}
 ui.manual.resume.Visible=false
+ui.manual.status=make("TextLabel","ManualStatus",launcher,"")
+ui.manual.status.Visible=false
 ui.track=make("Frame","Track",launcher)
 ui.track.ClipsDescendants=true
 ui.fill=make("Frame","Progress",ui.track)
@@ -486,6 +488,13 @@ do
         ui.manual.resume.BackgroundColor3=skin[5]
         ui.manual.resume.TextColor3=rgb(17,24,35)
         ui.manual.resume.TextSize=11
+        place(ui.manual.status,142,6,170,38)
+        ui.manual.status.Font=Enum.Font.GothamBold
+        ui.manual.status.TextSize=12
+        ui.manual.status.BackgroundTransparency=0
+        ui.manual.status.BackgroundColor3=rgb(255,201,90)
+        ui.manual.status.TextColor3=rgb(38,26,6)
+        if ui.manual.shown then restore.BackgroundColor3=rgb(255,201,90) end
         place(minimize,width-42,10,30,28)
         ui.navTitle.TextSize=10
         ui.brand.TextSize=13
@@ -608,7 +617,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.45"
+    title.Text = "APL   /   V7.9.46"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -872,7 +881,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.45 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.46 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1785,19 +1794,38 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.45")
+gui:SetAttribute("APLVersion","7.9.46")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
     local m=ui.manual
-    local function display(paused)
+    local function display(paused,now)
+        if paused then
+            local left=not m.window and math.max(1,math.ceil(m.untilAt-now))
+            local status=m.window and "Waiting for menu to close" or ("Resuming in "..left.."s")
+            if not m.shown then
+                m.restoreText=restore.Text
+                if not m.held then log("Manual | Automation paused") end
+            end
+            if m.status.Text~="MANUAL MODE\n"..status then
+                m.status.Text="MANUAL MODE\n"..status
+                restore.Text="APL  •  MANUAL  •  "..(m.window and "MENU" or left.."s").."  +"
+            end
+            restore.BackgroundColor3=rgb(255,201,90)
+        elseif m.shown then
+            restore.Text=m.restoreText or "APL  +"
+            restore.BackgroundColor3=styles[styleIndex][5]
+            m.status.Text=""
+        end
         if m.shown==paused then return end
         m.shown=paused
+        m.status.Visible=paused
+        ui.brand.Visible=not paused
         m.resume.Visible=paused
         ui.gems.Visible=not paused
     end
     function m.release()
-        if m.held then log("Manual | Automation resumed") end
+        if m.shown then log("Manual | Automation resumed") end
         m.untilAt,m.poll,m.held,m.window=nil,nil,nil,nil
         ui.manualUntil=0
         display(false)
@@ -1862,7 +1890,7 @@ do
             end
         end
         if not m.window and now>=m.untilAt then m.release();return false end
-        display(true)
+        display(true,now)
         return true
     end
 end
