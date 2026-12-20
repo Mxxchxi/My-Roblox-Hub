@@ -640,7 +640,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.48"
+    title.Text = "APL   /   V7.9.49"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -985,7 +985,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.48 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.49 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1898,7 +1898,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.48")
+gui:SetAttribute("APLVersion","7.9.49")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -1906,14 +1906,17 @@ do
     local function display(paused,now)
         if paused then
             local left=not m.window and math.max(1,math.ceil(m.untilAt-now))
-            local status=m.window and "Waiting for menu to close" or ("Resuming in "..left.."s")
+            local seconds=m.window and math.max(0,math.ceil(m.closeAt-now))
+            local clock=seconds and string.format("%02d:%02d",math.floor(seconds/60),seconds%60)
+            local status=m.window and (m.closing and "Closing menu..." or "Waiting for menu "..clock)
+                or ("Resuming in "..left.."s")
             if not m.shown then
                 m.restoreText=restore.Text
                 if not m.held then log("Manual | Automation paused") end
             end
             if m.status.Text~="MANUAL MODE\n"..status then
                 m.status.Text="MANUAL MODE\n"..status
-                restore.Text="APL  •  MANUAL  •  "..(m.window and "MENU" or left.."s").."  +"
+                restore.Text="APL  •  MANUAL  •  "..(m.window and ("MENU "..clock) or left.."s").."  +"
             end
             restore.BackgroundColor3=rgb(255,201,90)
         elseif m.shown then
@@ -1931,6 +1934,7 @@ do
     function m.release()
         if m.shown then log("Manual | Automation resumed") end
         m.untilAt,m.poll,m.held,m.window=nil,nil,nil,nil
+        m.closeAt,m.closing,m.retryAt=nil,nil,nil
         ui.manualUntil=0
         display(false)
     end
@@ -1957,7 +1961,7 @@ do
         m.untilAt=now+(pointer and 8 or 2)
         m.poll=0
     end
-    local function modal(screen)
+    local function modal(screen,closeOnly)
         if not screen then return end
         local fallback
         for _,v in ipairs(screen:GetDescendants()) do
@@ -1968,7 +1972,17 @@ do
                     local t=v:IsA("TextButton") and v.Text or visibleText(at(v,"Label"))
                     close=t=="X" or t=="×" or t=="✕" or t=="CLOSE" or t=="ปิด"
                 end
-                if close and v.Parent and v.Parent.Name~="HUD" and isVisible(v) then return v end
+                if close and v.Parent and v.Parent.Name~="HUD" and isVisible(v) then
+                    if not closeOnly then return v end
+                    -- Never use a confirmation, exit-battle or close-party action as a menu X.
+                    local label=(visibleText(v) or ""):upper()
+                    if label=="" then label=(visibleText(at(v,"Label")) or ""):upper() end
+                    local x=label=="X" or label=="×" or label=="✕" or label=="CLOSE" or label=="ปิด"
+                    local icon=label=="" and (n=="close" or n=="btnclose" or n=="closebtn" or n=="closebutton"
+                        or n=="x" or n=="xbutton" or n=="closewindow" or n=="closemenu" or n=="windowclose")
+                    if (x or icon) and v.Active and v.Interactable and v.AbsoluteSize.X>=8 and v.AbsoluteSize.Y>=8
+                        and overButton(v,buttonCenter(v)) then return v end
+                end
             elseif not fallback and (v:IsA("Frame") or v:IsA("CanvasGroup")) then
                 local n=v.Name:lower()
                 if (n:match("window$") or n:match("modal$") or (n=="panel" and v.Parent and v.Parent.Name=="Roll")) and isVisible(v) then
@@ -1977,19 +1991,53 @@ do
                 end
             end
         end
-        return fallback
+        if not closeOnly then return fallback end
+    end
+    local function timeout(now)
+        local screen=at(playerGui,"RollBrawl")
+        if not m.closing then
+            m.closing=now
+            log("Manual | 10 min • closing menu")
+        end
+        if not modal(screen) then
+            log("Manual | Menu closed")
+            m.release()
+            return false
+        end
+        if now-m.closing>=6 then
+            log("Manual | WARNING • menu close unconfirmed after 6s")
+            m.release()
+            return false
+        end
+        if now>=(m.retryAt or 0) and not inputBusy(true) then
+            m.retryAt=now+1.5
+            local close=modal(screen,true)
+            if close and type(firesignal)=="function" then
+                local ok=pcall(firesignal,close.Activated,nil,1)
+                if ok and not modal(screen) then
+                    log("Manual | Menu closed")
+                    m.release()
+                    return false
+                end
+            end
+        end
+        display(true,now)
+        return true
     end
     function m.paused(now)
         if not m.untilAt then return false end
-        if m.window and isVisible(m.window) then return true end
+        if m.closeAt and now>=m.closeAt then return timeout(now) end
+        if m.window and isVisible(m.window) then display(true,now);return true end
         if m.window or now>=(m.poll or 0) or now>=m.untilAt then
             m.poll=now+0.45
             local previous=m.window
             m.window=modal(at(playerGui,"RollBrawl"))
             if m.window then
                 if not m.held then log("Manual | Menu open • automation paused") end
+                m.closeAt=m.closeAt or now+600
                 m.held=true
             elseif previous then
+                m.closeAt=nil
                 m.untilAt=now+2
             end
         end
