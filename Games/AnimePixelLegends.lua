@@ -113,7 +113,7 @@ local function decode(raw)
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
     if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Crests" and tab ~= "Guild" and tab ~= "Events" and tab ~= "Overview" and tab ~= "Settings" then return end
-    return {quality=quality,fps=fps,guild=gflags or "000",autoWorld=autoWorld~="0",eventTier=tonumber(eventTier),quests=quests~="0",claim=claim~="0",itemMinutes=tonumber(minutesItems),lastItems=tonumber(lastItems),eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+    return {quality=quality,fps=fps,guild=gflags,autoWorld=autoWorld~="0",eventTier=tonumber(eventTier),quests=quests~="0",claim=claim~="0",itemMinutes=tonumber(minutesItems),lastItems=tonumber(lastItems),eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
 local verified, saved, source
@@ -332,7 +332,7 @@ do
     end
 end
 do
-    local flags=saved.guild or "000"
+    local flags=saved.guild or "111"
     local g={boss=flags:sub(1,1)=="1",claim=flags:sub(2,2)=="1",board=flags:sub(3,3)=="1",due=0,
         keys={"boss","claim","board"},names={"AUTO GUILD BOSS","AUTO CLAIM QUESTS","AUTO BOARD"}}
     ui.guild=g
@@ -640,7 +640,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.49"
+    title.Text = "APL   /   V7.9.50"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -869,9 +869,8 @@ local function savePreferences()
     data=data.." pixel2="..(ui.event.quests and "1" or "0")..","..(ui.event.claim and "1" or "0")
     if ui.event.tier~=3 then data=data.." frost="..ui.event.tier end
     if not ui.world.on then data=data.." wb=0" end
-    if ui.guild.boss or ui.guild.claim or ui.guild.board then
-        data=data.." guild="..(ui.guild.boss and "1" or "0")..(ui.guild.claim and "1" or "0")..(ui.guild.board and "1" or "0")
-    end
+    -- Missing flags default to ON. Persist explicit OFF choices, including 000.
+    data=data.." guild="..(ui.guild.boss and "1" or "0")..(ui.guild.claim and "1" or "0")..(ui.guild.board and "1" or "0")
     settings[key] = data
     if data == verified then
         settings[key .. "_pending"] = nil
@@ -985,7 +984,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.49 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.50 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1898,7 +1897,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.49")
+gui:SetAttribute("APLVersion","7.9.50")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
