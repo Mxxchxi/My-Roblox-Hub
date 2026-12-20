@@ -34,6 +34,8 @@ local read = type(readfile) == "function" and readfile or settings.readfile
 local write = type(writefile) == "function" and writefile or settings.writefile
 local function decode(raw)
     if type(raw) ~= "string" or #raw > 768 then return end
+    local priorQuest,quests,claim=raw:match("^(v1 .+) pixel=([01]),([01])$")
+    if priorQuest then raw=priorQuest end
     local priorItems,minutesItems,lastItems=raw:match("^(v1 .+) items=(%d+),(%d+)$")
     if priorItems then raw=priorItems end
     local beforeEvent,eventAuto=raw:match("^(v1 .+) event=([01])$")
@@ -90,7 +92,7 @@ local function decode(raw)
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
     if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Crests" and tab ~= "Events" and tab ~= "Overview" and tab ~= "Settings" then return end
-    return {itemMinutes=tonumber(minutesItems),lastItems=tonumber(lastItems),eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+    return {quests=quests=="1",claim=claim=="1",itemMinutes=tonumber(minutesItems),lastItems=tonumber(lastItems),eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
 local verified, saved, source
@@ -230,7 +232,7 @@ local playTab = make("TextButton", "PlayTab", launcher, "PLAY")
 local minimize = make("TextButton", "Minimize", launcher, "-")
 local restore = make("TextButton", "Restore", gui, "APL  +")
 local playPage = make("Frame", "PlayPage", launcher)
-ui.event={auto=saved.eventAuto or false,active=false,after=0}
+ui.event={quests=saved.quests or false,claim=saved.claim or false,questAt=0,auto=saved.eventAuto or false,active=false,after=0}
 do
     local c={buttons={},data={
         {"Void Monarch","Secret","0.0005%","+30% HP   +25% ATK   +25% Special\n+15% Defense   +15% Speed   +20% Energy gain"},
@@ -298,6 +300,10 @@ ui.event.boss=make("TextLabel","EventBoss",ui.event.view,"KRAMPUS  •  BLIZZARD
 ui.event.start=make("TextButton","EventStart",ui.event.view,"PLAY SOLO")
 ui.event.toggle=make("TextButton","EventAuto",ui.event.view,"AUTO EVENT  OFF")
 ui.event.note=make("TextLabel","EventStatus",ui.event.view,"Ready to open Pixelmas")
+ui.event.questToggle=make("TextButton","EventQuests",ui.event.view,"")
+ui.event.claimToggle=make("TextButton","EventClaim",ui.event.view,"")
+ui.event.check=make("TextButton","EventCheck",ui.event.view,"CHECK & CLAIM NOW")
+ui.event.qstatus=make("TextLabel","QuestStatus",ui.event.view,"Pixelmas quests  /  5 min")
 ui.event.hint=make("TextLabel","EventHint",ui.event.view,"Select Krampus / Blizzard in the game menu")
 local rewards={on=true,due=saved.rewardDue or 0}
 rewards.tab=make("TextButton","RewardsTab",launcher,"REWARDS")
@@ -531,12 +537,18 @@ local function layout()
     ui.event.view.Visible=activePage=="Events"
     ui.event.view.BackgroundColor3=skin[3]
     place(ui.event.view,144,58,360,290)
-    place(ui.event.title,12,8,336,36)
-    place(ui.event.boss,12,49,336,34)
-    place(ui.event.start,12,95,336,40)
-    place(ui.event.toggle,12,143,336,36)
-    place(ui.event.note,12,185,336,42)
-    place(ui.event.hint,12,233,336,40)
+    place(ui.event.title,12,5,336,28)
+    place(ui.event.boss,12,34,336,22)
+    place(ui.event.start,12,60,164,33)
+    place(ui.event.toggle,184,60,164,33)
+    place(ui.event.note,12,95,336,26)
+    place(ui.event.hint,12,120,336,24)
+    place(ui.event.questToggle,12,150,164,34)
+    place(ui.event.claimToggle,184,150,164,34)
+    place(ui.event.check,12,191,336,34)
+    place(ui.event.qstatus,12,231,336,48)
+    ui.event.questToggle.Text="AUTO QUESTS  "..(ui.event.quests and "ON" or "OFF")
+    ui.event.claimToggle.Text="AUTO CLAIM  "..(ui.event.claim and "ON" or "OFF")
     ui.event.title.Font=Enum.Font.GothamBold
     ui.event.title.TextSize=17
     ui.event.title.BackgroundTransparency=0
@@ -559,7 +571,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.29"
+    title.Text = "APL   /   V7.9.30"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -687,6 +699,9 @@ local function layout()
     end
     place(notice,160,252,328,44)
     place(action,160,300,328,40)
+    for _,v in ipairs({ui.event.questToggle,ui.event.claimToggle,ui.event.toggle}) do
+        if v.Text:match(" ON$") then v.BackgroundColor3,v.TextColor3=skin[5],rgb(17,24,35) end
+    end
     ui.crest.view.Visible=activePage=="Crests"
     ui.crest.paint()
     ui.arrange(activePage,skin)
@@ -738,6 +753,7 @@ local function savePreferences()
     if ui.story.value then data=data.." story="..ui.story.value..","..ui.story.world end
     data=data.." main="..ui.mainMode.." event="..(ui.event.auto and "1" or "0")
     data=data..string.format(" items=%d,%d",ui.itemMinutes,ui.lastItems)
+    data=data.." pixel="..(ui.event.quests and "1" or "0")..","..(ui.event.claim and "1" or "0")
     settings[key] = data
     if data == verified then
         settings[key .. "_pending"] = nil
@@ -793,7 +809,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.29 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.30 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1705,7 +1721,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.29")
+gui:SetAttribute("APLVersion","7.9.30")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -3630,6 +3646,184 @@ end
             e.after=os.clock()+30
             note(reason)
         end
+        local function qnote(msg)
+            if e.qstatus.Text~=msg then e.qstatus.Text=msg;log("Pixelmas quests | "..msg) end
+        end
+        local function toggleQuest(key)
+            e[key]=not e[key]
+            e.questAt=0
+            if e[key] then e.blocked=false;e.after=0 end
+            qnote((e.quests or e.claim) and "Check queued • every 5 min" or "Quest checks off")
+            layout()
+            savePreferences()
+        end
+        e.questToggle.Activated:Connect(function()toggleQuest("quests")end)
+        e.claimToggle.Activated:Connect(function()toggleQuest("claim")end)
+        e.check.Activated:Connect(function()
+            if ui.request and ui.request.quest then return end
+            e.manual=true;e.questAt=0;e.after=0
+            qnote("Check and claim queued")
+        end)
+        local function questWindow(screen,list)
+            local opener
+            for _,line in ipairs(list) do
+                if line.t:gsub("%s","")=="PIXELMAS" then
+                    local p=line.v.Parent
+                    while p and p~=screen and p.Name~="HUD" do
+                        local sub=scanText(p)
+                        local tab=button(sub,p,"QUESTS","ภารกิจ") or button(sub,p,"QUEST","เควส")
+                        if tab and (has(sub,"SHARDS") or has(sub,"RAID") or has(sub,"การโจมตี")) then
+                            return p,sub,tab,line.v
+                        end
+                        p=p.Parent
+                    end
+                    opener=rushButton(line.v,screen) or opener
+                end
+            end
+            return nil,nil,nil,nil,opener
+        end
+        local claims={CLAIM=true,["CLAIM ALL"]=true,["CLAIM REWARD"]=true,["รับ"]=true,["รับรางวัล"]=true,["รับทั้งหมด"]=true}
+        local function actionLabel(t)return t:gsub("[!]+$",""):match("^%s*(.-)%s*$") end
+        local function inspect(root,list)
+            local target,pending,count,done,lines=nil,false,0,0,{}
+            local seen,accept={},nil
+            for _,line in ipairs(list) do
+                local t=actionLabel(line.t)
+                local b=claims[t] and owner(line.v,root)
+                if b and b.Active and b.Interactable and not seen[b] then
+                    seen[b]=true
+                    count=count+1
+                    if not target or t=="CLAIM ALL" or t=="รับทั้งหมด" then target=b end
+                end
+                if t=="CLAIMED" or t=="รับแล้ว" then done=done+1 end
+                if t:find("KRAMPUS",1,true) or t:find("PIXELMAS RAID",1,true) or t:find("EVENT RAID",1,true) then
+                    local p=line.v.Parent
+                    while p and p~=root do
+                        local progress,ambiguous
+                        local row=scanText(p)
+                        local take=button(row,p,"ACCEPT QUEST","รับภารกิจ") or button(row,p,"ACCEPT","รับเควส")
+                        if take and take.Active and take.Interactable and not has(row,"SHARDS") then
+                            accept=take
+                            break
+                        end
+                        for _,v in ipairs(row) do
+                            local a,z=v.t:gsub(",",""):match("(%d+)%s*/%s*(%d+)")
+                            if a and tonumber(z)>0 then
+                                if progress then ambiguous=true end
+                                progress={tonumber(a),tonumber(z)}
+                            end
+                        end
+                        if progress then
+                            if not ambiguous then
+                                lines[#lines+1]=progress[1].."/"..progress[2]
+                                if progress[1]<progress[2] then pending=true end
+                            end
+                            break
+                        end
+                        p=p.Parent
+                    end
+                end
+            end
+            return target,pending,count,done,table.concat(lines," • "),seen,accept
+        end
+        local function endCheck(req,msg,now)
+            ui.request=nil
+            e.questAt=now+300
+            qnote(msg)
+        end
+        function e.questTick(req,screen,now)
+            local root,list,tab,title,open=questWindow(screen,scanText(screen))
+            if now>=req.untilAt then
+                if not inputBusy(true) and root and req.opened and not req.closing then rewardPress(ui.closeFor(screen,title)) end
+                endCheck(req,req.problem or "Check timed out",now);return
+            end
+            if inputBusy(true) then return end
+            if req.closing then
+                if not root then endCheck(req,req.closing,now);return end
+                if not req.closeAt or now>=req.closeAt then
+                    req.closeAt=now+1.5
+                    rewardPress(ui.closeFor(screen,title))
+                end
+                return
+            end
+            local function finish(msg)
+                if root and req.opened then
+                    req.closing=msg;req.problem=msg.." • close Pixelmas";req.untilAt=now+5
+                else endCheck(req,msg,now) end
+            end
+            if not req.manual and not e.claim and not e.quests then finish("Quest checks off");return end
+            if not root then
+                req.problem="Pixelmas panel not found"
+                if not req.opened and not req.tab and open then req.opened=rewardPress(open) end
+                return
+            end
+            if not req.tab then
+                req.problem="QUESTS tab blocked"
+                if rewardPress(tab) then req.tab=true;req.nextAt=now+0.8;req.problem="Waiting for quests" end
+                return
+            end
+            if has(list,"PLAY SOLO") or has(list,"เล่นเดี่ยว") then
+                if now>req.untilAt-20 then finish("Quest tab not confirmed") end
+                return
+            end
+            local target,pending,count,done,progress,seen,accept=inspect(root,list)
+            if req.waiting then
+                if done>req.done or (count<req.count and not seen[req.waiting]) then
+                    req.waiting=nil
+                    qnote("Claim updated • "..count.." ready")
+                    req.nextAt=now+0.5
+                elseif now>=req.confirmBy then finish("Claim unconfirmed • check Pixelmas") end
+                return
+            end
+            if (req.manual or e.claim) and target then
+                local p=target.Parent
+                while p and p~=root do
+                    if p:IsA("ScrollingFrame") then
+                        local y=target.AbsolutePosition.Y-p.AbsolutePosition.Y
+                        if y<0 or y+target.AbsoluteSize.Y>p.AbsoluteSize.Y then
+                            p.CanvasPosition=Vector2.new(p.CanvasPosition.X,math.max(0,p.CanvasPosition.Y+y-p.AbsoluteSize.Y/2))
+                            req.problem="Reward out of view";return
+                        end
+                        break
+                    end
+                    p=p.Parent
+                end
+                if rewardPress(target) then
+                    req.waiting,req.count,req.done,req.confirmBy=target,count,done,now+4
+                    qnote("Claim sent • waiting for update")
+                else req.problem="Claim button blocked" end
+                return
+            end
+            local msg="Ready "..count.."  /  Claimed "..done
+            if progress~="" then msg=msg.."  /  Raid "..progress end
+            if accept and e.quests and not req.manual then
+                if not req.taken then
+                    if not rewardPress(accept) then finish("Accept quest blocked");return end
+                    req.taken=accept;req.acceptBy=now+4
+                    qnote("Accept sent • checking raid quest")
+                elseif now>=req.acceptBy then finish("Accept unconfirmed • check quest") end
+                return
+            end
+            if not pending then e.questRaid=nil end
+            if pending and e.quests and not req.manual and not e.blocked then
+                if rush.on and remaining()==0 then finish("Boss Rush ready");return end
+                if e.lastProgress==progress and e.questRaid then
+                    e.questRaid=nil
+                    finish("Raid progress unchanged • retry in 5 min")
+                    return
+                end
+                local raid=button(list,root,"RAID","การโจมตี")
+                if not rewardPress(raid) then finish("Raid tab blocked");return end
+                e.lastProgress=progress;e.questRaid=true
+                req.quest=nil;req.tab=true;req.fromQuest=true
+                req.untilAt=now+20;req.nextAt=now+0.7
+                e.questAt=now+300
+                qnote("Krampus • "..progress)
+                return
+            end
+            if progress=="" and count==0 and done==0 then msg="No matching raid quest or ready reward" end
+            finish(msg)
+        end
         e.start.Activated:Connect(function()
             if e.active or (ui.request and ui.request.event) then return end
             e.once=true
@@ -3641,7 +3835,7 @@ end
             e.auto=not e.auto
             e.blocked=false
             e.after=0
-            if not e.auto and ui.request and ui.request.event and ui.request.auto and not ui.request.sent then
+            if not e.auto and ui.request and ui.request.event and ui.request.auto and not ui.request.quest and not ui.request.fromQuest and not ui.request.sent then
                 ui.request=nil
             end
             note(e.auto and "Auto event queued" or "Auto event off")
@@ -3649,7 +3843,8 @@ end
             savePreferences()
         end)
         function e.queue(hud,now,busy)
-            if not (e.active or e.once or e.auto) or e.blocked or now<e.after then return end
+            local due=e.manual or ((e.quests or e.claim) and now>=e.questAt)
+            if not (e.active or due or ((e.once or e.auto) and not e.blocked)) or now<e.after then return end
             if not hud then note("Waiting for HUD");return end
             if ui.request then
                 if not ui.request.event then note("Waiting for "..ui.request.mode[1]) end
@@ -3671,6 +3866,11 @@ end
             if state:find("RAID BOSS",1,true) or state:find("บอสการบุกรุก",1,true) then
                 local auto=at(hud,"RaidAutoFight")
                 local label=rewardText(at(auto,"Label")):gsub("%s","")
+                if due and not e.active and not e.once and (e.manual or (not e.quests and not e.auto)) then
+                    ui.request={mode={"Pixelmas quests"},event=true,quest=true,manual=e.manual,auto=true,untilAt=now+25,nextAt=0}
+                    e.manual=nil;e.questAt=now+300
+                    return
+                end
                 if (label=="AUTORAID:ON" or label=="การโจมตีอัตโนมัติ:เปิด") and not e.paused then
                     e.paused=rewardPress(auto)
                 end
@@ -3681,13 +3881,20 @@ end
             if e.active then
                 if state=="" then return end
                 e.active=false
+                if e.quests or e.claim then e.questAt=now+1;e.after=now+1 end
                 ui.mainPending=ui.mainMode==1 or ui.mainMode==2
                 solo.pending=ui.mainMode==3
                 ui.mainAfter,solo.after=0,0
                 note("Raid ended")
-                if not e.auto then return end
+                if not e.auto and not (e.claim or e.quests) then return end
                 ui.mainAfter,solo.after=now+3,now+3
                 e.after=now+2
+                return
+            end
+            if due and not e.once then
+                ui.request={mode={"Pixelmas quests"},event=true,quest=true,manual=e.manual,auto=true,untilAt=now+25,nextAt=0}
+                e.manual=nil;e.questAt=now+300
+                qnote("Checking Pixelmas quests")
                 return
             end
             ui.request={mode={"Pixelmas"},event=true,auto=not e.once,untilAt=now+20,nextAt=0}
@@ -3695,6 +3902,8 @@ end
             note("Opening Pixelmas")
         end
         function e.tick(req,screen,now)
+            if req.quest then e.questTick(req,screen,now);return end
+            if req.fromQuest and not e.quests and not req.sent then stop("Quest raid cancelled");return end
             if now>=req.untilAt then
                 stop("Timeout • "..(req.reason or "no raid confirmation"));return
             end
