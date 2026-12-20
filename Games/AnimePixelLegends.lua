@@ -33,7 +33,7 @@ local path = key .. ".txt"
 local read = type(readfile) == "function" and readfile or settings.readfile
 local write = type(writefile) == "function" and writefile or settings.writefile
 local function decode(raw)
-    if type(raw) ~= "string" or #raw > 768 then return end
+    if type(raw) ~= "string" or #raw > 816 then return end
     local baseGuild,gflags=raw:match("^(v1 .+) guild=([01][01][01])$")
     if baseGuild then raw=baseGuild end
     local priorWorld,autoWorld=raw:match("^(v1 .+) wb=([01])$")
@@ -47,6 +47,16 @@ local function decode(raw)
         if quests=="0" and claim=="0" then quests,claim="1","1" end
     end
     if priorQuest then raw=priorQuest end
+    -- Optional per-account preferences. A malformed pair must not discard other settings.
+    local beforeClient,pair=raw:match("^(v1 .+) roblox=(%S*)$")
+    local quality,fps
+    if beforeClient then
+        raw=beforeClient
+        local q,f=pair:match("^(%d+),(%d+)$")
+        quality,fps=tonumber(q),tonumber(f)
+        if not quality or quality<1 or quality>10 then quality=nil end
+        if not fps or fps<1 or fps>2147483647 then fps=nil end
+    end
     local priorItems,minutesItems,lastItems=raw:match("^(v1 .+) items=(%d+),(%d+)$")
     if priorItems then raw=priorItems end
     local beforeEvent,eventAuto=raw:match("^(v1 .+) event=([01])$")
@@ -103,7 +113,7 @@ local function decode(raw)
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
     if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Crests" and tab ~= "Guild" and tab ~= "Events" and tab ~= "Overview" and tab ~= "Settings" then return end
-    return {guild=gflags or "000",autoWorld=autoWorld~="0",eventTier=tonumber(eventTier),quests=quests~="0",claim=claim~="0",itemMinutes=tonumber(minutesItems),lastItems=tonumber(lastItems),eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+    return {quality=quality,fps=fps,guild=gflags or "000",autoWorld=autoWorld~="0",eventTier=tonumber(eventTier),quests=quests~="0",claim=claim~="0",itemMinutes=tonumber(minutesItems),lastItems=tonumber(lastItems),eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
 local verified, saved, source
@@ -185,6 +195,19 @@ ui.help=make("TextLabel","Help",launcher,"Left Alt   /   Minimize or restore")
 ui.vault=make("TextBox","VaultSync",launcher,"")
 ui.vault.TextWrapped=false
 ui.vault.ClipsDescendants=true
+ui.client={quality=saved.quality or 1,fps=saved.fps or 30}
+do
+    local c=ui.client
+    c.heading=make("TextLabel","RobloxSettings",launcher,"Roblox Settings")
+    c.graphics=make("TextLabel","GraphicsLabel",launcher,"Graphics Quality  /  Manual")
+    c.less=make("TextButton","QualityDown",launcher,"-")
+    c.more=make("TextButton","QualityUp",launcher,"+")
+    c.level=make("TextBox","GraphicsQuality",launcher,tostring(c.quality))
+    c.limit=make("TextLabel","LimitLabel",launcher,"FPS Limit")
+    c.cap=make("TextBox","FPSLimit",launcher,tostring(c.fps))
+    c.level.ClearTextOnFocus=false
+    c.cap.ClearTextOnFocus=false
+end
 ui.itemMinutes=saved.itemMinutes or 30
 ui.lastItems=math.min(saved.lastItems or 0,os.time())
 ui.itemLabel=make("TextLabel","ItemCheckLabel",launcher,"Item check every")
@@ -617,7 +640,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.47"
+    title.Text = "APL   /   V7.9.48"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -649,15 +672,37 @@ local function layout()
     place(restore,4,4,190,28)
     restore.BackgroundColor3,restore.TextColor3=readyColor,rgb(17,24,35)
     place(ui.summary,156,63,336,276)
-    place(style,164,62,320,36)
-    place(ui.help,164,99,320,28)
+    place(style,154,58,160,29)
+    place(ui.help,318,58,176,29)
+    ui.help.TextSize=11
     for _,item in ipairs({ui.itemLabel,ui.itemBox,ui.itemUnit}) do item.Visible=activePage=="Settings" end
-    place(ui.itemLabel,164,288,126,34)
-    place(ui.itemBox,294,288,68,34)
-    place(ui.itemUnit,366,288,118,34)
-    for i,item in ipairs({ui.hook,ui.alert,ui.alertStatus,ui.vault}) do
-        item.Visible=activePage=="Settings"
-        place(item,164,90+i*39,320,34)
+    place(ui.itemLabel,154,210,126,28)
+    place(ui.itemBox,284,210,68,28)
+    place(ui.itemUnit,356,210,138,28)
+    place(ui.hook,154,92,340,28)
+    place(ui.alert,154,125,156,28)
+    place(ui.alertStatus,314,125,180,28)
+    ui.alertStatus.TextSize=11
+    place(ui.vault,154,158,340,28)
+    for _,item in ipairs({ui.hook,ui.alert,ui.alertStatus,ui.vault}) do item.Visible=activePage=="Settings" end
+    do
+        local c=ui.client
+        for _,item in ipairs({c.heading,c.graphics,c.less,c.level,c.more,c.limit,c.cap}) do
+            item.Visible=activePage=="Settings"
+        end
+        place(c.heading,154,242,340,27)
+        c.heading.Font=Enum.Font.GothamBold
+        c.heading.TextSize=14
+        c.heading.TextColor3=readyColor
+        c.heading.TextXAlignment=Enum.TextXAlignment.Left
+        place(c.graphics,154,272,200,32)
+        place(c.less,360,272,35,32)
+        place(c.level,399,272,56,32)
+        place(c.more,459,272,35,32)
+        place(c.limit,154,310,200,32)
+        place(c.cap,360,310,134,32)
+        c.graphics.TextXAlignment=Enum.TextXAlignment.Left
+        c.limit.TextXAlignment=Enum.TextXAlignment.Left
     end
     place(panel,174,73,300,260)
     for i,t in ipairs({ui.home,summonTab,playTab,ui.crest.tab,ui.event.tab,ui.guild.tab,food.tab,rewards.tab,toggle,ui.settings}) do
@@ -820,6 +865,7 @@ local function savePreferences()
     if ui.story.value then data=data.." story="..ui.story.value..","..ui.story.world end
     data=data.." main="..ui.mainMode.." event="..(ui.event.auto and "1" or "0")
     data=data..string.format(" items=%d,%d",ui.itemMinutes,ui.lastItems)
+    data=data..string.format(" roblox=%d,%d",ui.client.quality,ui.client.fps)
     data=data.." pixel2="..(ui.event.quests and "1" or "0")..","..(ui.event.claim and "1" or "0")
     if ui.event.tier~=3 then data=data.." frost="..ui.event.tier end
     if not ui.world.on then data=data.." wb=0" end
@@ -846,6 +892,63 @@ local function savePreferences()
     if nextState ~= storageState then
         storageState = nextState
         log("Settings | " .. storageState)
+    end
+end
+do
+    local c=ui.client
+    local function graphics(n)
+        local get=type(UserSettings)=="function" and UserSettings or settings.UserSettings
+        assert(type(get)=="function","UserSettings unavailable")
+        local user=get()
+        assert(user,"UserSettings missing")
+        local ok,gameSettings=pcall(function() return user:GetService("UserGameSettings") end)
+        if not ok or not gameSettings then gameSettings=user.GameSettings end
+        assert(gameSettings and gameSettings.SavedQualityLevel~=nil,"SavedQualityLevel unavailable")
+        -- A specific SavedQualitySetting selects manual quality. Automatic is level 0.
+        local level=Enum.SavedQualitySetting["QualityLevel"..n]
+        assert(level,"quality level unavailable")
+        gameSettings.SavedQualityLevel=level
+        assert(gameSettings.SavedQualityLevel==level,"manual level not confirmed")
+        return "Manual "..n.."/10"
+    end
+    local function limit(n)
+        local set=type(setfpscap)=="function" and setfpscap or settings.setfpscap
+        assert(type(set)=="function","setfpscap unavailable")
+        local result=set(n)
+        assert(result~=false,"FPS request rejected")
+        local get=type(getfpscap)=="function" and getfpscap or settings.getfpscap
+        if type(get)~="function" then return n.." requested / readback unavailable" end
+        local actual=get()
+        assert(tonumber(actual)==n,"requested "..n..", cap reported "..tostring(actual))
+        return tostring(n).." confirmed"
+    end
+    local function apply(key)
+        local q=key=="quality"
+        local ok,msg=pcall(q and graphics or limit,c[key])
+        log("Roblox Settings | "..(q and "Graphics Quality" or "FPS Limit").." • "
+            ..(ok and msg or ("WARNING • "..tostring(msg))))
+    end
+    local function change(key,value)
+        local q=key=="quality"
+        local box=q and c.level or c.cap
+        local n=tonumber(tostring(value):match("^%s*(%d+)%s*$") or "")
+        if not n or n<1 or n>(q and 10 or 2147483647) then
+            box.Text=tostring(c[key])
+            log("Roblox Settings | WARNING • "..(q and "Quality must be 1-10" or "FPS must be a positive integer"))
+            return
+        end
+        box.Text=tostring(n)
+        c[key]=n
+        savePreferences()
+        apply(key)
+    end
+    c.less.Activated:Connect(function() if c.quality>1 then change("quality",c.quality-1) end end)
+    c.more.Activated:Connect(function() if c.quality<10 then change("quality",c.quality+1) end end)
+    c.level.FocusLost:Connect(function() change("quality",c.level.Text) end)
+    c.cap.FocusLost:Connect(function() change("fps",c.cap.Text) end)
+    function c.start()
+        apply("quality")
+        apply("fps")
     end
 end
 style.Activated:Connect(function()
@@ -880,8 +983,9 @@ clear.Activated:Connect(function()
 end)
 layout()
 log("Settings | " .. source)
+ui.client.start()
 savePreferences()
-log("V7.9.47 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.48 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1794,7 +1898,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.47")
+gui:SetAttribute("APLVersion","7.9.48")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
