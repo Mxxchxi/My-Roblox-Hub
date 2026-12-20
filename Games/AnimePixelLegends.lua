@@ -199,6 +199,8 @@ ui.alert=make("TextButton","SecretAlerts",launcher,"SECRET ALERTS   OFF")
 ui.alertStatus=make("TextLabel","AlertStatus",launcher,"Discord / session only")
 ui.summary=make("TextLabel","Summary",launcher,"")
 ui.gems=make("TextLabel","Balance",launcher,"")
+ui.manual={resume=make("TextButton","ManualResume",launcher,"MANUAL  /  RESUME")}
+ui.manual.resume.Visible=false
 ui.track=make("Frame","Track",launcher)
 ui.track.ClipsDescendants=true
 ui.fill=make("Frame","Progress",ui.track)
@@ -480,6 +482,10 @@ do
         place(ui.header,wide and 336 or 284,12,80,26)
         place(ui.gems,width-190,10,136,30)
         ui.gems.TextSize=11
+        place(ui.manual.resume,width-190,10,136,30)
+        ui.manual.resume.BackgroundColor3=skin[5]
+        ui.manual.resume.TextColor3=rgb(17,24,35)
+        ui.manual.resume.TextSize=11
         place(minimize,width-42,10,30,28)
         ui.navTitle.TextSize=10
         ui.brand.TextSize=13
@@ -491,8 +497,8 @@ do
         end
         ui.accent.BackgroundColor3=skin[5]
         for i,v in ipairs({ui.home,summonTab,playTab,ui.crest.tab,ui.event.tab,ui.guild.tab,food.tab,rewards.tab,toggle,ui.settings}) do
-            local y=80+(i-1)*(wide and 38 or 27)
-            place(v,8,y,116,wide and 30 or 26)
+            local y=80+(i-1)*(wide and 33 or 25)
+            place(v,8,y,116,wide and 30 or 23)
             local selected=(v==toggle and logOpen) or v.Name==active.."Tab"
             v.BackgroundTransparency=selected and 0 or 1
             v.BackgroundColor3=skin[4]
@@ -602,7 +608,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.44"
+    title.Text = "APL   /   V7.9.45"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -866,7 +872,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.44 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.45 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1779,11 +1785,89 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.44")
+gui:SetAttribute("APLVersion","7.9.45")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
+do
+    local m=ui.manual
+    local function display(paused)
+        if m.shown==paused then return end
+        m.shown=paused
+        m.resume.Visible=paused
+        ui.gems.Visible=not paused
+    end
+    function m.release()
+        if m.held then log("Manual | Automation resumed") end
+        m.untilAt,m.poll,m.held,m.window=nil,nil,nil,nil
+        ui.manualUntil=0
+        display(false)
+    end
+    m.resume.Activated:Connect(m.release)
+    local function target(key)
+        local pos=key.Position
+        if not pos then return end
+        for _,v in ipairs(playerGui:GetGuiObjectsAtPosition(pos.X,pos.Y)) do
+            if v:IsDescendantOf(gui) then return "hub" end
+            if v:IsA("GuiButton") or v:IsA("TextBox") or v.Active then return "game" end
+        end
+    end
+    function m.begin(key)
+        local t=key.UserInputType
+        if not t or not gui.Parent or key.KeyCode==Enum.KeyCode.LeftAlt then return end
+        local pointer=t==Enum.UserInputType.MouseButton1 or t==Enum.UserInputType.Touch
+        if not pointer and t~=Enum.UserInputType.Keyboard and key.KeyCode~=Enum.KeyCode.ButtonA then return end
+        if pointer and target(key)=="hub" then return end
+        local now=os.clock()
+        ui.manualUntil=now+8
+        if input:GetFocusedTextBox() and input:GetFocusedTextBox():IsDescendantOf(gui) then return end
+        -- A requested Pixelmas handoff explicitly waits for the user's click.
+        if ui.request and ui.request.event and ui.request.handUntil then return end
+        m.untilAt=now+(pointer and 8 or 2)
+        m.poll=0
+    end
+    local function modal(screen)
+        if not screen then return end
+        local fallback
+        for _,v in ipairs(screen:GetDescendants()) do
+            if v:IsA("GuiButton") then
+                local n=v.Name:lower():gsub("[_%- ]","")
+                local close=n=="x" or n=="xbutton" or n=="btnclose" or n=="exit" or n:match("^close") or n:match("close$")
+                if not close then
+                    local t=v:IsA("TextButton") and v.Text or visibleText(at(v,"Label"))
+                    close=t=="X" or t=="×" or t=="✕" or t=="CLOSE" or t=="ปิด"
+                end
+                if close and v.Parent and v.Parent.Name~="HUD" and isVisible(v) then return v end
+            elseif not fallback and (v:IsA("Frame") or v:IsA("CanvasGroup")) then
+                local n=v.Name:lower()
+                if (n:match("window$") or n:match("modal$") or (n=="panel" and v.Parent and v.Parent.Name=="Roll")) and isVisible(v) then
+                    local size=v.AbsoluteSize
+                    if size and size.X>100 and size.Y>80 then fallback=v end
+                end
+            end
+        end
+        return fallback
+    end
+    function m.paused(now)
+        if not m.untilAt then return false end
+        if m.window and isVisible(m.window) then return true end
+        if m.window or now>=(m.poll or 0) or now>=m.untilAt then
+            m.poll=now+0.45
+            local previous=m.window
+            m.window=modal(at(playerGui,"RollBrawl"))
+            if m.window then
+                if not m.held then log("Manual | Menu open • automation paused") end
+                m.held=true
+            elseif previous then
+                m.untilAt=now+2
+            end
+        end
+        if not m.window and now>=m.untilAt then m.release();return false end
+        display(true)
+        return true
+    end
+end
 local hotkey = input.InputBegan:Connect(function(key, processed)
-    ui.manualUntil=os.clock()+8
+    pcall(ui.manual.begin,key)
     if processed or key.KeyCode ~= Enum.KeyCode.LeftAlt or not gui.Parent then return end
     if input:GetFocusedTextBox() or guiService.MenuIsOpen then return end
     navigate(page, not compact, true)
@@ -6029,6 +6113,11 @@ task.defer(function()
             refreshPlay()
         end
         local hud = at(playerGui, "RollBrawl", "HUD")
+        -- Keep display and passive observations live, but suspend every automated
+        -- input path (including timeout cleanup) while a player owns a menu.
+        local manualOK,paused=pcall(ui.manual.paused,os.clock())
+        if not manualOK then ui.manual.release() end
+        if not (manualOK and paused) then
         local ready, waiting = pcall(collectWelcome, hud)
         -- Yield only before launch or between confirmed rounds. Never interrupt
         -- a pending purchase or close an active in-game Auto session.
@@ -6135,6 +6224,7 @@ task.defer(function()
             end
         end
         end -- idle inventory navigation
+        end -- manual menu guard
         local roll = at(hud, "Roll", "panel")
         pcall(ui.syncVault,hud,roll)
         updateMeter(roll)
