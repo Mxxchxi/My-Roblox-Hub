@@ -340,7 +340,7 @@ do
     g.view=make("Frame","GuildPage",launcher)
     g.title=make("TextLabel","GuildTitle",g.view,"GUILD   /   DAILY & WEEKLY")
     for _,k in ipairs(g.keys) do g[k.."Btn"]=make("TextButton","Guild_"..k,g.view,"") end
-    g.hint=make("TextLabel","GuildHint",g.view,"Auto-pick   •   24h > 8h > 4h > 1h   •   No resets")
+    g.hint=make("TextLabel","GuildHint",g.view,"Auto-pick   •   24h > 8h > 4h > 1h   •   Free board only")
     g.check=make("TextButton","GuildCheck",g.view,"RUN ENABLED NOW")
     g.status=make("TextLabel","GuildStatus",g.view,"Select tasks   /   Check every 15 min")
     g.status.TextWrapped=true
@@ -640,7 +640,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.50"
+    title.Text = "APL   /   V7.9.51"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -984,7 +984,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.50 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.51 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1897,7 +1897,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.50")
+gui:SetAttribute("APLVersion","7.9.51")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -5338,11 +5338,15 @@ end
         local function clean(t)
             return (t:gsub("<.->",""):gsub("^%s+",""):gsub("[%s!]+$",""))
         end
+        local aliases={
+            ["กระดาน"]="BOARD",["บอร์ด"]="BOARD",["ภารกิจ"]="QUESTS",
+            ["เควส"]="QUESTS",["บอส"]="BOSS",["กิลด์"]="GUILD",
+        }
         local function find(list,root,a,b)
             local target
             for _,line in ipairs(list) do
                 local t=clean(line.t)
-                if t==a or t==b then
+                if t==a or t==b or aliases[t]==a then
                     local v=owner(line.v,root)
                     if target and v and target~=v then return end
                     target=v or target
@@ -5393,7 +5397,7 @@ end
         end
         local function advance(r,now)
             r.phase=({wait="quests",quests="board",board="boss",boss="close"})[r.phase] or "close"
-            r.tabAt=nil;r.nextAt=now+0.5
+            r.tabAt=nil;r.tabWait=nil;r.nextAt=now+0.5
         end
         local function finish(r,now,msg)
             r.phase="close";r.reason=msg;r.deadline=now+5
@@ -5441,6 +5445,7 @@ end
             for _,line in ipairs(list) do
                 local t=clean(line.t):gsub(",","")
                 if t:find("ATTEMPTS TODAY",1,true) or t:find("ATTEMPTS LEFT",1,true)
+                    or t:find("ครั้งที่ลองวันนี้",1,true)
                     or t:find("ครั้งวันนี้",1,true) or t:find("จำนวนครั้งที่เหลือ",1,true) then
                     local a,b=t:match("(%d+)%s*/%s*(%d+)")
                     if not a then
@@ -5455,6 +5460,49 @@ end
                     if a and tonumber(b)>0 and tonumber(a)<=tonumber(b) then return tonumber(a),tonumber(b) end
                 end
             end
+        end
+        -- Only refresh a fully taken weekly board. Active expeditions are independent.
+        local function freeLabel(x)
+            return x:match("^NEW BOARD%s*:%s*FREE$") or x:match("^กระดานใหม่%s*:%s*ฟรี$")
+        end
+        local function freeBoard(r,list,root,now)
+            local taken,sent,available,refresh=0,0,false,nil
+            for _,line in ipairs(list) do
+                local t=clean(line.t)
+                if t=="QUEST TAKEN" or t=="รับเควสแล้ว" then taken=taken+1 end
+                if t=="SENT" or t=="ส่งแล้ว" then sent=sent+1 end
+                if t=="SEND" or t=="ส่ง" then available=true end
+                if t:match("^0%s+LEFT THIS WEEK") then return false end
+                if freeLabel(t) and freeLabel(clean(rewardText(line.v))) then
+                    local v=owner(line.v,root)
+                    if not v or refresh and refresh~=v then return false end
+                    refresh=v
+                end
+            end
+            if r.refreshAt then
+                if available then
+                    note("Board • new quests visible")
+                    r.refreshAt=nil
+                elseif now-r.refreshAt<5 then return true
+                else note("Board • refresh unconfirmed");r.refreshAt=nil end
+                return false
+            end
+            if available or not refresh or r.refreshed or (taken~=4 and sent~=4) then return false end
+            local function paid(t)
+                return t:find("R$",1,true) or t:find("ROBUX",1,true) or t:find("GEM",1,true)
+                    or t:find("BUY",1,true) or t:find("PAID",1,true) or t:find("PURCHASE",1,true)
+                    or t:find("TOKEN",1,true) or t:find("เพชร",1,true) or t:find("อัญมณี",1,true)
+            end
+            if paid(refresh.Name:upper()) or paid(rewardText(refresh)) then return false end
+            for _,detail in ipairs(scanText(refresh)) do
+                if paid(detail.t) or paid(rewardText(detail.v)) then return false end
+            end
+            if press(r,refresh,"Board • free refresh requested",now) then
+                r.refreshAt=now;r.refreshed=true
+                return true
+            end
+            note("Board • free refresh unavailable")
+            return false
         end
         function g.tick(r,screen,now)
             if now>=r.deadline then
@@ -5490,13 +5538,14 @@ end
                 return find(sub,p,"AUTO-PICK BEST PARTY","เลือกปาร์ตี้ที่ดีที่สุดอัตโนมัติ")
             end)
             if r.phase=="battle" then
-                local fighting=state:find("GUILD BOSS",1,true) or state:find("บอสกิลด์",1,true)
+                local fighting=state:find("GUILD BOSS",1,true) or state:find("บอสกิล",1,true)
                 if fighting and not r.inFight then
                     r.inFight=true
                     note("Guild boss • battle HUD detected")
                 end
                 for _,line in ipairs(all) do
                     if line.t:find("DAMAGE DONE",1,true) or line.t:find("YOUR TEAM FELL",1,true)
+                        or r.inFight and (line.t:find("ทีมของคุณล้ม",1,true) or line.t:find("ความเสียหายที่ทำ",1,true))
                         or line.t:find("GUILD BOSS",1,true) and line.t:find("RESULT",1,true) then
                         local p=line.v.Parent
                         while p and p~=screen and p~=hud do
@@ -5580,16 +5629,21 @@ end
             if r.phase=="quests" and not g.claim or r.phase=="board" and not g.board or r.phase=="boss" and not g.boss then advance(r,now);return end
             local quests=r.phase=="quests"
             local board=r.phase=="board"
-            local ready=quests and (has(list,"GUILD QUESTS AND MILESTONES") or has(list,"MILESTONES"))
-                or board and (has(list,"WEEKLY QUESTS") or has(list,"FREE SLOT"))
-                or r.phase=="boss" and (has(list,"THE DAILY GUILD BOSS") or has(list,"DAMAGE TODAY") or bossAction(list,root,false) or bossAction(list,root,true))
+            local ready=quests and (has(list,"GUILD QUESTS AND MILESTONES") or has(list,"MILESTONES") or has(list,"ภารกิจกิลด์และเหตุการณ์สำคัญ") or has(list,"เหตุการณ์สำคัญ"))
+                or board and (has(list,"WEEKLY QUESTS") or has(list,"FREE SLOT") or has(list,"เควสรายสัปดาห์") or has(list,"รับเควสแล้ว"))
+                or r.phase=="boss" and (has(list,"THE DAILY GUILD BOSS") or has(list,"DAMAGE TODAY") or has(list,"บอสกิลด์ประจำวัน") or has(list,"ความเสียหายวันนี้") or bossAction(list,root,false) or bossAction(list,root,true))
             if not ready then
-                if not r.tabAt then
+                r.tabWait=r.tabWait or now
+                if now-(r.tabAt or r.tabWait)>6 then
+                    note("Tab not confirmed • "..r.phase);advance(r,now)
+                elseif not r.tabAt then
                     local tab=find(list,root,quests and "QUESTS" or board and "BOARD" or "BOSS",quests and "เควส" or board and "บอร์ด" or "บอส")
-                    if press(r,tab,"Guild tab • "..r.phase,now) then r.tabAt=now end
-                elseif now-r.tabAt>6 then note("Tab not confirmed • "..r.phase);advance(r,now) end
+                    if press(r,tab,"Guild tab • "..r.phase,now) then r.tabAt=now
+                    else note("Tab missing or covered • "..r.phase);r.nextAt=now+0.5 end
+                end
                 return
             end
+            r.tabWait=nil
             if quests then
                 for _,line in ipairs(list) do
                     if line.t:match("^%+[%d,]+$") or clean(line.t)=="CLAIM" then
@@ -5604,7 +5658,7 @@ end
                 end
             elseif board then
                 local free=0
-                for _,line in ipairs(list) do if clean(line.t)=="FREE SLOT" then free=free+1 end end
+                for _,line in ipairs(list) do if clean(line.t)=="FREE SLOT" or clean(line.t)=="ช่องว่าง" then free=free+1 end end
                 if r.picking then
                     if not r.picked and not r.backAt and now-r.picking<5 then return end
                     if r.sent then
@@ -5626,10 +5680,11 @@ end
                     if v and not r.used[v] then
                         if clean(line.t)=="CLAIM" or clean(line.t)=="COLLECT" then
                             if press(r,v,"Collect expedition",now) then r.used[v]=true;return end
-                        elseif line.t=="SEND" and (not send or v.AbsolutePosition.Y>send.AbsolutePosition.Y) then send=v end
+                        elseif (line.t=="SEND" or line.t=="ส่ง") and (not send or v.AbsolutePosition.Y>send.AbsolutePosition.Y) then send=v end
                     end
                 end
-                if send and has(list,"FREE SLOT") and (r.jobs or 0)<4 then
+                if freeBoard(r,list,root,now) then return end
+                if send and free>0 and (r.jobs or 0)<4 then
                     if press(r,send,"Board • opening party",now) then
                         r.freeBefore=free;r.used[send]=true;r.picking=now;r.jobs=(r.jobs or 0)+1
                     else r.used[send]=true end
