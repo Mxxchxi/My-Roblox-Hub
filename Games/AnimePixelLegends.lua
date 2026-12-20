@@ -34,7 +34,12 @@ local read = type(readfile) == "function" and readfile or settings.readfile
 local write = type(writefile) == "function" and writefile or settings.writefile
 local function decode(raw)
     if type(raw) ~= "string" or #raw > 768 then return end
-    local priorQuest,quests,claim=raw:match("^(v1 .+) pixel=([01]),([01])$")
+    local priorQuest,quests,claim=raw:match("^(v1 .+) pixel2=([01]),([01])$")
+    if not priorQuest then
+        -- Upgrade the previous OFF/OFF default while retaining mixed preferences.
+        priorQuest,quests,claim=raw:match("^(v1 .+) pixel=([01]),([01])$")
+        if quests=="0" and claim=="0" then quests,claim="1","1" end
+    end
     if priorQuest then raw=priorQuest end
     local priorItems,minutesItems,lastItems=raw:match("^(v1 .+) items=(%d+),(%d+)$")
     if priorItems then raw=priorItems end
@@ -92,7 +97,7 @@ local function decode(raw)
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
     if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Crests" and tab ~= "Events" and tab ~= "Overview" and tab ~= "Settings" then return end
-    return {quests=quests=="1",claim=claim=="1",itemMinutes=tonumber(minutesItems),lastItems=tonumber(lastItems),eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+    return {quests=quests~="0",claim=claim~="0",itemMinutes=tonumber(minutesItems),lastItems=tonumber(lastItems),eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
 local verified, saved, source
@@ -232,7 +237,7 @@ local playTab = make("TextButton", "PlayTab", launcher, "PLAY")
 local minimize = make("TextButton", "Minimize", launcher, "-")
 local restore = make("TextButton", "Restore", gui, "APL  +")
 local playPage = make("Frame", "PlayPage", launcher)
-ui.event={quests=saved.quests or false,claim=saved.claim or false,questAt=0,auto=saved.eventAuto or false,active=false,after=0}
+ui.event={quests=saved.quests~=false,claim=saved.claim~=false,questAt=0,auto=saved.eventAuto or false,active=false,after=0}
 do
     local c={buttons={},data={
         {"Void Monarch","Secret","0.0005%","+30% HP   +25% ATK   +25% Special\n+15% Defense   +15% Speed   +20% Energy gain"},
@@ -571,7 +576,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.32"
+    title.Text = "APL   /   V7.9.33"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -753,7 +758,7 @@ local function savePreferences()
     if ui.story.value then data=data.." story="..ui.story.value..","..ui.story.world end
     data=data.." main="..ui.mainMode.." event="..(ui.event.auto and "1" or "0")
     data=data..string.format(" items=%d,%d",ui.itemMinutes,ui.lastItems)
-    data=data.." pixel="..(ui.event.quests and "1" or "0")..","..(ui.event.claim and "1" or "0")
+    data=data.." pixel2="..(ui.event.quests and "1" or "0")..","..(ui.event.claim and "1" or "0")
     settings[key] = data
     if data == verified then
         settings[key .. "_pending"] = nil
@@ -809,7 +814,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.32 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.33 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1721,7 +1726,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.32")
+gui:SetAttribute("APLVersion","7.9.33")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
