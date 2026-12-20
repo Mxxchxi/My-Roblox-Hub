@@ -576,7 +576,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.35"
+    title.Text = "APL   /   V7.9.36"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -814,7 +814,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.35 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.36 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1726,7 +1726,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.35")
+gui:SetAttribute("APLVersion","7.9.36")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -1839,7 +1839,7 @@ do
     end
     local function changed()
         if not (food.craft or food.eat) then
-            food.entered,food.bagAt=nil,nil
+            food.entered,food.bagAt,food.root=nil,nil,nil
             food.due,food.eaten,food.cooked,food.maxAt,food.closing=0,0,nil,nil,nil
             food.pending,food.step,food.opened,food.since,food.reported=nil,nil,nil,nil,nil
         end
@@ -1964,7 +1964,7 @@ do
         if food.last==obj and food.tries>=2 then note("Check "..label); food.nextAt=os.clock()+30; return end
         food.tries=food.last==obj and food.tries+1 or 1
         food.last,food.sent=obj,os.clock()
-        if kind then food.pending={kind=kind,before=before} end
+        if kind then food.pending={kind=kind,before=before,deadline=food.sent+15} end
         local ok=pcall(firesignal,obj.Activated,nil,1)
         note(ok and label or ("Could not activate "..label))
         return ok
@@ -2532,11 +2532,34 @@ end
         food.due=os.time()+60*food.minutes
         food.closing,food.closedAt=root,os.clock()
         food.entered,food.bagAt=nil,nil
-        food.closeSent=closeKitchen(root)
+        food.closeSent,food.root=nil,nil
         food.opened,food.last,food.pending,food.cooked,food.maxAt,food.eaten=false,nil,nil,nil,nil,0
         food.step,food.waitSince,food.since=nil,nil,nil
+        food.refreshUntil,food.tries,food.reported=nil,0,nil
         savePreferences()
+        if root and isVisible(root) and not inputBusy(true) then food.closeSent=closeKitchen(root) end
         note(why.." / cooldown "..food.minutes.." min")
+    end
+    -- Run before the shared busy check, even without a Kitchen panel or input.
+    function food.expire(now)
+        local q=food.pending
+        local why
+        if q and now>=(q.deadline or ((food.sent or now)+15)) then
+            why=q.kind.." unconfirmed after 15s"
+        elseif food.entered and now-food.entered>=45 then
+            why="Kitchen timeout"
+        elseif food.opened and food.since and now-food.since>=20 then
+            why="BAG navigation timeout"
+        end
+        if not why then return end
+        local root=food.root
+        if not root or not isVisible(root) then root=nil end
+        if ui.mainMode==3 and not ui.event.active and not ui.event.transfer then
+            ui.solo.pending=true
+            ui.solo.after=0
+            ui.event.resumeAfterFood=now+12
+        end
+        rest(root,why.." • released queue")
     end
     local function buffSeconds(list,sub,name)
         local function timer(t)
@@ -3806,6 +3829,11 @@ end
                     req.closing="Pixelmas unavailable • check after raid"
                     endCheck(req,req.closing,now);return
                 end
+                if req.inRaid and now>=req.untilAt-6 and not req.waiting then
+                    e.failedRaidUI=true
+                    endCheck(req,"Pixelmas unavailable in raid • deferred",now)
+                    return
+                end
                 req.problem="Pixelmas panel not found"
                 if req.opened and not req.waiting and not req.taken and not req.reopened and open then
                     req.lostAt=req.lostAt or now
@@ -3936,6 +3964,9 @@ end
             savePreferences()
         end)
         function e.queue(hud,now,busy)
+            if ui.mainMode==3 and now<(e.resumeAfterFood or 0) and not (e.active or e.once or e.manual or e.auto or e.transfer) then
+                return
+            end
             if e.farmUntil then
                 if e.quests and now<e.farmUntil and not e.manual and not e.once and rush.phase==0
                     and not (rush.on and remaining()==0) then return end
@@ -3946,9 +3977,9 @@ end
                 ui.mainAfter,solo.after=0,0
                 e.poll=0
             end
-            if e.transfer and (not (e.quests or e.manual) or now>=e.transfer) then
+            if e.transfer and (not (e.quests or e.claim or e.manual) or now>=e.transfer) then
                 e.manual=nil
-                if e.quests then
+                if e.quests or e.claim then
                     e.questAt=now+60
                     qnote("Raid still active • retry in 1 min")
                 end
@@ -3976,12 +4007,17 @@ end
             local scanRaid=inRaid and due and not e.active and not e.once and not e.transfer
             -- Pixelmas can mount an empty window during battle. Reserve the
             -- gap before the next main raid, including for a manual check.
-            if scanRaid and ui.mainMode==3 and (e.quests or e.manual) then
+            if scanRaid and ui.mainMode==3 then
                 e.transfer=now+150
                 e.paused=nil
                 qnote("Checking Pixelmas after current raid")
                 scanRaid=false
             end
+            if scanRaid and e.failedRaidUI then
+                qnote("Pixelmas unavailable in raid • waiting for battle to end")
+                return
+            end
+            if not inRaid and state~="" then e.failedRaidUI=nil end
             if scanRaid then
                 if raidOutcome(hud.Parent or hud) then
                     note("Checking quests after raid results")
@@ -4110,6 +4146,14 @@ end
             end
             req.hiddenAt=nil
             if not req.dismiss then
+                if not req.event and req.solo and not req.closingPlay
+                    and solo.raidTitle(rewardText(at(screen,"HUD","panel","Label"))) then
+                    -- An actual raid HUD takes priority over transient menu frames.
+                    local auto=at(screen,"HUD","RaidAutoFight")
+                    if auto and isVisible(auto) and not has(list,"PLAY SOLO") and not has(list,"QUESTS") then
+                        return false
+                    end
+                end
                 if not req.event then
                     req.dismiss="Pixelmas blocking Play"
                 elseif now>=req.untilAt then
@@ -4123,7 +4167,8 @@ end
                     req.blankAt=req.blankAt or now
                     if now-req.blankAt<3 then return true end
                     req.dismiss="Empty Pixelmas window"
-                    req.retryPanel=not req.reopened and not req.waiting and not req.taken
+                    if req.inRaid then e.failedRaidUI=true end
+                    req.retryPanel=not req.inRaid and not req.reopened and not req.waiting and not req.taken
                 end
                 if req.event or now>=(e.noticeAt or 0) then
                     note(req.dismiss.." • closing")
@@ -4304,7 +4349,8 @@ end
         if running(hud) or readResults(hud,true) or inputBusy(true) then return end
         local state=rewardText(at(hud,"panel","Label"))
         if state:find("BOSS RUSH",1,true) or state:find("บอสรัช",1,true) then return end
-        if solo.raidTitle(state) or (state=="" and now<(solo.confirmedUntil or 0)) then
+        if state=="" and now<(solo.confirmedUntil or 0) then return end
+        if solo.raidTitle(state) then
             if now<(solo.checkAt or 0) then return end
             solo.checkAt=now+2
             local active,back=solo.raidView(state,scanText(hud.Parent),hud,now)
@@ -4312,6 +4358,7 @@ end
                 ui.request={mode=ui.modes[3],solo=true,auto=true,autoSolo=true,closingPlay=true,nextAt=0,untilAt=now+10}
                 return
             end
+            if not active and now<(solo.confirmedUntil or 0) then return end
             if active then
                 solo.confirmedUntil=now+5
                 solo.after=0
@@ -5033,12 +5080,13 @@ end
         local all=scanText(screen)
         local root,list=kitchen(all,screen)
         if not root then
-            if food.pending then note("Check Kitchen / pending result"); return end
+            if food.pending then note("Waiting for "..food.pending.kind.." confirmation"); return end
             navigateFood(screen,all,hud)
             return
         end
         food.step,food.since,food.reported=nil,nil,nil
         local now=os.clock()
+        food.root=root
         food.entered=food.entered or now
         if now-food.entered>=45 then
             rest(root,"Kitchen timeout")
@@ -5066,13 +5114,6 @@ end
                 else
                     food.cooked=true
                     note("Cooked "..(stock-q.before).." "..name)
-                end
-            elseif os.clock()-food.sent>15 then
-                if q.kind=="cook" and stock and stock>0 then
-                    food.cooked,food.pending=true,nil
-                    note("Cook unconfirmed / using stock")
-                else
-                    rest(root,q.kind.." unconfirmed")
                 end
             else
                 note("Waiting for "..q.kind.." confirmation")
@@ -5200,6 +5241,8 @@ task.defer(function()
         -- Yield only before launch or between confirmed rounds. Never interrupt
         -- a pending purchase or close an active in-game Auto session.
         local now=os.clock()
+        local expired,problem=pcall(food.expire,now)
+        if not expired then log("Food | Cleanup error • "..tostring(problem)) end
         local due=(food.craft or food.eat) and os.time()>=food.due
         if kitchenUntil and (not launch or not due or now>=kitchenUntil) then
             if due and launch then retryKitchen=now+60 end
