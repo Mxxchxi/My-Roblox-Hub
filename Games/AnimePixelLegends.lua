@@ -586,7 +586,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.42"
+    title.Text = "APL   /   V7.9.43"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -828,7 +828,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.42 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.43 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1740,7 +1740,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.42")
+gui:SetAttribute("APLVersion","7.9.43")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -3971,37 +3971,38 @@ end
                 or b.AbsoluteSize.X<8 or b.AbsoluteSize.Y<8 or not overButton(b,buttonCenter(b)) then return false end
             local click=req.retryClick or (e.preferClick and not req.opened)
             req.retryClick=nil
-            local sent=click and pcall(firesignal,b.MouseButton1Click)
+            -- The shortcut may do setup on press/release. Never click through an open modal.
+            if click and b.MouseButton1Down and b.MouseButton1Up then
+                local x,y=buttonCenter(b)
+                if pcall(firesignal,b.MouseButton1Down,x,y) then
+                    pcall(firesignal,b.MouseButton1Up,x,y)
+                    req.pressAt=now
+                end
+            end
+            local sent=click and (req.pressAt or pcall(firesignal,b.MouseButton1Click))
             if not sent and not rewardPress(b) then return false end
             req.retryLaunch=nil
             req.launchButton=b
-            req.launchKind=sent and "Click" or "Activated"
+            req.launchKind=req.pressAt and "Press" or sent and "Click" or "Activated"
             req.launchTime=now
-            req.complemented=nil
             note("Pixelmas requested • "..req.launchKind.." / "..b.Name)
             return true
         end
-        -- Some HUDs use separate handlers for opening the shell and building its tabs.
-        -- Complete the original shortcut only once, never a tab, X or party button.
-        function e.completeLaunch(req,screen,now,blank)
+        function e.completeLaunch(req,screen,now)
             local b=req.launchButton
-            if not b or req.complemented or req.readyPanel or req.sent or req.closing or req.tab
-                or req.waiting or req.taken or req.inRaid or inputBusy(true) then return false end
-            if not blank and (req.launchKind~="Click" or now-req.launchTime<2) then return false end
+            if not b or req.readyPanel or req.sent or req.closing or req.tab
+                or req.waiting or req.taken or req.inRaid then return false end
+            if req.launchKind~="Press" and req.launchKind~="Click" then return false end
+            if inputBusy(true) or now-req.launchTime<(req.pressAt and 0.6 or 2) then return true end
             local hud=at(screen,"HUD")
             if not hud or not b:IsDescendantOf(hud) or not b.Active or not b.Interactable
-                or not isVisible(b) or b.AbsoluteSize.X<8 or b.AbsoluteSize.Y<8 then return false end
-            if not blank and not overButton(b,buttonCenter(b)) then return false end
-            req.complemented=true
-            local sent
-            if req.launchKind=="Click" then
-                sent=pcall(firesignal,b.Activated,nil,1)
-            else
-                sent=pcall(firesignal,b.MouseButton1Click)
-            end
-            req.lostAt,req.missingAt=now,now
-            note("Pixelmas • "..(blank and "empty panel" or "no panel").." / "..req.launchKind
-                ..(req.launchKind=="Click" and " + Activated" or " + Click")..(sent and "" or " failed"))
+                or not isVisible(b) or not overButton(b,buttonCenter(b)) then return true end
+            local click=req.pressAt and pcall(firesignal,b.MouseButton1Click)
+            req.pressAt=nil
+            req.launchKind=click and "Click" or "Activated"
+            if not click then rewardPress(b) end
+            req.launchTime,req.lostAt,req.missingAt=now,now,now
+            note("No Pixelmas window • "..req.launchKind)
             return true
         end
         function e.panelFailed(now,msg)
@@ -4439,7 +4440,11 @@ end
             if not root then
                 req.blankAt=nil
                 if not req.dismiss then
-                    if req.event and now<req.untilAt and e.completeLaunch(req,screen,now,false) then return true end
+                    if req.handUntil then
+                        if now<req.handUntil then return true end
+                        req.handUntil=nil
+                    end
+                    if req.event and now<req.untilAt and e.completeLaunch(req,screen,now) then return true end
                     return false
                 end
                 if not req.event then
@@ -4460,10 +4465,17 @@ end
                     req.retryClick=req.launchKind~="Click"
                     req.retryLaunch=true
                     if req.launchKind=="Click" then e.preferClick=false end
-                    req.launchButton,req.launchKind=nil,nil
+                    req.launchButton,req.launchKind,req.pressAt=nil,nil,nil
                     req.missingAt,req.lostAt,req.readyPanel=nil,nil,nil
                     req.untilAt=now+22;req.nextAt=now+2
-                    note("Pixelmas closed • reopening once")
+                    if req.manual or req.auto==false then
+                        req.handUntil=now+15
+                        req.nextAt=now+0.3
+                        req.untilAt=req.handUntil+22
+                        note("Open PIXELMAS manually • 15s")
+                    else
+                        note("Pixelmas closed • reopening once")
+                    end
                 elseif why=="Empty Pixelmas window" or why=="Waiting for Pixelmas panel" or why=="Pixelmas panel not found" then
                     e.panelFailed(now,why)
                 else
@@ -4474,6 +4486,16 @@ end
                 return true
             end
             req.hiddenAt=nil
+            if req.event and not req.dismiss then
+                req.pressAt=nil
+                req.launchButton=nil
+                if req.handUntil or req.retryLaunch then
+                    req.handUntil,req.retryLaunch,req.retryClick=nil,nil,nil
+                    req.opened=true
+                    req.untilAt=now+25
+                    note("Pixelmas window detected • using existing panel")
+                end
+            end
             if not req.dismiss then
                 if not req.event and req.solo and not req.closingPlay
                     and solo.raidTitle(rewardText(at(screen,"HUD","panel","Label"))) then
@@ -4494,14 +4516,16 @@ end
                         or has(list,"PLAY SOLO") or has(list,"เล่นเดี่ยว")
                     if ready then
                         if not req.readyPanel then
-                            if req.launchKind and not req.complemented then e.preferClick=req.launchKind=="Click" end
-                            note("Pixelmas ready • "..(req.complemented and "combined" or req.launchKind or "already open"))
+                            if req.launchKind then e.preferClick=req.launchKind~="Activated" end
+                            note("Pixelmas ready • "..(req.launchKind or "already open"))
                         end
                         req.readyPanel=true;req.blankAt=nil;return false
                     end
                     req.blankAt=req.blankAt or now
-                    if now-req.blankAt>=2 and now-req.blankAt<8 and #list<=2 and x
-                        and e.completeLaunch(req,screen,now,true) then return true end
+                    if not req.blankLogged and now-req.blankAt>=2 then
+                        req.blankLogged=true
+                        log("Pixelmas | Waiting for tabs • "..#root:GetDescendants().." objects / "..#list.." labels")
+                    end
                     if now-req.blankAt<8 then return true end
                     log("Pixelmas | Empty after 8s • visible labels "..#list)
                     req.dismiss="Empty Pixelmas window"
