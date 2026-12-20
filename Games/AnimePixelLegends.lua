@@ -640,7 +640,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.52"
+    title.Text = "APL   /   V7.9.53"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -984,7 +984,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.52 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.53 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1897,7 +1897,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.52")
+gui:SetAttribute("APLVersion","7.9.53")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -2527,6 +2527,75 @@ do
             end
         end
     end
+    -- One bounded ledger per UserId. The sender is write-only, so keep a
+    -- durable local checkpoint and send idempotent replacements, never POSTs.
+    local drops={path=key.."_drops_v1.json"}
+    function drops.observe(bag,now,interval)
+        local counts={}
+        local function event(id,q,from)
+            return {id,now,q,from,player.Name.."/"..now.."/"..id}
+        end
+        for _,row in ipairs(bag.rows) do
+            local id=row.icon and row.icon:match("^(%d+):0:0$")
+            if not id then return end -- an unresolved icon can fake a disappearance
+            counts["g"..id]=(counts["g"..id] or 0)+1
+        end
+        if #bag.rows~=bag.count then return end
+        local http=game:GetService("HttpService")
+        local d=drops.state
+        if not d then
+            local ok,old=pcall(function() return http:JSONDecode(read(drops.path)) end)
+            if ok and type(old)=="table" and old.account==player.Name and type(old.events)=="table"
+                and type(old.last)=="table" and type(old.counts)=="table" and type(old.at)=="number" then
+                d=old
+            else
+                d={account=player.Name,events={},last={},counts={},at=0}
+            end
+        end
+        if now<=d.at then return end
+        local same=true
+        for id,n in pairs(counts) do if d.counts[id]~=n then same=false end end
+        for id,n in pairs(d.counts) do if counts[id]~=n then same=false end end
+        if same and drops.state and now-d.at<60 then return end
+        local gap=math.min(3600,interval*60+600)
+        local tracking=d.at>0 and now-d.at<=gap and (drops.state or same)
+        if not tracking then d.since=now end
+        local keep={}
+        for _,event in ipairs(d.events) do
+            if event[2]>now-86400 then keep[#keep+1]=event end
+        end
+        -- Tuple: asset key, observation time, signed quantity, interval start, event ID.
+        -- Unique event ID = account / observation second / asset key.
+        if tracking and not same then
+            local net=bag.count
+            for _,n in pairs(d.counts) do net=net-n end
+            local lost=0
+            for id,n in pairs(d.counts) do
+                local decrease=n-(counts[id] or 0)
+                if decrease>0 then
+                    keep[#keep+1]=event(id,-decrease,d.at)
+                    lost=lost+decrease
+                end
+            end
+            -- Ignore equal-size swaps and ambiguous replacements.
+            if net>0 and lost==0 then
+                for id,n in pairs(counts) do
+                    local q=n-(d.counts[id] or 0)
+                    if q>0 then
+                        keep[#keep+1]=event(id,q,d.at)
+                        d.last[id]=now
+                    end
+                end
+            end
+        end
+        d.events,d.at,d.counts,d.gap=keep,now,counts,gap
+        local value=http:JSONEncode(d)
+        if #value>31000 then log("Vault | Drop history too large");return end
+        drops.state,drops.pending=d,value
+        if not pcall(write,drops.path,value) and not drops.warned then
+            drops.warned=true;log("Vault | Drop checkpoint unavailable")
+        end
+    end
     local function sampleGear(hud)
         local now=os.clock()
         if now<nextGear then return end
@@ -2536,7 +2605,14 @@ do
         pcall(inspectEquipment,screen)
         local value,named,count=readGear(screen)
         saveNames()
-        if value and value==candidate and value~=lastGear and #value<31000 then
+        if value and value==candidate and #value<31000 then
+            if value~=lastGear or not drops.state or os.time()-drops.state.at>=60 then
+                local ok=pcall(function()
+                    drops.observe(game:GetService("HttpService"):JSONDecode(value),os.time(),ui.itemMinutes)
+                end)
+                if not ok and not drops.failed then drops.failed=true;log("Vault | Drop observation skipped") end
+            end
+            if value==lastGear then return end
             lastGear=value
             gearPending='{"at":'..os.time()..',"bag":'..value..'}'
             log("Vault | Gear snapshot queued / names "..named.."/"..count)
@@ -2569,6 +2645,7 @@ do
         token=config and config.password or nil
         pending,nextSend={},0
         gearPending,lastGear,candidate=nil,nil,nil
+        drops.state,drops.pending=nil,nil
         status(token and "Paired / OFF to clear" or "Paste pairing from Dashboard")
         if save and not pcall(write,pathVault,raw) then log("Vault | Key change not saved") end
     end
@@ -2734,7 +2811,7 @@ do
         local post=request or http_request or settings.request
         if type(post)~="function" then status("HTTP unavailable") return end
         local data,current,currentConfig,currentGeneration=pending,token,config,generation
-        local snapshot=gearPending
+        local snapshot,ledger=gearPending,drops.pending
         pending={}
         task.spawn(function()
             local sent,res=pcall(function()
@@ -2753,13 +2830,27 @@ do
                     update["accounts/"..player.Name.."/items/"..name]={v=value,t=stamp}
                 end
                 if next(data) then update["history/"..player.Name.."/"..slot]={seen=stamp,items=data} end
-                return post({Url=currentConfig.url.."/apl.json?auth="..http:UrlEncode(id),Method="PATCH",
-                    Headers=headers,Body=http:JSONEncode(update)})
+                local function patch()
+                    return post({Url=currentConfig.url.."/apl.json?auth="..http:UrlEncode(id),Method="PATCH",
+                        Headers=headers,Body=http:JSONEncode(update)})
+                end
+                local path="accounts/__gd__"..tostring(player.UserId)
+                if ledger then update[path]={seen=stamp,gear=ledger} end
+                local result=patch()
+                if ledger and result and tonumber(result.StatusCode or result.Status)==401 then
+                    -- Isolate a schema rejection from the existing inventory sync.
+                    update[path]=nil
+                    ledger=nil
+                    log("Vault | Drop history denied • retrying inventory only")
+                    return patch()
+                end
+                return result
             end)
             if generation~=currentGeneration or not gui.Parent then return end
             local code=sent and res and tonumber(res.StatusCode or res.Status)
             if code==200 then
                 if snapshot==gearPending then gearPending=nil end
+                if ledger==drops.pending then drops.pending=nil end
                 status("Synced / OFF to clear")
             else
                 for k,v in pairs(data) do if pending[k]==nil then pending[k]=v end end
