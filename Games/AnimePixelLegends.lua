@@ -586,7 +586,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.38"
+    title.Text = "APL   /   V7.9.39"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -828,7 +828,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.38 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.39 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1740,7 +1740,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.38")
+gui:SetAttribute("APLVersion","7.9.39")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -3577,6 +3577,7 @@ end
             if w.status~=msg then log("World Boss | "..msg);w.status=msg end
         end
         local function resume(now)
+            w.again,w.attempts,w.gap,w.resultAt=nil,nil,nil,nil
             w.active,w.paused,w.waiting,w.sent,w.opened,w.back,w.started=nil,nil,nil,nil,nil,nil,nil
             ui.mainPending=ui.mainMode==1 or ui.mainMode==2
             solo.pending=ui.mainMode==3
@@ -3602,19 +3603,26 @@ end
                     alert=owner(line.v,screen)
                 elseif t:match("^WORLD BOSS DEFEATED") or t:match("^WORLD BOSS ESCAPED") or t:match("^WORLD BOSS .-NEXT IN") then
                     dead=true
-                elseif t=="YOUR TEAM FELL" then
+                elseif t=="YOUR TEAM FELL" or t=="ทีมของคุณพ่ายแพ้" or t=="ทีมของคุณล้มลง"
+                    or t=="FIGHT AGAIN" or t=="ต่อสู้อีกครั้ง" then
                     result=line.v
-                elseif t=="WORLD BOSS" or t=="บอสโลก" then
+                elseif (t=="WORLD BOSS" or t=="บอสโลก") and not detail then
                     local p=line.v.Parent
                     while p and p~=screen and p~=hud do
                         local sub=scanText(p)
+                        local marker,here
                         for _,entry in ipairs(sub) do
-                            if entry.t:match("^HE IS HERE") or entry.t:match("^HE LEAVES IN") or entry.t:match("^TOP DAMAGE %(ALL SERVERS%)") then
-                                if entry.t:match("^HE IS HERE") or entry.t:match("^HE LEAVES IN") then live=true end
-                                detail,anchor=p,line.v
-                            end
+                            local label=entry.t
+                            if label:match("^HE IS HERE") or label:match("^HE LEAVES IN")
+                                or label:find("เขาจะออกเดินทางใน",1,true)==1 then here=true end
+                            if label:match("^TOP DAMAGE %(ALL SERVERS%)") or label=="BAGS BY YOUR DAMAGE"
+                                or label:find("ดาเมจสูงสุด",1,true)==1 then marker=true end
                         end
-                        if detail then break end
+                        if here or marker then
+                            if here then live=true end
+                            detail,anchor=p,line.v
+                            if button(sub,p,"FIGHT","ต่อสู้") then break end
+                        end
                         p=p.Parent
                     end
                 end
@@ -3625,20 +3633,24 @@ end
                 local p=result.Parent
                 while p and p~=screen and p~=hud do
                     local sub=scanText(p)
-                    if has(sub,"DAMAGE DONE") and (battle or w.active or has(sub,"WORLD BOSS DEFEATED!") or has(sub,"WORLD BOSS ESCAPED!")) then
-                        popup={again=button(sub,p,"FIGHT AGAIN"),back=button(sub,p,"BACK","กลับ"),title=result}
+                    local again=button(sub,p,"FIGHT AGAIN","ต่อสู้อีกครั้ง")
+                    local back=button(sub,p,"BACK","กลับ")
+                    if (again or back) and (has(sub,"DAMAGE DONE") or (again and back))
+                        and (battle or w.active or has(sub,"WORLD BOSS DEFEATED!") or has(sub,"WORLD BOSS ESCAPED!")) then
+                        popup={again=again,back=back}
                         break
                     end
                     p=p.Parent
                 end
             end
-            return state,battle,live and not dead,alert,detail,popup,list,dead,anchor
+            local fighting=has(list,"END FIGHT") or has(list,"จบการต่อสู้") or has(list,"สิ้นสุดการต่อสู้") or has(list,"ยุติการต่อสู้")
+            return state,battle,live and not dead,alert,detail,popup,list,dead,anchor,fighting
         end
         local function update(hud,now,busy)
             if not hud or ui.request or (not w.on and not w.active) then return false end
             local screen=hud.Parent
             if not screen then return false end
-            local state,battle,live,alert,detail,popup,list,dead,anchor=readWorld(screen,hud)
+            local state,battle,live,alert,detail,popup,list,dead,anchor,fighting=readWorld(screen,hud)
             local rushDue=rush.phase~=0 or (rush.on and remaining()==0 and now>=rush.retry)
                 or state:find("BOSS RUSH",1,true) or state:find("บอสรัช",1,true)
             local blocked=busy or inputBusy(true) or running(hud) or readResults(hud,true) or (launch and cooldown==0)
@@ -3650,13 +3662,27 @@ end
                 if target and rewardPress(target) then
                     w.resultAt=now+3
                     w.back=not again
+                    w.again=again and now or nil
+                    w.sent,w.attempts,w.started=nil,nil,nil
                     report(again and "Fight Again" or "Back")
                 end
                 return true
             end
             w.resultAt=nil
-            if battle then
-                if not w.active then report("In battle") end
+            -- The previous WORLD BOSS title remains behind the score panel.
+            -- Fight Again may open the boss detail instead of starting combat.
+            if fighting or not battle then w.staleTitle=nil end
+            if not detail and battle and not dead and not w.back and not w.staleTitle then
+                if (w.again or w.sent) and not fighting then
+                    if now-(w.again or w.sent)<8 then return true end
+                    resume(now)
+                    w.staleTitle=true
+                    w.retry=now+5
+                    report("No combat controls • retry in 5s")
+                    return false
+                end
+                if not w.active or w.again or w.sent then report("In battle") end
+                w.again,w.attempts,w.gap=nil,nil,nil
                 w.active=true;w.sent=nil;w.started=nil;w.opened=nil
                 return true
             end
@@ -3668,7 +3694,10 @@ end
                 end
             end
             if w.active then
-                if state=="" and not detail and not dead then return true end
+                if not detail and not dead and not w.back and (state=="" or w.again) then
+                    w.gap=w.gap or now
+                    if now-w.gap<3 then return true end
+                end
                 local leaving=w.back or not live or not w.on or rushDue
                 resume(now)
                 if leaving then
@@ -3689,7 +3718,7 @@ end
             end
             if blocked then return w.waiting~=nil or w.started~=nil end
             if ui.event.active then return false end
-            if solo.raidTitle(state) or w.waiting then
+            if not detail and (solo.raidTitle(state) or w.waiting) then
                 w.waiting=w.waiting or now
                 if now-w.waiting>150 then
                     resume(now);w.retry=now+30;report("Raid still running");return false
@@ -3707,11 +3736,16 @@ end
                 w.waiting=nil
             end
             w.started=w.started or now
-            if w.sent then return true end
+            if w.sent and (not detail or now-w.sent<4 or w.attempts>=2) then return true end
             if detail and not live then return true end
             if detail then
                 local fight=button(scanText(detail),detail,"FIGHT","ต่อสู้")
-                if rewardPress(fight) then w.sent=true;report("Fight sent • waiting for HUD") end
+                if rewardPress(fight) then
+                    w.sent=now;w.attempts=(w.attempts or 0)+1
+                    report(w.attempts==1 and "Fight sent • waiting for HUD" or "Retry Fight • waiting for HUD")
+                else
+                    report(fight and "Fight disabled or covered" or "Waiting for Fight button")
+                end
                 return true
             end
             local tile=playTarget(screen,list,ui.modes[6])
