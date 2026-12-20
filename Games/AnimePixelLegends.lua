@@ -397,7 +397,7 @@ food.forward = make("TextButton","Next",food.view,">")
 food.cook = make("TextButton","AutoCraft",food.view,"")
 food.use = make("TextButton","AutoEat",food.view,"")
 food.state = make("TextLabel","FoodStatus",food.view,"Kitchen idle")
-food.minutes=saved.foodMinutes or 60
+food.minutes=saved.foodMinutes or 300
 food.timer=make("TextBox","FoodMinutes",food.view,tostring(food.minutes))
 food.timer.ClearTextOnFocus=false
 food.timerLabel=make("TextLabel","FoodCooldown",food.view,"COOLDOWN (MIN)")
@@ -586,7 +586,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.40"
+    title.Text = "APL   /   V7.9.41"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -828,7 +828,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.40 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.41 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1740,7 +1740,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.40")
+gui:SetAttribute("APLVersion","7.9.41")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -3952,6 +3952,46 @@ end
             e.manual=true;e.questAt=0;e.after=0
             qnote("Check and claim queued")
         end)
+        function e.eventLauncher(screen,label)
+            local hud=at(screen,"HUD")
+            if not hud or not label:IsDescendantOf(hud) then return end
+            local p=label
+            while p and p~=hud do
+                if p.Name=="PixelmasWindow" then return end
+                p=p.Parent
+            end
+            local b=rushButton(label,hud)
+            if not b then return end
+            local name=b.Name:lower()
+            if name=="x" or name:find("close",1,true) or name:find("exit",1,true) then return end
+            return b
+        end
+        function e.sendEvent(req,b)
+            if not b then return false end
+            if req.retryClick and b.Active and b.Interactable and isVisible(b)
+                and b.AbsoluteSize.X>=8 and b.AbsoluteSize.Y>=8 and overButton(b,buttonCenter(b)) then
+                req.retryClick=nil
+                if pcall(firesignal,b.MouseButton1Click) then
+                    note("Pixelmas retry • Click / "..b.Name)
+                    return true
+                end
+            end
+            if rewardPress(b) then
+                note("Pixelmas requested • Activated / "..b.Name)
+                return true
+            end
+            return false
+        end
+        function e.panelFailed(now,msg)
+            ui.request=nil
+            e.after,e.questAt=now+300,now+300
+            e.questRaid,e.transfer,e.once=nil,nil,false
+            ui.mainPending=ui.mainMode==1 or ui.mainMode==2
+            solo.pending=ui.mainMode==3
+            ui.mainAfter,solo.after=0,0
+            note(msg.." • retry in 5 min")
+            qnote(msg.." • retry in 5 min")
+        end
         local function questWindow(screen,list)
             local opener
             for _,line in ipairs(list) do
@@ -3965,7 +4005,7 @@ end
                         end
                         p=p.Parent
                     end
-                    opener=rushButton(line.v,screen) or opener
+                    opener=e.eventLauncher(screen,line.v) or opener
                 end
             end
             return nil,nil,nil,nil,opener
@@ -4060,6 +4100,7 @@ end
             local root,list,tab,title,open=questWindow(screen,scanText(screen))
             if now>=req.untilAt then
                 if not inputBusy(true) and root and req.opened and not req.closing then rewardPress(ui.closeFor(screen,title)) end
+                if not root and not req.closing then e.panelFailed(now,"Pixelmas panel not found");return end
                 endCheck(req,req.problem or "Check timed out",now);return
             end
             if inputBusy(true) then return end
@@ -4092,13 +4133,13 @@ end
                 req.problem="Pixelmas panel not found"
                 if req.opened and not req.waiting and not req.taken and not req.reopened and open then
                     req.lostAt=req.lostAt or now
-                    if now-req.lostAt>=4 and rewardPress(open) then
+                    if now-req.lostAt>=4 and e.sendEvent(req,open) then
                         req.reopened=true
                         req.tab=nil
                         req.nextAt=now+1
                         qnote("Panel missing • retrying once")
                     end
-                elseif not req.opened and not req.tab and open then req.opened=rewardPress(open) end
+                elseif not req.opened and not req.tab and open then req.opened=e.sendEvent(req,open) end
                 return
             end
             req.lostAt=nil
@@ -4391,8 +4432,12 @@ end
                     req.tabRetryAt,req.tabRetried=nil,nil
                     req.frostMove,req.frostSteps=nil,nil
                     req.opened,req.tab,req.reason,req.problem=nil,nil,nil,nil
-                    req.untilAt=now+20;req.nextAt=now+0.8
+                    req.retryClick=true
+                    req.missingAt,req.lostAt,req.readyPanel=nil,nil,nil
+                    req.untilAt=now+22;req.nextAt=now+2
                     note("Pixelmas closed • reopening once")
+                elseif why=="Empty Pixelmas window" or why=="Waiting for Pixelmas panel" or why=="Pixelmas panel not found" then
+                    e.panelFailed(now,why)
                 else
                     if req.fromQuest and not req.sent then e.questRaid=nil end
                     if req.quest or req.fromQuest then e.questAt=now+300;qnote(why.." • retry in 5 min") end
@@ -4419,9 +4464,13 @@ end
                 else
                     local ready=has(list,"QUESTS") or has(list,"เควส") or has(list,"ภารกิจ")
                         or has(list,"PLAY SOLO") or has(list,"เล่นเดี่ยว")
-                    if ready then req.blankAt=nil;return false end
+                    if ready then
+                        if not req.readyPanel then note("Pixelmas ready • controls visible") end
+                        req.readyPanel=true;req.blankAt=nil;return false
+                    end
                     req.blankAt=req.blankAt or now
-                    if now-req.blankAt<3 then return true end
+                    if now-req.blankAt<8 then return true end
+                    log("Pixelmas | Empty after 8s • visible labels "..#list)
                     req.dismiss="Empty Pixelmas window"
                     if req.inRaid then e.failedRaidUI=true end
                     req.retryPanel=not req.inRaid and not req.reopened and not req.waiting and not req.taken
@@ -4547,6 +4596,9 @@ end
             if req.fromQuest and not e.quests and not req.sent then stop("Quest raid cancelled");return end
             if now>=req.untilAt then
                 if req.fromQuest and not req.sent then e.questRaid=nil end
+                if not req.sent and (req.reason=="Waiting for Pixelmas panel" or req.reason=="Pixelmas button missing or covered" or not req.readyPanel and req.opened) then
+                    e.panelFailed(now,"Pixelmas panel not found");return
+                end
                 stop("Timeout • "..(req.reason or "no raid confirmation"));return
             end
             if inputBusy(true) then return end
@@ -4605,7 +4657,7 @@ end
                         node=node.Parent
                     end
                     if not panel then
-                        local b=rushButton(line.v,screen)
+                        local b=e.eventLauncher(screen,line.v)
                         if b and b~=opener and opener then waitFor("Multiple Pixelmas buttons");return end
                         opener=b or opener
                     end
@@ -4645,15 +4697,15 @@ end
                     log("Pixelmas | RAID controls • "..table.concat(labels," / "))
                 end
                 waitFor("Waiting for Krampus on RAID tab")
-            elseif req.opened or req.fromQuest then
+            elseif req.opened or (req.fromQuest and not req.retryClick) then
                 req.missingAt=req.missingAt or now
-                if now-req.missingAt>=3 and not req.reopened and opener and rewardPress(opener) then
+                if now-req.missingAt>=3 and not req.reopened and opener and e.sendEvent(req,opener) then
                     req.reopened=true;req.opened=true;req.tab=nil;req.goAt=nil
                     req.nextAt=now+1
                     waitFor("Pixelmas disappeared • reopened once")
                 else waitFor("Waiting for Pixelmas panel") end
-            elseif opener and rewardPress(opener) then
-                req.opened=true;waitFor("Opened Pixelmas")
+            elseif opener and e.sendEvent(req,opener) then
+                req.opened=true;req.reason="Waiting for Pixelmas panel"
             else waitFor("Pixelmas button missing or covered") end
         end
     end
