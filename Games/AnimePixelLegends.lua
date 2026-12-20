@@ -34,6 +34,8 @@ local read = type(readfile) == "function" and readfile or settings.readfile
 local write = type(writefile) == "function" and writefile or settings.writefile
 local function decode(raw)
     if type(raw) ~= "string" or #raw > 768 then return end
+    local priorWorld,autoWorld=raw:match("^(v1 .+) wb=([01])$")
+    if priorWorld then raw=priorWorld end
     local beforeTier,eventTier=raw:match("^(v1 .+) frost=([123])$")
     if beforeTier then raw=beforeTier end
     local priorQuest,quests,claim=raw:match("^(v1 .+) pixel2=([01]),([01])$")
@@ -99,7 +101,7 @@ local function decode(raw)
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
     if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Crests" and tab ~= "Events" and tab ~= "Overview" and tab ~= "Settings" then return end
-    return {eventTier=tonumber(eventTier),quests=quests~="0",claim=claim~="0",itemMinutes=tonumber(minutesItems),lastItems=tonumber(lastItems),eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+    return {autoWorld=autoWorld~="0",eventTier=tonumber(eventTier),quests=quests~="0",claim=claim~="0",itemMinutes=tonumber(minutesItems),lastItems=tonumber(lastItems),eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
 local verified, saved, source
@@ -353,6 +355,7 @@ ui.stopMain=make("TextButton","StopMain",playPage,"STOP MAIN")
 ui.playNote=make("TextLabel","PlayStatus",playPage,"Choose a mode")
 place(ui.playNote,6,262,328,26)
 ui.rush={gameDue=saved.gameDue or 0,resumeRaid=saved.resumeRaid,phase=saved.phase or 0,on=true,minutes=(saved.minutes and saved.minutes>=1 and saved.minutes<=1440 and saved.minutes%1==0) and saved.minutes or 65,last=saved.lastRush or 0,retry=0}
+ui.world={on=saved.autoWorld~=false,toggle=make("TextButton","WorldAuto",playPage,"")}
 ui.rush.auto=make("TextButton","RushAuto",playPage,"")
 ui.rush.box=make("TextBox","RushMinutes",playPage,tostring(ui.rush.minutes))
 ui.rush.box.ClearTextOnFocus=false
@@ -420,7 +423,7 @@ do
     ui.navTitle=label(launcher,"NavTitle","WORKSPACE",16,53,110)
     ui.profile=label(launcher,"Profile","@"..tostring(player.Name),14,334,116)
     ui.switches={}
-    for _,button in ipairs({ui.rush.auto,ui.solo.auto}) do
+    for _,button in ipairs({ui.rush.auto,ui.solo.auto,ui.world.toggle}) do
         local track=make("Frame","Switch",button)
         local dot=make("Frame","Knob",track)
         place(track,242,9,32,14)
@@ -484,7 +487,7 @@ do
         local r=ui.solo
         playPage.ZIndex=2
         for button,parts in pairs(ui.switches) do
-            local on=(button==r.auto and r.repeatMode==1) or (button==ui.rush.auto and ui.rush.on)
+            local on=(button==ui.world.toggle and ui.world.on) or (button==r.auto and r.repeatMode==1) or (button==ui.rush.auto and ui.rush.on)
             parts[1].BackgroundColor3=on and skin[5] or rgb(71,74,86)
             parts[2].BackgroundColor3=on and rgb(24,26,35) or rgb(192,196,207)
             place(parts[2],on and 20 or 2,2,10,10)
@@ -499,12 +502,14 @@ do
             pair[2].TextSize=11
         end
         for i,v in ipairs({stage,level,battle,raid}) do
-            place(v,14,34+(i-1)*25,282,24)
+            place(v,14,29+(i-1)*20,282,20)
             v.TextXAlignment=Enum.TextXAlignment.Left
         end
         for i,m in ipairs(ui.modes) do
             place(m.control,12+(i-1)%2*146,192+math.floor((i-1)/2)*36,140,30)
         end
+        place(ui.world.toggle,12,111,286,31)
+        ui.world.toggle.Text="AUTO WORLD BOSS  "..(ui.world.on and "ON" or "OFF")
         place(ui.groups[2][2],12,163,84,24)
         place(ui.story.worldButton,98,160,66,27)
         place(ui.story.box,168,160,70,27)
@@ -581,7 +586,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.37"
+    title.Text = "APL   /   V7.9.38"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -767,6 +772,7 @@ local function savePreferences()
     data=data..string.format(" items=%d,%d",ui.itemMinutes,ui.lastItems)
     data=data.." pixel2="..(ui.event.quests and "1" or "0")..","..(ui.event.claim and "1" or "0")
     if ui.event.tier~=3 then data=data.." frost="..ui.event.tier end
+    if not ui.world.on then data=data.." wb=0" end
     settings[key] = data
     if data == verified then
         settings[key .. "_pending"] = nil
@@ -822,7 +828,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.37 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.38 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1734,7 +1740,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.37")
+gui:SetAttribute("APLVersion","7.9.38")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -3564,6 +3570,178 @@ end
         return detail,found
     end
     local solo=ui.solo
+    do
+        local w=ui.world
+        local function report(msg)
+            ui.playNote.Text="World Boss • "..msg
+            if w.status~=msg then log("World Boss | "..msg);w.status=msg end
+        end
+        local function resume(now)
+            w.active,w.paused,w.waiting,w.sent,w.opened,w.back,w.started=nil,nil,nil,nil,nil,nil,nil
+            ui.mainPending=ui.mainMode==1 or ui.mainMode==2
+            solo.pending=ui.mainMode==3
+            ui.mainAfter,solo.after=now+1,now+1
+        end
+        w.toggle.Activated:Connect(function()
+            w.on=not w.on
+            w.poll,w.retry,w.hold=0,0,false
+            if not w.on and not w.active then resume(os.clock()) end
+            report(w.on and "Watching for spawn" or "Auto off")
+            layout()
+            savePreferences()
+        end)
+        local function readWorld(screen,hud)
+            local state=rewardText(at(hud,"panel","Label"))
+            local battle=state=="WORLD BOSS" or state=="บอสโลก"
+            local live,dead,alert,detail,result,anchor
+            local list=scanText(screen)
+            for _,line in ipairs(list) do
+                local t=line.t
+                if t:match("^WORLD BOSS IS UP") and not t:find("00:00 LEFT",1,true) then
+                    live=true
+                    alert=owner(line.v,screen)
+                elseif t:match("^WORLD BOSS DEFEATED") or t:match("^WORLD BOSS ESCAPED") or t:match("^WORLD BOSS .-NEXT IN") then
+                    dead=true
+                elseif t=="YOUR TEAM FELL" then
+                    result=line.v
+                elseif t=="WORLD BOSS" or t=="บอสโลก" then
+                    local p=line.v.Parent
+                    while p and p~=screen and p~=hud do
+                        local sub=scanText(p)
+                        for _,entry in ipairs(sub) do
+                            if entry.t:match("^HE IS HERE") or entry.t:match("^HE LEAVES IN") or entry.t:match("^TOP DAMAGE %(ALL SERVERS%)") then
+                                if entry.t:match("^HE IS HERE") or entry.t:match("^HE LEAVES IN") then live=true end
+                                detail,anchor=p,line.v
+                            end
+                        end
+                        if detail then break end
+                        p=p.Parent
+                    end
+                end
+                if t=="WORLD BOSS DEFEATED!" or t=="WORLD BOSS ESCAPED!" then result=line.v end
+            end
+            local popup
+            if result then
+                local p=result.Parent
+                while p and p~=screen and p~=hud do
+                    local sub=scanText(p)
+                    if has(sub,"DAMAGE DONE") and (battle or w.active or has(sub,"WORLD BOSS DEFEATED!") or has(sub,"WORLD BOSS ESCAPED!")) then
+                        popup={again=button(sub,p,"FIGHT AGAIN"),back=button(sub,p,"BACK","กลับ"),title=result}
+                        break
+                    end
+                    p=p.Parent
+                end
+            end
+            return state,battle,live and not dead,alert,detail,popup,list,dead,anchor
+        end
+        local function update(hud,now,busy)
+            if not hud or ui.request or (not w.on and not w.active) then return false end
+            local screen=hud.Parent
+            if not screen then return false end
+            local state,battle,live,alert,detail,popup,list,dead,anchor=readWorld(screen,hud)
+            local rushDue=rush.phase~=0 or (rush.on and remaining()==0 and now>=rush.retry)
+                or state:find("BOSS RUSH",1,true) or state:find("บอสรัช",1,true)
+            local blocked=busy or inputBusy(true) or running(hud) or readResults(hud,true) or (launch and cooldown==0)
+            if popup then
+                w.active=true
+                if blocked or now<(w.resultAt or 0) then return true end
+                local again=w.on and live and not rushDue and popup.again
+                local target=again or popup.back
+                if target and rewardPress(target) then
+                    w.resultAt=now+3
+                    w.back=not again
+                    report(again and "Fight Again" or "Back")
+                end
+                return true
+            end
+            w.resultAt=nil
+            if battle then
+                if not w.active then report("In battle") end
+                w.active=true;w.sent=nil;w.started=nil;w.opened=nil
+                return true
+            end
+            if detail and (w.active or w.started) and (dead or rushDue or not w.on) and not blocked then
+                if now>=(w.closeAt or 0) and rewardPress(ui.closeFor(screen,anchor)) then
+                    w.closeAt=now+2
+                    report("Closing World Boss")
+                    return true
+                end
+            end
+            if w.active then
+                if state=="" and not detail and not dead then return true end
+                local leaving=w.back or not live or not w.on or rushDue
+                resume(now)
+                if leaving then
+                    w.retry=now+5
+                    report("Returning to main mode")
+                    return false
+                end
+            end
+            if rushDue or not w.on or now<(w.retry or 0) then return false end
+            if w.started and now-w.started>=18 then
+                resume(now);w.retry=now+30
+                report("Entry unconfirmed • retry in 30s")
+                return false
+            end
+            if not live and (dead or not w.started) then
+                if w.waiting or w.started then resume(now) end
+                return false
+            end
+            if blocked then return w.waiting~=nil or w.started~=nil end
+            if ui.event.active then return false end
+            if solo.raidTitle(state) or w.waiting then
+                w.waiting=w.waiting or now
+                if now-w.waiting>150 then
+                    resume(now);w.retry=now+30;report("Raid still running");return false
+                end
+                if raidResult(screen,now,true) or solo.recoverPlay(hud,now) then return true end
+                if solo.raidTitle(state) then
+                    local auto=at(hud,"RaidAutoFight")
+                    local text=rewardText(at(auto,"Label")):gsub("%s","")
+                    if (text=="AUTORAID:ON" or text=="การโจมตีอัตโนมัติ:เปิด") and now>=(w.paused or 0)
+                        and rewardPress(auto) then w.paused=now+5 end
+                    report("Waiting for raid to finish")
+                    return true
+                end
+                if state=="" then return true end
+                w.waiting=nil
+            end
+            w.started=w.started or now
+            if w.sent then return true end
+            if detail and not live then return true end
+            if detail then
+                local fight=button(scanText(detail),detail,"FIGHT","ต่อสู้")
+                if rewardPress(fight) then w.sent=true;report("Fight sent • waiting for HUD") end
+                return true
+            end
+            local tile=playTarget(screen,list,ui.modes[6])
+            if tile and not w.tile then
+                local p=tile.Parent
+                while p and p~=screen do
+                    if p:IsA("ScrollingFrame") and not w.scrolled then
+                        w.scrolled=true
+                        p.CanvasPosition=Vector2.new(p.CanvasPosition.X,math.max(0,p.CanvasPosition.Y+tile.AbsolutePosition.Y-p.AbsolutePosition.Y-p.AbsoluteSize.Y/2))
+                        return true
+                    end
+                    p=p.Parent
+                end
+                if rewardPress(tile) then w.tile=true;report("World Boss card") end
+            elseif not w.opened and not w.tile then
+                if alert and rewardPress(alert) then w.opened=now;report("Spawn banner")
+                elseif rewardPress(playOpener(screen,list)) then w.opened=now;w.play=true;report("Opening Play") end
+            elseif w.opened and not w.play and not w.tile and now-w.opened>=3 then
+                if rewardPress(playOpener(screen,list)) then w.play=true;report("Opening Play") end
+            end
+            return true
+        end
+        function w.queue(hud,now,busy)
+            if now<(w.poll or 0) then return w.hold end
+            if not w.started then w.tile,w.play,w.scrolled=nil,nil,nil end
+            w.hold=update(hud,now,busy) or false
+            w.poll=now+(w.hold and 0.6 or 2)
+            return w.hold
+        end
+    end
     solo.back.Activated:Connect(function()
         if ui.request and ui.request.solo and not ui.request.auto then playDone("Raid cancelled") end
         solo.show=false
@@ -5369,12 +5547,19 @@ task.defer(function()
                 local applied,problem=pcall(ui.applyBattleDefaults,hud,now)
                 if not applied then log("Play | "..tostring(problem)) end
             end
-            local ok,err=pcall(ui.rush.queue,hud,now,busy)
-            local eventOk,eventErr=pcall(ui.event.queue,hud,now,busy)
-            if not eventOk then ui.event.after=now+30; log("Pixelmas | "..tostring(eventErr)) end
-            local success,failure=pcall(ui.solo.queue,hud,now,busy)
-            if not success then ui.solo.after=now+5; log("Solo | "..tostring(failure)) end
-            if not ok then ui.rush.poll=now+5; log("Rush | "..tostring(err)) end
+            local worldOK,hold=pcall(ui.world.queue,hud,now,busy)
+            if not worldOK then
+                log("World Boss | "..tostring(hold))
+                ui.world.poll=now+15;ui.world.hold=false
+            end
+            if not (worldOK and hold) then
+                local ok,err=pcall(ui.rush.queue,hud,now,busy)
+                local eventOk,eventErr=pcall(ui.event.queue,hud,now,busy)
+                if not eventOk then ui.event.after=now+30; log("Pixelmas | "..tostring(eventErr)) end
+                local success,failure=pcall(ui.solo.queue,hud,now,busy)
+                if not success then ui.solo.after=now+5; log("Solo | "..tostring(failure)) end
+                if not ok then ui.rush.poll=now+5; log("Rush | "..tostring(err)) end
+            end
         end
         local playing=ui.request and ready and not waiting
         if playing then
@@ -5382,6 +5567,7 @@ task.defer(function()
             if not ok then ui.request=nil; ui.playNote.Text="Play scan failed"; log(tostring(err)) end
         end
         if ready and not waiting and ui.rush.on and now<(ui.rush.reserve or 0) then playing=true end
+        if ui.world.hold and ui.world.started and not ui.world.active and not rewards.run and not food.pending and not food.opened and not food.entered then playing=true end
         local rewarding=not playing and ready and not waiting and rewards.queue(hud,now,kitchenUntil or food.pending
             or food.entered or food.opened or (launch and launch.closeUntil))
         if not playing and not rewarding and ready and not waiting and hud and launch and cooldown==0 and due and not kitchenUntil
