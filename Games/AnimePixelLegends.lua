@@ -617,7 +617,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.46"
+    title.Text = "APL   /   V7.9.47"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -881,7 +881,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.46 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.47 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1794,7 +1794,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.46")
+gui:SetAttribute("APLVersion","7.9.47")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -5181,10 +5181,12 @@ end
             local state=rewardText(at(hud,"panel","Label"))
             if state:find("RUSH",1,true) or state:find("WORLD BOSS",1,true) or state:find("บอสโลก",1,true)
                 or state:find("STORY",1,true) then return end
-            ui.request={guild=true,mode={"Guild"},nextAt=0,deadline=now+90,phase="wait",used={},fights=0}
+            ui.request={guild=true,mode={"Guild"},nextAt=0,deadline=now+90,phase="wait",used={},fights=0,claims=0,confirmed=0,slots=0}
             note("Checking guild")
         end
-        local function clean(t) return (t:gsub("[%s!]+$","")) end
+        local function clean(t)
+            return (t:gsub("<.->",""):gsub("^%s+",""):gsub("[%s!]+$",""))
+        end
         local function find(list,root,a,b)
             local target
             for _,line in ipairs(list) do
@@ -5245,6 +5247,64 @@ end
         local function finish(r,now,msg)
             r.phase="close";r.reason=msg;r.deadline=now+5
         end
+        local function bossAction(list,root,loot)
+            local found
+            for _,line in ipairs(list) do
+                local t=clean(line.t)
+                local match
+                if loot then
+                    match=t=="CLAIM THE BOSS LOOT" or t=="CLAIM BOSS LOOT" or t=="รับรางวัลบอส"
+                else
+                    match=t=="FIGHT" or t=="FIGHT BOSS" or t=="ต่อสู้" or t=="สู้"
+                end
+                if match then
+                    local v=owner(line.v,root)
+                    if not v and line.v.Parent~=root then
+                        local candidate=openerInside(line.v.Parent)
+                        if candidate then
+                            local n=candidate.Name:upper()
+                            if n:find(loot and "CLAIM" or "FIGHT",1,true) then v=candidate end
+                        end
+                    end
+                    if v then
+                        local name=v.Name:upper()
+                        local blocked=name:find("RESET",1,true) or name:find("BUY",1,true) or name:find("ROBUX",1,true)
+                            or name:find("PAID",1,true) or name:find("PURCHASE",1,true) or name:find("PREMIUM",1,true)
+                            or name:find("SHOP",1,true) or name:find("CLOSE",1,true)
+                        for _,detail in ipairs(scanText(v)) do
+                            local x=detail.t
+                            if x:find("RESET",1,true) or x:find("R$",1,true) or x:find("ROBUX",1,true) or x:find("VIP XP",1,true) then blocked=true end
+                        end
+                        if not blocked then
+                            if found and found~=v then return nil,"ambiguous" end
+                            found=v
+                        end
+                    end
+                end
+            end
+            if not found then return nil,"missing" end
+            if not found.Active or not found.Interactable then return found,"disabled" end
+            return found,"ready"
+        end
+        local function attempts(list,root)
+            for _,line in ipairs(list) do
+                local t=clean(line.t):gsub(",","")
+                if t:find("ATTEMPTS TODAY",1,true) or t:find("ATTEMPTS LEFT",1,true)
+                    or t:find("ครั้งวันนี้",1,true) or t:find("จำนวนครั้งที่เหลือ",1,true) then
+                    local a,b=t:match("(%d+)%s*/%s*(%d+)")
+                    if not a then
+                        for _,v in ipairs(scanText(line.v.Parent)) do
+                            local x,y=clean(v.t):match("^(%d+)%s*/%s*(%d+)$")
+                            if x and y=="3" then
+                                if a and a~=x then return end
+                                a,b=x,y
+                            end
+                        end
+                    end
+                    if a and tonumber(b)>0 and tonumber(a)<=tonumber(b) then return tonumber(a),tonumber(b) end
+                end
+            end
+        end
         function g.tick(r,screen,now)
             if now>=r.deadline then
                 if r.phase=="close" or not screen or r.phase=="battle" or r.phase=="wait" then
@@ -5280,7 +5340,10 @@ end
             end)
             if r.phase=="battle" then
                 local fighting=state:find("GUILD BOSS",1,true) or state:find("บอสกิลด์",1,true)
-                if fighting then r.inFight=true end
+                if fighting and not r.inFight then
+                    r.inFight=true
+                    note("Guild boss • battle HUD detected")
+                end
                 for _,line in ipairs(all) do
                     if line.t:find("DAMAGE DONE",1,true) or line.t:find("YOUR TEAM FELL",1,true)
                         or line.t:find("GUILD BOSS",1,true) and line.t:find("RESULT",1,true) then
@@ -5308,6 +5371,7 @@ end
                 if state=="" and not root then return end
                 r.phase="boss";r.tabAt=nil;r.openAt=nil;r.first=nil;r.deadline=now+30;r.nextAt=now+2
                 r.inFight,r.left,r.closed,r.back=nil,nil,nil,nil
+                r.bossAt=nil;r.bossStatus=nil
                 note("Rechecking boss attempts");return
             end
             if picker then
@@ -5332,7 +5396,11 @@ end
                 return
             end
             if r.phase=="close" then
-                if not root then g.finish(now,r.reason or ("Checked • "..r.fights.." fights / "..(r.sends or 0).." sends requested"),r.reason and 300 or 900);return end
+                if not root then
+                    log("Guild | Quest claims requested "..r.claims.." • Board slots filled "..r.slots.."/"..(r.sends or 0).." requested")
+                    g.finish(now,r.reason or ("Boss attempts used "..r.confirmed.." / "..r.fights.." requested"),r.reason and 300 or 900)
+                    return
+                end
                 if not r.closeAt or now-r.closeAt>=2 then
                     if press(r,ui.closeFor(screen,title),"Closing Guild",now) then r.closeAt=now end
                 end
@@ -5363,7 +5431,7 @@ end
             local board=r.phase=="board"
             local ready=quests and (has(list,"GUILD QUESTS AND MILESTONES") or has(list,"MILESTONES"))
                 or board and (has(list,"WEEKLY QUESTS") or has(list,"FREE SLOT"))
-                or r.phase=="boss" and (has(list,"THE DAILY GUILD BOSS") or has(list,"DAMAGE TODAY") or find(list,root,"FIGHT","ต่อสู้"))
+                or r.phase=="boss" and (has(list,"THE DAILY GUILD BOSS") or has(list,"DAMAGE TODAY") or bossAction(list,root,false) or bossAction(list,root,true))
             if not ready then
                 if not r.tabAt then
                     local tab=find(list,root,quests and "QUESTS" or board and "BOARD" or "BOSS",quests and "เควส" or board and "บอร์ด" or "บอส")
@@ -5376,15 +5444,29 @@ end
                     if line.t:match("^%+[%d,]+$") or clean(line.t)=="CLAIM" then
                         local v=owner(line.v,root)
                         if v and not r.used[v] and progress(v,root) then
-                            if press(r,v,"Quest reward requested • "..line.t,now) then r.used[v]=true;return end
+                            if press(r,v,"Quest reward #"..(r.claims+1).." requested • "..line.t,now) then
+                                r.claims=r.claims+1;r.used[v]=true;return
+                            end
                             r.used[v]=(r.tried==v) or nil;r.tried=v;return
                         end
                     end
                 end
             elseif board then
+                local free=0
+                for _,line in ipairs(list) do if clean(line.t)=="FREE SLOT" then free=free+1 end end
                 if r.picking then
                     if not r.picked and not r.backAt and now-r.picking<5 then return end
-                    if r.sent then note("Board • returned from party selection") end
+                    if r.sent then
+                        if free<r.freeBefore and (free>0 or has(list,"RECALL") or now-(r.slotWait or now)>=1) then
+                            r.slots=r.slots+1
+                            note("Board • slot filled / "..free.." free")
+                        else
+                            r.slotWait=r.slotWait or now
+                            if now-r.slotWait<3 then return end
+                            note("Board • send unconfirmed, free slots unchanged")
+                        end
+                        r.slotWait=nil
+                    end
                     r.picking,r.picked,r.sent,r.backAt=nil,nil,nil,nil
                 end
                 local send
@@ -5398,35 +5480,53 @@ end
                 end
                 if send and has(list,"FREE SLOT") and (r.jobs or 0)<4 then
                     if press(r,send,"Board • opening party",now) then
-                        r.used[send]=true;r.picking=now;r.jobs=(r.jobs or 0)+1
+                        r.freeBefore=free;r.used[send]=true;r.picking=now;r.jobs=(r.jobs or 0)+1
                     else r.used[send]=true end
                     return
                 end
             else
-                local loot=find(list,root,"CLAIM THE BOSS LOOT","รับรางวัลบอส")
-                if loot and not r.used[loot] and press(r,loot,"Boss loot requested",now) then r.used[loot]=true;return end
-                local fight=find(list,root,"FIGHT","ต่อสู้")
-                local left
-                for _,line in ipairs(list) do
-                    local n=line.t:match("ATTEMPTS TODAY:%s*(%d+)%s*/")
-                    if n then left=tonumber(n) end
+                local loot,lootState=bossAction(list,root,true)
+                local fight,fightState=bossAction(list,root,false)
+                local left,total=attempts(list,root)
+                local status="Attempts "..(left and left.."/"..total or "?").." • FIGHT "..fightState.." • loot "..lootState
+                if status~=r.bossStatus then log("Guild | "..status);r.bossStatus=status end
+                r.bossAt=r.bossAt or now
+                if left and r.previous and left<r.previous and (left>0 or now-r.bossAt>=2) then
+                    r.confirmed=r.confirmed+1
+                    r.previous=nil
+                    note("Boss attempt confirmed • "..left.." left")
                 end
-                if not left then
-                    for _,line in ipairs(list) do
-                        if line.t:find("ATTEMPTS TODAY",1,true) and line.v.Parent~=root then
-                            for _,detail in ipairs(scanText(line.v.Parent)) do
-                                local n=detail.t:match("^(%d+)%s*/%s*3$")
-                                if n then left=tonumber(n) end
-                            end
-                        end
+                if loot and not r.used[loot] and not r.lootSent and lootState=="ready" then
+                    if press(r,loot,"Boss loot requested",now) then
+                        r.used[loot]=true;r.lootSent=true;r.bossAt=now;return
                     end
+                    if now-r.bossAt<3 then return end
+                    note("Boss loot button blocked")
                 end
-                if fight and left and left>0 and r.fights<3 and (not r.previous or left<r.previous) then
-                    if press(r,fight,"Guild boss • FIGHT / "..left.." remaining",now) then
+                if left==0 then
+                    if now-r.bossAt<2 then note("Checking 0 attempts • waiting for refresh");return end
+                    note("No free attempts remaining • no reset")
+                elseif r.fights>=3 and not r.previous then
+                    note("Three attempts requested • stopped")
+                else
+                    local why
+                    if not left then why="Attempts unreadable"
+                    elseif r.previous then why="Attempts unchanged after FIGHT"
+                    elseif not fight or fightState~="ready" then why="FIGHT "..fightState
+                    elseif press(r,fight,"Guild boss • FIGHT / "..left.." remaining",now) then
                         r.previous=left;r.fights=r.fights+1;r.phase="battle";r.fightAt=now;r.deadline=now+180
+                        r.lootSent=nil
                         return
+                    else why="FIGHT blocked or covered" end
+                    if now-r.bossAt<8 then note("Waiting • "..why);return end
+                    local actions={}
+                    for _,line in ipairs(list) do
+                        local v=owner(line.v,root)
+                        if v and #actions<16 then actions[#actions+1]=v.Name.."="..line.t end
                     end
-                elseif fight and not left then note("Attempts unreadable • skipped") end
+                    log("Guild | "..why.." • visible buttons • "..table.concat(actions," / "))
+                    finish(r,now,why);return
+                end
             end
             advance(r,now)
         end
