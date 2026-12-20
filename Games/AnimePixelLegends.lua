@@ -586,7 +586,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.39"
+    title.Text = "APL   /   V7.9.40"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -828,7 +828,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.39 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.40 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1740,7 +1740,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.39")
+gui:SetAttribute("APLVersion","7.9.40")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -3578,6 +3578,7 @@ end
         end
         local function resume(now)
             w.again,w.attempts,w.gap,w.resultAt=nil,nil,nil,nil
+            w.fightButton,w.againButton,w.coveredAt,w.closeAt,w.closeSent=nil,nil,nil,nil,nil
             w.active,w.paused,w.waiting,w.sent,w.opened,w.back,w.started=nil,nil,nil,nil,nil,nil,nil
             ui.mainPending=ui.mainMode==1 or ui.mainMode==2
             solo.pending=ui.mainMode==3
@@ -3655,9 +3656,15 @@ end
                 or state:find("BOSS RUSH",1,true) or state:find("บอสรัช",1,true)
             local blocked=busy or inputBusy(true) or running(hud) or readResults(hud,true) or (launch and cooldown==0)
             if popup then
+                w.fightButton,w.coveredAt,w.closeAt,w.closeSent=nil,nil,nil,nil
                 w.active=true
                 if blocked or now<(w.resultAt or 0) then return true end
                 local again=w.on and live and not rushDue and popup.again
+                if again and w.againButton~=again then
+                    w.againButton=again
+                    w.againReady=now+1.5
+                end
+                if again and now<w.againReady then return true end
                 local target=again or popup.back
                 if target and rewardPress(target) then
                     w.resultAt=now+3
@@ -3668,7 +3675,29 @@ end
                 end
                 return true
             end
-            w.resultAt=nil
+            w.resultAt,w.againButton=nil,nil
+            if not detail then
+                if w.closeSent then report("Boss panel closed") end
+                w.fightButton,w.coveredAt,w.closeAt,w.closeSent=nil,nil,nil,nil
+            end
+            -- The HUD and detail window can be visible together. A confirmed
+            -- battle must never be treated as another invitation to fight.
+            local covered=battle and (fighting or (w.active and not w.again and not w.back)
+                or (w.sent and now-w.sent>=3))
+            if detail and (covered or (w.sent and fighting and state=="")) then
+                w.coveredAt=w.coveredAt or now
+                if blocked or now-w.coveredAt<1 or now<(w.closeAt or 0) then return true end
+                local x=ui.closeFor(detail.Parent,anchor)
+                w.closeAt=now+(w.closeSent and 6 or 2)
+                if x and x:IsDescendantOf(detail) and rewardPress(x) then
+                    w.closeSent=true
+                    report("Closing boss panel • checking HUD")
+                else
+                    report("Waiting for World Boss close button")
+                end
+                return true
+            end
+            w.coveredAt=nil
             -- The previous WORLD BOSS title remains behind the score panel.
             -- Fight Again may open the boss detail instead of starting combat.
             if fighting or not battle then w.staleTitle=nil end
@@ -3687,7 +3716,8 @@ end
                 return true
             end
             if detail and (w.active or w.started) and (dead or rushDue or not w.on) and not blocked then
-                if now>=(w.closeAt or 0) and rewardPress(ui.closeFor(screen,anchor)) then
+                local x=ui.closeFor(detail.Parent,anchor)
+                if now>=(w.closeAt or 0) and x and x:IsDescendantOf(detail) and rewardPress(x) then
                     w.closeAt=now+2
                     report("Closing World Boss")
                     return true
@@ -3740,6 +3770,11 @@ end
             if detail and not live then return true end
             if detail then
                 local fight=button(scanText(detail),detail,"FIGHT","ต่อสู้")
+                if fight and w.fightButton~=fight then
+                    w.fightButton=fight
+                    w.fightReady=now+1.5
+                end
+                if fight and now<w.fightReady then return true end
                 if rewardPress(fight) then
                     w.sent=now;w.attempts=(w.attempts or 0)+1
                     report(w.attempts==1 and "Fight sent • waiting for HUD" or "Retry Fight • waiting for HUD")
