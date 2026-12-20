@@ -34,6 +34,8 @@ local read = type(readfile) == "function" and readfile or settings.readfile
 local write = type(writefile) == "function" and writefile or settings.writefile
 local function decode(raw)
     if type(raw) ~= "string" or #raw > 768 then return end
+    local baseGuild,gflags=raw:match("^(v1 .+) guild=([01][01][01])$")
+    if baseGuild then raw=baseGuild end
     local priorWorld,autoWorld=raw:match("^(v1 .+) wb=([01])$")
     if priorWorld then raw=priorWorld end
     local beforeTier,eventTier=raw:match("^(v1 .+) frost=([123])$")
@@ -100,8 +102,8 @@ local function decode(raw)
     raw=raw:match("^(v1 %a+ %d+ %d %a+ [01] [01]) %d+ [01]$") or raw
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
-    if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Crests" and tab ~= "Events" and tab ~= "Overview" and tab ~= "Settings" then return end
-    return {autoWorld=autoWorld~="0",eventTier=tonumber(eventTier),quests=quests~="0",claim=claim~="0",itemMinutes=tonumber(minutesItems),lastItems=tonumber(lastItems),eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+    if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Crests" and tab ~= "Guild" and tab ~= "Events" and tab ~= "Overview" and tab ~= "Settings" then return end
+    return {guild=gflags or "000",autoWorld=autoWorld~="0",eventTier=tonumber(eventTier),quests=quests~="0",claim=claim~="0",itemMinutes=tonumber(minutesItems),lastItems=tonumber(lastItems),eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
 local verified, saved, source
@@ -302,6 +304,20 @@ do
         c.start.TextColor3=rgb(18,20,32)
     end
 end
+do
+    local flags=saved.guild or "000"
+    local g={boss=flags:sub(1,1)=="1",claim=flags:sub(2,2)=="1",board=flags:sub(3,3)=="1",due=0,
+        keys={"boss","claim","board"},names={"AUTO GUILD BOSS","AUTO CLAIM QUESTS","AUTO BOARD"}}
+    ui.guild=g
+    g.tab=make("TextButton","GuildTab",launcher,"GUILD")
+    g.view=make("Frame","GuildPage",launcher)
+    g.title=make("TextLabel","GuildTitle",g.view,"GUILD   /   DAILY & WEEKLY")
+    for _,k in ipairs(g.keys) do g[k.."Btn"]=make("TextButton","Guild_"..k,g.view,"") end
+    g.hint=make("TextLabel","GuildHint",g.view,"Auto-pick   •   24h > 8h > 4h > 1h   •   No resets")
+    g.check=make("TextButton","GuildCheck",g.view,"RUN ENABLED NOW")
+    g.status=make("TextLabel","GuildStatus",g.view,"Select tasks   /   Check every 15 min")
+    g.status.TextWrapped=true
+end
 ui.event.tab=make("TextButton","EventsTab",launcher,"EVENTS")
 ui.event.view=make("Frame","EventsPage",launcher)
 ui.event.title=make("TextLabel","EventTitle",ui.event.view,"PIXELMAS  /  RAID")
@@ -474,7 +490,7 @@ do
             v.TextColor3=styleIndex==1 and rgb(163,168,183) or skin[6]
         end
         ui.accent.BackgroundColor3=skin[5]
-        for i,v in ipairs({ui.home,summonTab,playTab,ui.crest.tab,ui.event.tab,food.tab,rewards.tab,toggle,ui.settings}) do
+        for i,v in ipairs({ui.home,summonTab,playTab,ui.crest.tab,ui.event.tab,ui.guild.tab,food.tab,rewards.tab,toggle,ui.settings}) do
             local y=80+(i-1)*(wide and 38 or 27)
             place(v,8,y,116,wide and 30 or 26)
             local selected=(v==toggle and logOpen) or v.Name==active.."Tab"
@@ -586,7 +602,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.43"
+    title.Text = "APL   /   V7.9.44"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -629,13 +645,32 @@ local function layout()
         place(item,164,90+i*39,320,34)
     end
     place(panel,174,73,300,260)
-    for i,t in ipairs({ui.home,summonTab,playTab,ui.crest.tab,ui.event.tab,food.tab,rewards.tab,toggle,ui.settings}) do
-        place(t,10,52+(i-1)*35,112,31)
+    for i,t in ipairs({ui.home,summonTab,playTab,ui.crest.tab,ui.event.tab,ui.guild.tab,food.tab,rewards.tab,toggle,ui.settings}) do
+        place(t,10,50+(i-1)*31,112,28)
         t.BackgroundTransparency=0.65
         if t.Name==activePage.."Tab" or (t==toggle and panel.Visible) then
             t.BackgroundTransparency=0
             t.BackgroundColor3,t.TextColor3=readyColor,rgb(17,24,35)
         end
+    end
+    do
+        local g=ui.guild
+        g.view.Visible=activePage=="Guild"
+        g.view.BackgroundColor3=skin[3]
+        place(g.view,144,56,360,296)
+        place(g.title,12,4,336,28)
+        g.title.TextColor3=readyColor
+        for i,k in ipairs(g.keys) do
+            local v=g[k.."Btn"]
+            place(v,12,36+(i-1)*41,336,35)
+            v.Text=g.names[i].."    "..(g[k] and "ON" or "OFF")
+            if g[k] then v.BackgroundColor3,v.TextColor3=readyColor,rgb(17,24,35) end
+        end
+        place(g.hint,12,158,336,25)
+        g.hint.TextSize=12
+        place(g.check,12,188,336,36)
+        place(g.status,12,229,336,54)
+        g.status.TextSize=13
     end
     place(ui.track,160,101,328,6)
     ui.track.BackgroundColor3,ui.fill.BackgroundColor3=skin[4],readyColor
@@ -773,6 +808,9 @@ local function savePreferences()
     data=data.." pixel2="..(ui.event.quests and "1" or "0")..","..(ui.event.claim and "1" or "0")
     if ui.event.tier~=3 then data=data.." frost="..ui.event.tier end
     if not ui.world.on then data=data.." wb=0" end
+    if ui.guild.boss or ui.guild.claim or ui.guild.board then
+        data=data.." guild="..(ui.guild.boss and "1" or "0")..(ui.guild.claim and "1" or "0")..(ui.guild.board and "1" or "0")
+    end
     settings[key] = data
     if data == verified then
         settings[key .. "_pending"] = nil
@@ -828,7 +866,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.43 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.44 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1729,6 +1767,7 @@ local function navigate(target, minimized, keepLog)
     if panel.Visible then renderLog() end
 end
 ui.crest.tab.Activated:Connect(function() navigate("Crests",false) end)
+ui.guild.tab.Activated:Connect(function() navigate("Guild",false) end)
 ui.event.tab.Activated:Connect(function() navigate("Events",false) end)
 rewards.tab.Activated:Connect(function() navigate("Rewards",false) end)
 ui.home.Activated:Connect(function() navigate("Overview",false) end)
@@ -1740,7 +1779,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.43")
+gui:SetAttribute("APLVersion","7.9.44")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -4995,11 +5034,303 @@ end
             ui.playNote.Text="Opening "..mode[1]
         end)
     end
+    function ui.guild.init()
+        local g=ui.guild
+        local function note(msg)
+            if g.status.Text~=msg then g.status.Text=msg;log("Guild | "..msg) end
+        end
+        for _,key in ipairs(g.keys) do
+            local k=key
+            g[k.."Btn"].Activated:Connect(function()
+                g[k]=not g[k]
+                g.due=os.clock()+3
+                note(k..(g[k] and " enabled" or " disabled"))
+                layout();savePreferences()
+            end)
+        end
+        g.check.Activated:Connect(function()
+            if not (g.boss or g.claim or g.board) then note("Enable a guild task first");return end
+            if ui.request and ui.request.guild then note("Guild cycle running");return end
+            g.due=0;note("Queued • waiting for a free screen")
+        end)
+        function g.finish(now,msg,delay)
+            if ui.request and ui.request.guild then ui.request=nil end
+            g.due=now+(delay or 900)
+            ui.mainPending=ui.mainMode==1 or ui.mainMode==2
+            solo.pending=ui.mainMode==3
+            solo.after,ui.mainAfter=now+1,now+1
+            note(msg.." • next in "..math.ceil((delay or 900)/60).." min")
+        end
+        function g.queue(hud,now,busy)
+            if not (g.claim or g.board or g.boss) or now<g.due or ui.request or not hud or busy
+                or rush.phase~=0 or (rush.on and remaining()==0 and now>=rush.retry)
+                or ui.event.active or ui.event.transfer or ui.story.busy(hud,now)
+                or inputBusy(true) or running(hud) or readResults(hud,true) or (launch and cooldown==0) then return end
+            local state=rewardText(at(hud,"panel","Label"))
+            if state:find("RUSH",1,true) or state:find("WORLD BOSS",1,true) or state:find("บอสโลก",1,true)
+                or state:find("STORY",1,true) then return end
+            ui.request={guild=true,mode={"Guild"},nextAt=0,deadline=now+90,phase="wait",used={},fights=0}
+            note("Checking guild")
+        end
+        local function clean(t) return (t:gsub("[%s!]+$","")) end
+        local function find(list,root,a,b)
+            local target
+            for _,line in ipairs(list) do
+                local t=clean(line.t)
+                if t==a or t==b then
+                    local v=owner(line.v,root)
+                    if target and v and target~=v then return end
+                    target=v or target
+                end
+            end
+            return target
+        end
+        local function window(screen,list,title,other,marker)
+            for _,line in ipairs(list) do
+                if clean(line.t)==title or clean(line.t)==other then
+                    local p=line.v.Parent
+                    while p and p~=screen and p.Name~="HUD" do
+                        local sub=scanText(p)
+                        if marker(sub,p) then return p,sub,line.v end
+                        p=p.Parent
+                    end
+                end
+            end
+        end
+        local function progress(v,root)
+            local p=v.Parent
+            while p and p~=root do
+                local count,done=0,false
+                for _,line in ipairs(scanText(p)) do
+                    local a,b=line.t:gsub(",",""):match("^(%d+)%s*/%s*(%d+)$")
+                    if a then count=count+1;done=tonumber(b)>0 and tonumber(a)>=tonumber(b) end
+                end
+                if count>0 then return count==1 and done end
+                p=p.Parent
+            end
+        end
+        local function press(r,v,msg,now)
+            if not v or r.used[v] then return false end
+            if not rewardPress(v) then
+                local p=v.Parent
+                while p do
+                    if p:IsA("ScrollingFrame") then
+                        p.CanvasPosition=Vector2.new(p.CanvasPosition.X,math.max(0,p.CanvasPosition.Y+v.AbsolutePosition.Y-p.AbsolutePosition.Y-p.AbsoluteSize.Y/2))
+                        break
+                    end
+                    p=p.Parent
+                end
+                return false
+            end
+            r.nextAt=now+1
+            note(msg)
+            return true
+        end
+        local function advance(r,now)
+            r.phase=({wait="quests",quests="board",board="boss",boss="close"})[r.phase] or "close"
+            r.tabAt=nil;r.nextAt=now+0.5
+        end
+        local function finish(r,now,msg)
+            r.phase="close";r.reason=msg;r.deadline=now+5
+        end
+        function g.tick(r,screen,now)
+            if now>=r.deadline then
+                if r.phase=="close" or not screen or r.phase=="battle" or r.phase=="wait" then
+                    g.finish(now,"Timeout / "..r.phase,300);return
+                end
+                finish(r,now,"Timeout / "..r.phase)
+            end
+            if not screen or inputBusy(true) then return end
+            local hud=at(screen,"HUD")
+            local state=rewardText(at(hud,"panel","Label"))
+            if r.phase=="wait" then
+                if not (g.boss or g.claim or g.board) then g.finish(now,"Disabled");return end
+                if raidResult(screen,now,true) then r.nextAt=now+1;return end
+                if solo.raidTitle(state) then
+                    local auto=at(hud,"RaidAutoFight")
+                    local t=rewardText(at(auto,"Label"))
+                    if t=="" then t=rewardText(auto) end
+                    t=t:gsub("%s","")
+                    if (t=="AUTORAID:ON" or t=="การโจมตีอัตโนมัติ:เปิด") and ui.mainMode==3 and not r.paused then
+                        r.paused=press(r,auto,"Finishing current raid",now)
+                    end
+                    note("Waiting for raid to finish");r.nextAt=now+1;return
+                end
+                if state=="" and r.paused then return end
+                advance(r,now);r.deadline=now+85
+            end
+            local all=scanText(screen)
+            local root,list,title=window(screen,all,"GUILD","กิลด์",function(sub,p)
+                return find(sub,p,"BOARD","บอร์ด") and find(sub,p,"BOSS","บอส")
+            end)
+            local picker,party,head=window(screen,all,"PICK A PARTY","เลือกปาร์ตี้",function(sub,p)
+                return find(sub,p,"AUTO-PICK BEST PARTY","เลือกปาร์ตี้ที่ดีที่สุดอัตโนมัติ")
+            end)
+            if r.phase=="battle" then
+                local fighting=state:find("GUILD BOSS",1,true) or state:find("บอสกิลด์",1,true)
+                if fighting then r.inFight=true end
+                for _,line in ipairs(all) do
+                    if line.t:find("DAMAGE DONE",1,true) or line.t:find("YOUR TEAM FELL",1,true)
+                        or line.t:find("GUILD BOSS",1,true) and line.t:find("RESULT",1,true) then
+                        local p=line.v.Parent
+                        while p and p~=screen and p~=hud do
+                            local sub=scanText(p)
+                            local back=find(sub,p,"BACK","กลับ") or find(sub,p,"LEAVE","ออก")
+                            if back and (r.inFight or has(sub,"DAMAGE DONE")) then
+                                if not r.back and press(r,back,"Boss result • BACK",now) then r.back=true;r.inFight=true end
+                                return
+                            end
+                            p=p.Parent
+                        end
+                    end
+                end
+                if fighting then
+                    if root and not r.closed then r.closed=press(r,ui.closeFor(screen,title),"Closing guild overlay",now) end
+                    r.nextAt=now+1;return
+                end
+                if not root then r.left=true end
+                if not r.inFight and not (root and r.left) then
+                    if now-r.fightAt>12 then finish(r,now,"Boss start unconfirmed") end
+                    return
+                end
+                if state=="" and not root then return end
+                r.phase="boss";r.tabAt=nil;r.openAt=nil;r.first=nil;r.deadline=now+30;r.nextAt=now+2
+                r.inFight,r.left,r.closed,r.back=nil,nil,nil,nil
+                note("Rechecking boss attempts");return
+            end
+            if picker then
+                if not r.picking then g.finish(now,"Existing party left untouched",5*60);return end
+                if r.phase=="close" or not g.board or now-r.picking>10 then
+                    if not r.backAt and press(r,find(party,picker,"BACK","กลับ") or ui.closeFor(screen,head),"Party unavailable • back",now) then r.backAt=now end
+                    return
+                end
+                if not r.picked then
+                    r.picked=press(r,find(party,picker,"AUTO-PICK BEST PARTY","เลือกปาร์ตี้ที่ดีที่สุดอัตโนมัติ"),"Board • Auto-pick best party",now)
+                    return
+                end
+                if not r.sent then
+                    for _,line in ipairs(party) do
+                        if line.t:match("^SEND FOR %d+ HOURS?$") then
+                            r.sent=press(r,owner(line.v,picker),"Board • "..line.t,now)
+                            if r.sent then r.sends=(r.sends or 0)+1 end
+                            return
+                        end
+                    end
+                end
+                return
+            end
+            if r.phase=="close" then
+                if not root then g.finish(now,r.reason or ("Checked • "..r.fights.." fights / "..(r.sends or 0).." sends requested"),r.reason and 300 or 900);return end
+                if not r.closeAt or now-r.closeAt>=2 then
+                    if press(r,ui.closeFor(screen,title),"Closing Guild",now) then r.closeAt=now end
+                end
+                return
+            end
+            if not root then
+                if not r.openAt then
+                    local open=hud and find(scanText(hud),hud,"GUILD","กิลด์")
+                    if hud and not open then
+                        for _,line in ipairs(scanText(hud)) do
+                            if clean(line.t)=="GUILD" or clean(line.t)=="กิลด์" then
+                                open=rushButton(line.v,hud);break
+                            end
+                        end
+                    end
+                    if not open and hud then
+                        local named=at(hud,"Guild")
+                        if named and named:IsA("GuiButton") then open=named end
+                    end
+                    if press(r,open,"Opening Guild",now) then r.openAt=now end
+                    r.first=r.first or now
+                end
+                if now-(r.openAt or r.first)>10 then finish(r,now,"Guild tabs unavailable") end
+                return
+            end
+            if r.phase=="quests" and not g.claim or r.phase=="board" and not g.board or r.phase=="boss" and not g.boss then advance(r,now);return end
+            local quests=r.phase=="quests"
+            local board=r.phase=="board"
+            local ready=quests and (has(list,"GUILD QUESTS AND MILESTONES") or has(list,"MILESTONES"))
+                or board and (has(list,"WEEKLY QUESTS") or has(list,"FREE SLOT"))
+                or r.phase=="boss" and (has(list,"THE DAILY GUILD BOSS") or has(list,"DAMAGE TODAY") or find(list,root,"FIGHT","ต่อสู้"))
+            if not ready then
+                if not r.tabAt then
+                    local tab=find(list,root,quests and "QUESTS" or board and "BOARD" or "BOSS",quests and "เควส" or board and "บอร์ด" or "บอส")
+                    if press(r,tab,"Guild tab • "..r.phase,now) then r.tabAt=now end
+                elseif now-r.tabAt>6 then note("Tab not confirmed • "..r.phase);advance(r,now) end
+                return
+            end
+            if quests then
+                for _,line in ipairs(list) do
+                    if line.t:match("^%+[%d,]+$") or clean(line.t)=="CLAIM" then
+                        local v=owner(line.v,root)
+                        if v and not r.used[v] and progress(v,root) then
+                            if press(r,v,"Quest reward requested • "..line.t,now) then r.used[v]=true;return end
+                            r.used[v]=(r.tried==v) or nil;r.tried=v;return
+                        end
+                    end
+                end
+            elseif board then
+                if r.picking then
+                    if not r.picked and not r.backAt and now-r.picking<5 then return end
+                    if r.sent then note("Board • returned from party selection") end
+                    r.picking,r.picked,r.sent,r.backAt=nil,nil,nil,nil
+                end
+                local send
+                for _,line in ipairs(list) do
+                    local v=owner(line.v,root)
+                    if v and not r.used[v] then
+                        if clean(line.t)=="CLAIM" or clean(line.t)=="COLLECT" then
+                            if press(r,v,"Collect expedition",now) then r.used[v]=true;return end
+                        elseif line.t=="SEND" and (not send or v.AbsolutePosition.Y>send.AbsolutePosition.Y) then send=v end
+                    end
+                end
+                if send and has(list,"FREE SLOT") and (r.jobs or 0)<4 then
+                    if press(r,send,"Board • opening party",now) then
+                        r.used[send]=true;r.picking=now;r.jobs=(r.jobs or 0)+1
+                    else r.used[send]=true end
+                    return
+                end
+            else
+                local loot=find(list,root,"CLAIM THE BOSS LOOT","รับรางวัลบอส")
+                if loot and not r.used[loot] and press(r,loot,"Boss loot requested",now) then r.used[loot]=true;return end
+                local fight=find(list,root,"FIGHT","ต่อสู้")
+                local left
+                for _,line in ipairs(list) do
+                    local n=line.t:match("ATTEMPTS TODAY:%s*(%d+)%s*/")
+                    if n then left=tonumber(n) end
+                end
+                if not left then
+                    for _,line in ipairs(list) do
+                        if line.t:find("ATTEMPTS TODAY",1,true) and line.v.Parent~=root then
+                            for _,detail in ipairs(scanText(line.v.Parent)) do
+                                local n=detail.t:match("^(%d+)%s*/%s*3$")
+                                if n then left=tonumber(n) end
+                            end
+                        end
+                    end
+                end
+                if fight and left and left>0 and r.fights<3 and (not r.previous or left<r.previous) then
+                    if press(r,fight,"Guild boss • FIGHT / "..left.." remaining",now) then
+                        r.previous=left;r.fights=r.fights+1;r.phase="battle";r.fightAt=now;r.deadline=now+180
+                        return
+                    end
+                elseif fight and not left then note("Attempts unreadable • skipped") end
+            end
+            advance(r,now)
+        end
+    end
+    ui.guild.init()
+
     function ui.playTick(now)
         local req=ui.request
         if now<req.nextAt then return end
         req.nextAt=now+0.3
         local window=at(playerGui,"RollBrawl")
+        if req.guild then
+            local ok,err=pcall(ui.guild.tick,req,window,now)
+            if not ok then ui.guild.finish(now,"Error • "..tostring(err),120) end
+            return
+        end
         if window and ui.event.guard(req,window,now) then return end
         if req.event then
             local screen=window
@@ -5732,6 +6063,10 @@ task.defer(function()
             end
             if not (worldOK and hold) then
                 local ok,err=pcall(ui.rush.queue,hud,now,busy)
+                if now>=ui.guild.due and (ui.guild.claim or ui.guild.board or ui.guild.boss) then
+                    local okGuild,errGuild=pcall(ui.guild.queue,hud,now,busy)
+                    if not okGuild then ui.guild.due=now+300;log("Guild | "..tostring(errGuild)) end
+                end
                 local eventOk,eventErr=pcall(ui.event.queue,hud,now,busy)
                 if not eventOk then ui.event.after=now+30; log("Pixelmas | "..tostring(eventErr)) end
                 local success,failure=pcall(ui.solo.queue,hud,now,busy)
