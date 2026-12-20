@@ -571,7 +571,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.30"
+    title.Text = "APL   /   V7.9.31"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -809,7 +809,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.30 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.31 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1721,7 +1721,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.30")
+gui:SetAttribute("APLVersion","7.9.31")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -3682,53 +3682,82 @@ end
             end
             return nil,nil,nil,nil,opener
         end
-        local claims={CLAIM=true,["CLAIM ALL"]=true,["CLAIM REWARD"]=true,["รับ"]=true,["รับรางวัล"]=true,["รับทั้งหมด"]=true}
-        local function actionLabel(t)return t:gsub("[!]+$",""):match("^%s*(.-)%s*$") end
-        local function inspect(root,list)
-            local target,pending,count,done,lines=nil,false,0,0,{}
-            local seen,accept={},nil
-            for _,line in ipairs(list) do
-                local t=actionLabel(line.t)
-                local b=claims[t] and owner(line.v,root)
-                if b and b.Active and b.Interactable and not seen[b] then
-                    seen[b]=true
-                    count=count+1
-                    if not target or t=="CLAIM ALL" or t=="รับทั้งหมด" then target=b end
+        local goals={
+            ["WIN KRAMPUS RAIDS"]="Raid",["DEFEAT KRAMPUS"]="Raid",
+            ["CLEAR WAVES"]="Waves",["DEFEAT ENEMIES"]="Enemies",
+            ["USE SPECIALS"]="Specials",["DEFEAT BOSSES"]="Bosses"
+        }
+        local function goal(t)
+            return goals[t] or (t:match("^CLAIM ALL") and "Bonus")
+        end
+        -- Stop at the individual row. Never use a sibling quest's action.
+        local function readRow(root,line,key)
+            local p=line.v.Parent
+            while p and p~=root do
+                local row=scanText(p)
+                local r={key=key}
+                for _,v in ipairs(row) do
+                    local t=v.t:gsub("!+$","")
+                    if v.v~=line.v and goal(t) then return end
+                    local a,z=t:gsub(",",""):match("(%d+)%s*/%s*(%d+)")
+                    if a and tonumber(z)>0 then
+                        if r.a then return end
+                        r.a,r.z=tonumber(a),tonumber(z)
+                    end
+                    if t=="CLAIMED" or t=="รับแล้ว" then r.done=true end
+                    if t=="CLAIM" or t=="CLAIM REWARD" or t=="รับ" or t=="รับรางวัล" then
+                        local btn=owner(v.v,p)
+                        if btn and btn.Active and btn.Interactable then
+                            if r.btn and r.btn~=btn then return end
+                            r.btn=btn
+                        end
+                    end
                 end
-                if t=="CLAIMED" or t=="รับแล้ว" then done=done+1 end
-                if t:find("KRAMPUS",1,true) or t:find("PIXELMAS RAID",1,true) or t:find("EVENT RAID",1,true) then
-                    local p=line.v.Parent
-                    while p and p~=root do
-                        local progress,ambiguous
-                        local row=scanText(p)
-                        local take=button(row,p,"ACCEPT QUEST","รับภารกิจ") or button(row,p,"ACCEPT","รับเควส")
-                        if take and take.Active and take.Interactable and not has(row,"SHARDS") then
-                            accept=take
-                            break
-                        end
-                        for _,v in ipairs(row) do
-                            local a,z=v.t:gsub(",",""):match("(%d+)%s*/%s*(%d+)")
-                            if a and tonumber(z)>0 then
-                                if progress then ambiguous=true end
-                                progress={tonumber(a),tonumber(z)}
-                            end
-                        end
-                        if progress then
-                            if not ambiguous then
-                                lines[#lines+1]=progress[1].."/"..progress[2]
-                                if progress[1]<progress[2] then pending=true end
-                            end
-                            break
-                        end
-                        p=p.Parent
+                if key=="Raid" then
+                    r.accept=button(row,p,"ACCEPT QUEST","รับภารกิจ") or button(row,p,"ACCEPT","รับเควส")
+                end
+                if r.a or r.done or r.accept or (key=="Bonus" and r.btn) then
+                    r.pending=not r.done and r.a and r.a<r.z
+                    if r.pending or r.done then r.btn=nil end
+                    return r
+                end
+                p=p.Parent
+            end
+        end
+        local function inspect(root,list)
+            local rows,count,done={},0,0
+            local pick,farm
+            for _,line in ipairs(list) do
+                local key=goal(line.t)
+                if key and not rows[key] then
+                    local r=readRow(root,line,key)
+                    if r then
+                        rows[key]=r
+                        if r.btn then
+                            count=count+1
+                            if not pick or pick.key=="Bonus" then pick=r end
+                        elseif r.done then done=done+1
+                        elseif r.pending and key~="Raid" and key~="Bonus" then farm=farm or key end
                     end
                 end
             end
-            return target,pending,count,done,table.concat(lines," • "),seen,accept
+            local raid=rows.Raid or {}
+            return pick,raid.pending,count,done,raid.a and raid.a.."/"..raid.z or "",rows,raid.accept,farm
         end
         local function endCheck(req,msg,now)
             ui.request=nil
             e.questAt=now+300
+            if req.farm and e.quests and msg==req.closing and rush.phase==0 and not (rush.on and remaining()==0) then
+                local state=rewardText(at(playerGui,"RollBrawl","HUD","panel","Label"))
+                if state~="" and not solo.raidTitle(state) and not state:find("RUSH",1,true) then
+                    e.farmUntil=now+60
+                    e.questAt=e.farmUntil
+                    if not (state:match("^WAVE") or state:match("^คลื่น") or state=="INFINITY" or state=="INFINITE" or state=="อินฟินิตี้") then
+                        ui.request={mode=ui.modes[2],main=true,farming=true,untilAt=now+18,nextAt=0}
+                    end
+                    msg=req.farm.." • Infinity / check in 1 min"
+                end
+            end
             qnote(msg)
         end
         function e.questTick(req,screen,now)
@@ -3747,7 +3776,7 @@ end
                 return
             end
             local function finish(msg)
-                if root and req.opened then
+                if root and (req.opened or req.farm) then
                     req.closing=msg;req.problem=msg.." • close Pixelmas";req.untilAt=now+5
                 else endCheck(req,msg,now) end
             end
@@ -3766,15 +3795,25 @@ end
                 if now>req.untilAt-20 then finish("Quest tab not confirmed") end
                 return
             end
-            local target,pending,count,done,progress,seen,accept=inspect(root,list)
+            local pick,pending,count,done,progress,rows,accept,farm=inspect(root,list)
             if req.waiting then
-                if done>req.done or (count<req.count and not seen[req.waiting]) then
+                local current=rows[req.waiting]
+                local advanced=rows.Bonus and rows.Bonus.a and req.before and rows.Bonus.a>req.before
+                if (current and current.done) or (advanced and not (current and current.btn)) then
+                    qnote(req.waiting.." claimed • "..count.." ready")
                     req.waiting=nil
-                    qnote("Claim updated • "..count.." ready")
-                    req.nextAt=now+0.5
-                elseif now>=req.confirmBy then finish("Claim unconfirmed • check Pixelmas") end
+                    req.nextAt=now+1
+                elseif now>=req.confirmBy then finish(req.waiting.." claim unconfirmed • check Pixelmas") end
                 return
             end
+            if not next(rows) then req.problem="Waiting for Pixelmas quest rows";return end
+            if rows.Bonus and not rows.Bonus.done and not rows.Bonus.btn and
+                ((rows.Bonus.a and rows.Bonus.a==rows.Bonus.z) or done==5) and (req.manual or e.claim) then
+                req.bonusBy=req.bonusBy or now+2
+                if now<req.bonusBy then return end
+                finish("Bonus • waiting for CLAIM");return
+            end
+            local target=pick and pick.btn
             if (req.manual or e.claim) and target then
                 local p=target.Parent
                 while p and p~=root do
@@ -3789,8 +3828,8 @@ end
                     p=p.Parent
                 end
                 if rewardPress(target) then
-                    req.waiting,req.count,req.done,req.confirmBy=target,count,done,now+4
-                    qnote("Claim sent • waiting for update")
+                    req.waiting,req.before,req.confirmBy=pick.key,rows.Bonus and rows.Bonus.a,now+4
+                    qnote(pick.key.." • claim sent")
                 else req.problem="Claim button blocked" end
                 return
             end
@@ -3821,7 +3860,16 @@ end
                 qnote("Krampus • "..progress)
                 return
             end
-            if progress=="" and count==0 and done==0 then msg="No matching raid quest or ready reward" end
+            if e.quests and not req.manual then
+                local mark=farm and (farm.."/"..rows[farm].a.."/"..rows[farm].z)
+                if mark and mark==e.farmMark and now<(e.farmCheck or 0) then
+                    msg=farm.." unchanged • retry in 5 min"
+                    e.farmMark=nil
+                else
+                    req.farm=farm
+                    e.farmMark,e.farmCheck=mark,now+150
+                end
+            end
             finish(msg)
         end
         e.start.Activated:Connect(function()
@@ -3843,6 +3891,16 @@ end
             savePreferences()
         end)
         function e.queue(hud,now,busy)
+            if e.farmUntil then
+                if e.quests and now<e.farmUntil and not e.manual and not e.once and rush.phase==0
+                    and not (rush.on and remaining()==0) then return end
+                e.farmUntil=nil
+                if ui.request and ui.request.farming then ui.request=nil end
+                ui.mainPending=ui.mainMode==1 or ui.mainMode==2
+                solo.pending=ui.mainMode==3
+                ui.mainAfter,solo.after=0,0
+                e.poll=0
+            end
             local due=e.manual or ((e.quests or e.claim) and now>=e.questAt)
             if not (e.active or due or ((e.once or e.auto) and not e.blocked)) or now<e.after then return end
             if not hud then note("Waiting for HUD");return end
@@ -4009,6 +4067,7 @@ end
         return true
     end
     function solo.queue(hud,now,busy)
+        if ui.event.farmUntil and now<ui.event.farmUntil then return end
         if ui.event.active or ui.event.once or (ui.event.auto and not ui.event.blocked and now>=ui.event.after) then return end
         if ui.mainMode~=3 then return ui.mainQueue(hud,now,busy) end
         if solo.repeatMode~=1 or busy or not hud or ui.request or ui.story.busy(hud,now) then return end
