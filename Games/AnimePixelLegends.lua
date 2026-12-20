@@ -576,7 +576,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.34"
+    title.Text = "APL   /   V7.9.35"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -814,7 +814,7 @@ end)
 layout()
 log("Settings | " .. source)
 savePreferences()
-log("V7.9.34 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.35 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1726,7 +1726,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.34")
+gui:SetAttribute("APLVersion","7.9.35")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 local hotkey = input.InputBegan:Connect(function(key, processed)
@@ -3724,6 +3724,7 @@ end
                     end
                 end
                 if key=="Raid" then
+                    r.go=button(row,p,"GO","ไป")
                     r.accept=button(row,p,"ACCEPT QUEST","รับภารกิจ") or button(row,p,"ACCEPT","รับเควส")
                 end
                 if r.a or r.done or r.accept or (key=="Bonus" and r.btn) then
@@ -3806,9 +3807,18 @@ end
                     endCheck(req,req.closing,now);return
                 end
                 req.problem="Pixelmas panel not found"
-                if not req.opened and not req.tab and open then req.opened=rewardPress(open) end
+                if req.opened and not req.waiting and not req.taken and not req.reopened and open then
+                    req.lostAt=req.lostAt or now
+                    if now-req.lostAt>=4 and rewardPress(open) then
+                        req.reopened=true
+                        req.tab=nil
+                        req.nextAt=now+1
+                        qnote("Panel missing • retrying once")
+                    end
+                elseif not req.opened and not req.tab and open then req.opened=rewardPress(open) end
                 return
             end
+            req.lostAt=nil
             if not req.tab then
                 req.problem="QUESTS tab blocked"
                 if rewardPress(tab) then req.tab=true;req.nextAt=now+0.8;req.problem="Waiting for quests" end
@@ -3883,7 +3893,11 @@ end
                     return
                 end
                 local raid=button(list,root,"RAID","การโจมตี")
-                if not rewardPress(raid) then finish("Raid tab blocked");return end
+                local go=rows.Raid.go
+                if go and rewardPress(go) then
+                    req.goAt=now
+                    note("Win Krampus Raids • GO sent")
+                elseif not rewardPress(raid) then finish("Raid tab blocked");return end
                 e.lastProgress=progress;e.questRaid=true
                 req.quest=nil;req.tab=true;req.fromQuest=true
                 req.untilAt=now+20;req.nextAt=now+0.7
@@ -3932,7 +3946,8 @@ end
                 ui.mainAfter,solo.after=0,0
                 e.poll=0
             end
-            if e.transfer and (not e.quests or now>=e.transfer) then
+            if e.transfer and (not (e.quests or e.manual) or now>=e.transfer) then
+                e.manual=nil
                 if e.quests then
                     e.questAt=now+60
                     qnote("Raid still active • retry in 1 min")
@@ -3959,6 +3974,14 @@ end
             e.poll=now+0.45
             local inRaid=solo.raidTitle(state)
             local scanRaid=inRaid and due and not e.active and not e.once and not e.transfer
+            -- Pixelmas can mount an empty window during battle. Reserve the
+            -- gap before the next main raid, including for a manual check.
+            if scanRaid and ui.mainMode==3 and (e.quests or e.manual) then
+                e.transfer=now+150
+                e.paused=nil
+                qnote("Checking Pixelmas after current raid")
+                scanRaid=false
+            end
             if scanRaid then
                 if raidOutcome(hud.Parent or hud) then
                     note("Checking quests after raid results")
@@ -3999,6 +4022,8 @@ end
                 e.transfer=nil
                 e.questAt=0
                 due=true
+                solo.pending=ui.mainMode==3
+                solo.after=0
             end
             e.paused=nil
             if e.active then
@@ -4052,13 +4077,18 @@ end
                     end
                 end
             end
-            if title or close then return root,close,list end
+            -- The HUD shortcut also says PIXELMAS but has no window X.
+            if close or (title and root.Name=="PixelmasWindow") then return root,close,list end
         end
         function e.guard(req,screen,now)
             local root,x,list=pixelPanel(screen)
             if not root then
                 req.blankAt=nil
                 if not req.dismiss then return false end
+                if not req.event then
+                    req.hiddenAt=req.hiddenAt or now
+                    if now-req.hiddenAt<1 then return true end
+                end
                 local why=req.dismiss
                 req.dismiss,req.closeTry,req.closePoll=nil,nil,nil
                 if not req.event then
@@ -4078,6 +4108,7 @@ end
                 end
                 return true
             end
+            req.hiddenAt=nil
             if not req.dismiss then
                 if not req.event then
                     req.dismiss="Pixelmas blocking Play"
@@ -4094,9 +4125,21 @@ end
                     req.dismiss="Empty Pixelmas window"
                     req.retryPanel=not req.reopened and not req.waiting and not req.taken
                 end
-                note(req.dismiss.." • closing")
+                if req.event or now>=(e.noticeAt or 0) then
+                    note(req.dismiss.." • closing")
+                    e.noticeAt=now+10
+                end
             end
             if inputBusy(true) or now<(req.closePoll or 0) then return true end
+            if not req.event then
+                if now<(e.nextDismiss or 0) then return true end
+                if now>=(e.dismissReset or 0) then
+                    e.dismissReset=now+30
+                    e.dismissCount=0
+                end
+                e.dismissCount=e.dismissCount+1
+                e.nextDismiss=now+(e.dismissCount>=2 and 10 or 2)
+            end
             req.closeTry=(req.closeTry or 0)+1
             req.closePoll=now+(req.closeTry>=3 and 10 or 1.5)
             if not rewardPress(x) or req.closeTry>=3 then
@@ -4136,13 +4179,17 @@ end
             local panel=false
             for _,line in ipairs(list) do
                 local t=line.t:gsub("%s+"," "):gsub("[!]+$","")
-                if t=="PLAY SOLO" or t=="เล่นเดี่ยว" then
+                if t=="PLAY SOLO" or t=="เล่นเดี่ยว" or t=="START SOLO" or t=="SOLO RAID" then
                     local node=line.v.Parent
                     while node and node~=screen and node~=hud do
                         local sub=scanText(node)
-                        if has(sub,"KRAMPUS") then
+                        local boss,blizzard
+                        for _,v in ipairs(sub) do
+                            if v.t:find("KRAMPUS",1,true) and not goal(v.t) then boss=true end
+                            if v.t:find("BLIZZARD",1,true) then blizzard=true end
+                        end
+                        if boss and blizzard then
                             panel=true
-                            if not has(sub,"BLIZZARD") then waitFor("Select Blizzard in Pixelmas");return end
                             local b=soloButton(line.v,node)
                             if not b or (target and target~=b) then waitFor("Solo missing or ambiguous");return end
                             target=b
@@ -4154,7 +4201,7 @@ end
                     local node=line.v.Parent
                     while node and node~=screen and node~=hud do
                         local sub=scanText(node)
-                        if has(sub,"SHARDS") and has(sub,"QUESTS") then
+                        if (has(sub,"SHARDS") or has(sub,"RAID")) and has(sub,"QUESTS") then
                             panel=true
                             raidTab=button(sub,node,"RAID","การโจมตี")
                             break
@@ -4174,14 +4221,40 @@ end
                     waitFor("Solo sent • waiting for Raid HUD")
                 else waitFor("Solo disabled or covered") end
             elseif panel then
+                req.missingAt=nil
                 if not req.tab and raidTab then req.tab=rewardPress(raidTab) end
-                if req.tab and not req.tabRetryAt then req.tabRetryAt=now+3 end
-                if req.tabRetryAt and now>=req.tabRetryAt and not req.tabRetried and raidTab then
-                    req.tabRetried=rewardPress(raidTab)
-                    if req.tabRetried then note("Retrying Pixelmas RAID tab") end
+                -- A second tap on a selected tab can dismiss the game panel.
+                if req.goAt and now-req.goAt>=3 and raidTab and not req.tabRetried then
+                    for _,v in ipairs(list) do
+                        if goal(v.t)=="Raid" then
+                            req.tabRetried=true
+                            note(rewardPress(raidTab) and "GO unchanged • RAID tab sent" or "RAID tab blocked")
+                            break
+                        end
+                    end
+                end
+                if not req.reportAt then req.reportAt=now+4 end
+                if now>=req.reportAt then
+                    req.reportAt=math.huge
+                    local labels={}
+                    local root,_,entries=pixelPanel(screen)
+                    for _,entry in ipairs(entries or {}) do
+                        local label=entry.t
+                        if #labels<12 and (owner(entry.v,root) or label:find("KRAMPUS",1,true)
+                            or label:find("BLIZZARD",1,true)) then
+                            labels[#labels+1]=label:sub(1,48)
+                        end
+                    end
+                    log("Pixelmas | RAID controls • "..table.concat(labels," / "))
                 end
                 waitFor("Waiting for Krampus on RAID tab")
-            elseif req.opened then waitFor("Waiting for Pixelmas panel")
+            elseif req.opened or req.fromQuest then
+                req.missingAt=req.missingAt or now
+                if now-req.missingAt>=3 and not req.reopened and opener and rewardPress(opener) then
+                    req.reopened=true;req.opened=true;req.tab=nil;req.goAt=nil
+                    req.nextAt=now+1
+                    waitFor("Pixelmas disappeared • reopened once")
+                else waitFor("Waiting for Pixelmas panel") end
             elseif opener and rewardPress(opener) then
                 req.opened=true;waitFor("Opened Pixelmas")
             else waitFor("Pixelmas button missing or covered") end
@@ -4221,7 +4294,7 @@ end
         return true
     end
     function solo.queue(hud,now,busy)
-        if ui.event.transfer and ui.event.quests and now<ui.event.transfer then return end
+        if ui.event.transfer and now<ui.event.transfer then return end
         if ui.event.farmUntil and now<ui.event.farmUntil then return end
         if ui.event.active or ui.event.once or (ui.event.auto and not ui.event.blocked and now>=ui.event.after) then return end
         if ui.mainMode~=3 then return ui.mainQueue(hud,now,busy) end
