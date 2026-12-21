@@ -233,3 +233,55 @@ tick=tick+299;ui.syncVault(root);assert(#sentPatches==1)
 tick=tick+1;ui.syncVault(root);assert(#sentPatches==2)
 for _,k in ipairs({"lt","lg","lp","lb"}) do assert(sentPatches[2]:find("accounts/__"..k.."__42",1,true),k) end
 print("PASS Firebase PATCH fixtures at 0s and 300s only")
+local function flush()
+ tick=tick+1
+ ui.syncVault(root)
+end
+local function assertMode(expect,boss)
+ local patch=sentPatches[#sentPatches]
+ assert(patch:find('accounts/__pm__42',1,true))
+ local plain=patch:gsub('\\','')
+ assert(plain:find('"mode":"'..expect..'"',1,true) and plain:find('"boss":"'..boss..'"',1,true),plain:sub(-340))
+ assert(not plain:find("password") and not plain:find("Boss Rush"))
+end
+assertMode("OFF","Arsenal Horror")
+ui.solo.bosses[3].control.Activated:Fire()
+ui.chooseMain(3)
+flush();assertMode("Raid","Twin Devils")
+assert(#sentPatches==3 and not sentPatches[3]:find("__lg__"))
+ui.rush.phase=2;ui.rush.on=true;flush()
+ui.rush.phase=0;ui.rush.gameDue=1800008000;flush()
+assert(#sentPatches==3)
+ui.solo.bosses[2].control.Activated:Fire();flush()
+assertMode("Raid","Siege Golem")
+ui.solo.diff.Activated:Fire();flush()
+assert(sentPatches[#sentPatches]:find("NORMAL"))
+ui.story.set("2-5");ui.chooseMain(1);flush()
+assertMode("Story","Siege Golem")
+assert(sentPatches[#sentPatches]:find("2%-5"))
+local function restart(user)
+ local other=preferencesFixture(files,user)
+ return assert(load(read('Games/AnimePixelLegends.lua').."\nreturn ui","@Games/AnimePixelLegends.lua","t",other.env))()
+end
+local restored=restart(42)
+assert(restored.mainMode==1 and restored.story.value=="2-5" and restored.solo.index==2 and restored.solo.difficulty==1)
+assert(restart(43).mainMode==0)
+ui.chooseMain(2);flush();assertMode("Infinity","Siege Golem")
+ui.chooseMain(0);flush();assertMode("OFF","Siege Golem")
+assert(#sentPatches==8)
+ui.chooseMain(0);flush();assert(#sentPatches==8)
+print("PASS mode selection, boss switch, difficulty, Rush, OFF, rejoin, account isolation")
+-- The old database may reject a new extension. Retry only the original payload.
+local calls=0
+f.env.request=function(req)
+ if req.Method=="PATCH" then
+  calls=calls+1
+  if req.Body:find("__pm__",1,true) then return {StatusCode=403} end
+  assert(req.Body:find("accounts/TestPlayer/seen",1,true))
+ end
+ return {StatusCode=200,Body="test"}
+end
+tick=tick+300;ui.syncVault(root)
+assert(calls==2)
+flush();assert(calls==2)
+print("PASS original inventory delivery when settings path rejected")
