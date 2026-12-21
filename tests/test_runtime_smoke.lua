@@ -134,7 +134,7 @@ local function fixture(options)
     end
     return f
 end
-local function check(name,fn) fn();tests=tests+1;print('PASS '..name) end
+local function check(name,fn) fn();tests=tests+1;print("PASS "..name) end
 check('full egg script constructs every tab and starts all automation OFF',function()
     local f=fixture();f:run();local gui=assert(f.pg:FindFirstChild('EggDiagnostics'))
     assert(gui.Enabled and gui.DisplayOrder==1000)
@@ -287,6 +287,10 @@ local function summonFixture()
         end
         assert(self.worker)
         if not self.hub or self.useDefaults then return end
+        -- These legacy fixtures do not provide Guild, World Boss or Pixelmas menus.
+        for _,obj in ipairs(self.pg:GetDescendants()) do
+            if obj.ClassName=="TextButton" and (obj.Text:match("^AUTO GUILD BOSS +ON$") or obj.Text:match("^AUTO CLAIM QUESTS +ON$") or obj.Text:match("^AUTO BOARD +ON$") or obj.Text:match("^AUTO WORLD BOSS +ON$") or obj.Text:match("^AUTO QUESTS +ON$") or obj.Text:match("^AUTO CLAIM +ON$")) then obj.Activated:Fire() end
+        end
         if not self.keepRush then self:button('AUTO RUSH   ON').Activated:Fire() end
         if not self.rewards or self.codesOnly then self:button('AUTO REWARDS   ON').Activated:Fire() end
         if not self.kitchen or self.freshKitchen then
@@ -328,7 +332,7 @@ check('Stale APL build recovery, repeated stale='..tostring(stale),function()
     if stale then
         assert(current==old and f:loaderStatus():find('Old APL file',1,true),f:loaderStatus())
     else
-        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.24',f:loaderStatus())
+        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.57',f:loaderStatus())
     end
 end)
 end
@@ -825,7 +829,7 @@ check('Food cooldown can shorten a running timer and survives reload',function()
     f:button('AUTO CRAFT   OFF').Activated:Fire()
     f:advance(120)
     local box=f.hub:FindFirstChild('AutoSummon'):FindFirstChild('FoodPage'):FindFirstChild('FoodMinutes')
-    assert(box.Text=='60')
+    assert(box.Text=='300')
     f.epoch=f.epoch+100
     box.Text='5'
     box.FocusLost:Fire()
@@ -1338,7 +1342,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.24 ready'))
+    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.57 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1387,7 +1391,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.24 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.57 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
