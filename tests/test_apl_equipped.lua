@@ -1,0 +1,287 @@
+-- Run from repository root with Lua 5.4. No network, game or credentials required.
+local function read(path) local f=assert(io.open(path));local s=f:read('*a');f:close();return s end
+local function fixture(options)
+    options=options or {}
+    local signals,objects,tasks={},{},{}
+    local function signal()
+        local s={handlers={}};signals[#signals+1]=s
+        function s:Connect(fn)
+            local c={Connected=true,fn=fn};function c:Disconnect() self.Connected=false end
+            self.handlers[#self.handlers+1]=c;return c
+        end
+        function s:Fire(...) for _,c in ipairs(self.handlers) do if c.Connected then c.fn(...) end end end
+        return s
+    end
+    local function object(class,name)
+        local props={ClassName=class,Name=name or class,Visible=true,Enabled=true,Active=true,Interactable=true,Text='',children={},signals={},attrs={}}
+        local obj={}
+        local methods={}
+        function methods:IsA(kind)
+            local button = class == 'TextButton' or class == 'ImageButton'
+            return kind == props.ClassName or kind == 'GuiButton' and button
+                or kind == 'GuiObject' and (button or class == 'Frame' or class == 'TextLabel' or class == 'TextBox')
+                or kind == 'LayerCollector' and class == 'ScreenGui'
+        end
+        function methods:GetChildren() local r={};for _,c in ipairs(props.children) do r[#r+1]=c end;return r end
+        function methods:GetDescendants() local r={};local function visit(n) for _,c in ipairs(n:GetChildren()) do r[#r+1]=c;visit(c) end end;visit(self);return r end
+        function methods:FindFirstChild(n) for _,c in ipairs(props.children) do if c.Name==n then return c end end end
+        function methods:WaitForChild(n) return self:FindFirstChild(n) end
+        function methods:FindFirstChildOfClass(n) if props.failClassLookup then error('mock character lookup fault') end;for _,c in ipairs(props.children) do if c:IsA(n) then return c end end end
+        function methods:GetAttributes() return props.attrs end
+        function methods:GetAttribute(n) return props.attrs[n] end
+        function methods:SetAttribute(n, value) props.attrs[n] = value end
+        function methods:GetFullName() return props.Parent and props.Parent:GetFullName()..'.'..props.Name or props.Name end
+        function methods:IsDescendantOf(n) local p=props.Parent;while p do if p==n then return true end;p=p.Parent end;return false end
+        function methods:GetPropertyChangedSignal(n) props.signals[n]=props.signals[n] or signal();return props.signals[n] end
+        function methods:CaptureFocus() end
+        function methods:Destroy()
+            if props.signals.Destroying then props.signals.Destroying:Fire() end
+            for _,c in ipairs(self:GetChildren()) do c:Destroy() end
+            self.Parent=nil;props.destroyed=true
+            for _,s in pairs(props.signals) do for _,c in ipairs(s.handlers) do c:Disconnect() end end
+        end
+        setmetatable(obj,{__index=function(_,k)
+            if methods[k] then return methods[k] end
+            if k=='Focused' or k=='FocusLost' or k=='Activated' or k=='MouseButton1Click' or k=='InputBegan' or k=='InputChanged' or k=='InputEnded' or k=='Destroying' or k=='AncestryChanged' or k=='CharacterAdded' or k=='DescendantAdded' or k=='DescendantRemoving' or k=='PromptShown' then props.signals[k]=props.signals[k] or signal();return props.signals[k] end
+            return props[k]
+        end,__newindex=function(_,k,v)
+            if k=='Text' and props.failWrite then error('mock UI write fault') end
+            if k=='Scale' then assert(v>0,'UIScale must stay positive') end
+            if k=='Parent' then
+                if props.Parent then for i,c in ipairs(props.Parent.children) do if c==obj then table.remove(props.Parent.children,i);break end end end
+                props.Parent=v;if v then v.children[#v.children+1]=obj end
+                if props.signals.AncestryChanged then props.signals.AncestryChanged:Fire(obj,v) end
+            else props[k]=v end
+        end})
+        objects[#objects+1]=obj;return obj
+    end
+    local pg=object('PlayerGui','PlayerGui');local player=object('Player','TestPlayer');pg.Parent=player
+    player.Name='TestPlayer';player.UserId=42
+    local backpack=object('Backpack','Backpack');backpack.Parent=player
+    player.Character=object('Model','TestPlayer')
+    local workspace=object('Workspace','Workspace')
+    workspace.CurrentCamera=object('Camera','Camera');workspace.CurrentCamera.ViewportSize={X=options.width or 1920,Y=options.height or 1080}
+    local ui=object('UserInputService');function ui:GetFocusedTextBox() return nil end
+    local storage=object('ReplicatedStorage','ReplicatedStorage')
+    local http={GenerateGUID=function() return 'test-nonce' end,JSONDecode=function() return options.malformed and {object=123} or {object={sha=string.rep('a',40)}} end}
+    function http:JSONEncode(value) self.lastPayload=value;return 'mock json' end
+    local services={Players={LocalPlayer=player},HttpService=http,UserInputService=ui,TweenService={},PathfindingService={},ProximityPromptService=object('ProximityPromptService'),ReplicatedStorage=storage}
+    local game={PlaceId=options.placeId or 107778070777162,IsLoaded=function() return true end,GetService=function(_,n) return assert(services[n],n) end}
+    local env=setmetatable({workspace=workspace,game=game,typeof=type,Instance={new=function(c) return object(c) end},
+        task={spawn=function(fn,...) tasks[#tasks+1]={fn=fn,args={...}} end,delay=function(_,fn) tasks[#tasks+1]={fn=fn,args={}} end,defer=function(fn) tasks[#tasks+1]={fn=fn,args={}} end,wait=function() error('Background workers are not run by this startup test') end},
+        Color3={fromRGB=function(...) return {...} end,new=function(...) return {...} end},ColorSequence={new=function(...) return {...} end},
+        UDim={new=function(...) return {...} end},UDim2={fromOffset=function(x,y) return {X=x,Y=y} end,fromScale=function(x,y) return {X=x,Y=y} end,new=function() return {} end},
+        Vector2={new=function(x,y) return {X=x,Y=y} end},Enum=setmetatable({},{__index=function(t,k) local v=setmetatable({},{__index=function(_,n) return k..'.'..n end});rawset(t,k,v);return v end}),
+        print=function() end,warn=function() end},{__index=_G})
+    env._G=env;env.getgenv=function() return env end;env.loadstring=function(s,n) return load(s,n,'t',env) end
+    local f={env=env,pg=pg,ui=ui,tasks=tasks,objects=objects,player=player,http=http,services=services}
+    return f
+end
+local function summonFixture()
+    local f = fixture({placeId = 127888232241302})
+    local function make(kind, name, parent, text)
+        local obj = f.env.Instance.new(kind)
+        obj.Name, obj.Parent, obj.Text = name, parent, text or ''
+        return obj
+    end
+    local hud = make('Frame', 'HUD', make('ScreenGui', 'RollBrawl', f.pg))
+    f.makeFood=make
+    f.services.GuiService = {GetGuiInset = function() return {X=0,Y=58} end}
+    return f
+end
+local function preferencesFixture(files, user)
+    local f = summonFixture()
+    f.player.UserId = user or 42
+    f.env.readfile = function(path) return assert(files[path], 'missing file') end
+    f.env.writefile = function(path, value) files[path] = value end
+    return f
+end
+local files={}
+local f=preferencesFixture(files)
+local ui=assert(load((read('Games/AnimePixelLegends.lua'):gsub("    local function sampleGear%(hud%)","    ui.readBag=readGear;ui.debugLoad=loadout;local function sampleGear(hud)")).."\nreturn ui","@Games/AnimePixelLegends.lua","t",f.env))()
+local m,b=f.makeFood,f.foodButton
+local screen=f.pg:FindFirstChild('RollBrawl')
+local hud=screen:FindFirstChild('HUD')
+
+local d=ui.debugLoad
+local http=f.env.game:GetService("HttpService")
+local sent={}
+function http:JSONEncode(v)
+ if v.account then sent[#sent+1]=v end
+ return tostring(v)
+end
+local function obj(parent,k,attrs)
+ local v=m("Frame",k,parent)
+ for k,a in pairs(attrs or {}) do v:SetAttribute(k,a) end
+ return v
+end
+local h=obj(obj(hud,"TeamSlots"),"Hero1",{HeroName="Alpha",HeroUID="h1",Level=20,AssetId="123",ATK=200})
+local w=obj(h,"Weapon",{GearName="W",Grade="A",QualityPercent=80,Enhancement=4,AssetId="456"})
+local bag=obj(hud,"Bag")
+obj(bag,"Armor",{GearName="Never"})
+obj(h,"Gloves",{Empty=true})
+obj(obj(hud,"EquippedPets"),"Pet1",{PetName="Test",EquippedSlot=1,EquippedHeroUID="h1"})
+obj(obj(hud,"EquippedBeasts"),"Beast2",{BeastName="Beast B",Level=10})
+obj(hud,"PetCard",{PetName="Never",Equipped=false})
+d.scan(hud,true)
+assert(not d.warn and d.dirty.lt and d.dirty.lg and d.dirty.lp and d.dirty.lb)
+local team=sent[3].rows
+assert(team[1].name=="Alpha" and team[1].stats.ATK==200 and team[1].slot==1)
+assert(#sent[4].rows==2 and sent[4].rows[1].owner=="h1" and sent[4].rows[2].level==4 and sent[4].rows[1].empty)
+assert(#sent[1].rows==1 and #sent[2].rows==1)
+local old=d.dirty.lt
+h.Visible=false;d.scan(hud,true);assert(d.dirty.lt==old)
+h.Visible=true;h:SetAttribute("HeroUID","h2");d.scan(hud,true);assert(d.dirty.lt~=old)
+local function serial(t)
+ if type(t)=="string" then return string.format("%q",t) end
+ if type(t)~="table" then return tostring(t) end
+ local out={}
+ if #t>0 then for i,v in ipairs(t) do out[i]=serial(v) end; return "["..table.concat(out,",").."]" end
+ for k,v in pairs(t) do out[#out+1]=serial(k)..":"..serial(v) end
+ table.sort(out);return "{"..table.concat(out,",").."}"
+end
+function http:JSONEncode(t) return serial(t) end
+local root=obj(hud,"HeroesWindow")
+local hero=obj(obj(root,"TeamSlots"),"Hero2",{HeroName="FINAL MOON FANG",Level=80,HeroUID="hero"})
+local icon=m("ImageLabel","FighterImage",hero)
+icon.Image="rbxassetid://123";icon.ImageRectOffset={X=30,Y=60};icon.ImageRectSize={X=48,Y=48}
+local rare=m("TextLabel","RarityLabel",hero);rare.Text="MYTHIC"
+local g={"Weapon","Gloves","Armor","Accessory"}
+for i,k in ipairs(g) do obj(hero,k,{GearName=({"Fused Devil Scythe","Twin Devil Claws","Twin Devil Mantle","Twin Soul Pendant"})[i],Grade="S",QualityPercent=91,Enhancement=3}) end
+for i,k in ipairs({"Pet","Beast"}) do
+ local pet=obj(obj(root,"Equipped"..k.."s"),k.."1",{DisplayName=k.." Test",Level=10,Rarity="Rare"})
+ local pic=m("ImageLabel",k.."Image",pet);pic.Image="rbxassetid://"..(100+i)
+end
+d.scan(root,false)
+assert(d.cache.lt[1].slot==2 and d.cache.lt[1].rarity=="MYTHIC" and d.cache.lt[1].rect[2]==60)
+assert(#d.cache.lg==4 and d.cache.lg[4].owner=="hero")
+assert(d.cache.lp[1].icon=="101" and d.cache.lb[1].icon=="102" and d.cache.lb[1].name=="Beast Test")
+d.worn({[{icon="222:0:0",kind="Weapon",item="X"}]="NoSuchHero"})
+assert(#d.cache.lg==4)
+d.worn({[{icon="222:0:0",kind="Weapon",item="X"}]="FINAL MOON FANG"})
+assert(d.cache.lg[1].icon=="222" and d.cache.lg[1].ownerSlot==2)
+local bagPanel=obj(screen,"Inventory")
+m("TextLabel","Header",bagPanel,"BAG 2/100")
+m("TextLabel","Tab",bagPanel,"GEAR")
+local faces,tiles={},{}
+for i=1,2 do
+ local tile=obj(bagPanel,"Gear",{GearType="Weapon"})
+ tiles[i]=tile
+ tile.AbsoluteSize={X=100,Y=100};tile.AbsolutePosition={X=0,Y=0}
+ local pct=m("TextLabel","Quality",tile,(76-i).."%")
+ pct.AbsoluteSize={X=25,Y=12}
+ m("TextLabel","Grade",tile,"A")
+ m("TextLabel","Upgrade",tile,"+5")
+ local art=m("ImageLabel","GearIcon",tile)
+ art.Image="rbxassetid://"..(600+i);art.AbsoluteSize={X=78,Y=78};art.AbsolutePosition={X=10,Y=10}
+ local p=m("ImageLabel","Portrait",tile)
+ p.Image="https://www.roblox.com/asset/?id=123";p.AbsolutePosition={X=1,Y=65};p.AbsoluteSize={X=25,Y=25}
+ p.ImageRectOffset={X=30,Y=60};p.ImageRectSize={X=48,Y=48};faces[i]=p
+end
+local function join()
+ d.observed.lg=nil
+ local value,_,n,worn=ui.readBag(bagPanel.Parent,bagPanel.Parent:GetDescendants())
+ assert(n==2 and value:find("123:30:60",1,true))
+ d.worn(worn)
+ return d.cache.lg
+end
+local r=join()
+assert(#r==2 and r[1].rank=="A" and r[2].pct==74 and r[1].level==5 and r[1].owner=="hero")
+faces[1].ImageRectOffset.X=31
+assert(#join()==1)
+tiles[2]:SetAttribute("EquippedByUID","wrong")
+assert(#join()==0 and d.dirty.lg:find('"rows":[]',1,true))
+tiles[2]:SetAttribute("EquippedByUID","hero")
+assert(#join()==1)
+tiles[2]:SetAttribute("Equipped",false)
+assert(#join()==0)
+tiles[2]:SetAttribute("Equipped",true)
+tiles[2]:SetAttribute("EquippedByUID",nil)
+d.cache.lt[2]={name="Other",uid="other",icon="123",rect={30,60,48,48},slot=3}
+assert(#join()==0)
+d.cache.lt[2]=nil
+local extra=obj(screen,"Heroes")
+local profile=obj(extra,"Profile",{HeroUID="hero",HeroName="FINAL MOON FANG",Level=80,Rarity="Secret"})
+local picture=m("ImageLabel","HeroIcon",profile)
+picture.Image="rbxassetid://789"
+d.cache.lt[1].icon=nil;d.cache.lt[1].rarity=nil
+d.scan(extra,false)
+assert(d.cache.lt[1].icon=="789" and d.cache.lt[1].rarity=="Secret")
+print("PASS full bag, atlas, owner conflicts, unequipped, duplicate portrait, two weapons, UID enrichment")
+local tick=1000
+f.env.os={clock=function()return tick end,time=function()return 1800000000+tick end}
+function http:JSONDecode(x)
+ if x=="fixture" then return {v=1,url="https://fixture.firebaseio.com",password=string.rep("a",64),webKey=string.rep("b",20)} end
+ return {idToken="test"}
+end
+function http:UrlEncode(x)return x end
+local sentPatches={}
+f.env.request=function(req)
+ if req.Method=="PATCH" then
+  sentPatches[#sentPatches+1]=req.Body
+  return {StatusCode=200}
+ end
+ return {StatusCode=200,Body="test"}
+end
+ui.vault.Text="fixture";ui.vault.FocusLost:Fire()
+f.env.task.spawn=function(fn)fn()end
+h.Visible=false
+ui.itemMinutes=0
+ui.syncVault(root)
+assert(#sentPatches==1)
+tick=tick+299;ui.syncVault(root);assert(#sentPatches==1)
+tick=tick+1;ui.syncVault(root);assert(#sentPatches==2)
+for _,k in ipairs({"lt","lg","lp","lb"}) do assert(sentPatches[2]:find("accounts/__"..k.."__42",1,true),k) end
+print("PASS Firebase PATCH fixtures at 0s and 300s only")
+local function flush()
+ tick=tick+1
+ ui.syncVault(root)
+end
+local function assertMode(expect,boss)
+ local patch=sentPatches[#sentPatches]
+ assert(patch:find('accounts/__pm__42',1,true))
+ local plain=patch:gsub('\\','')
+ assert(plain:find('"mode":"'..expect..'"',1,true) and plain:find('"boss":"'..boss..'"',1,true),plain:sub(-340))
+ assert(not plain:find("password") and not plain:find("Boss Rush"))
+end
+assertMode("OFF","Arsenal Horror")
+ui.solo.bosses[3].control.Activated:Fire()
+ui.chooseMain(3)
+flush();assertMode("Raid","Twin Devils")
+assert(#sentPatches==3 and not sentPatches[3]:find("__lg__"))
+ui.rush.phase=2;ui.rush.on=true;flush()
+ui.rush.phase=0;ui.rush.gameDue=1800008000;flush()
+assert(#sentPatches==3)
+ui.solo.bosses[2].control.Activated:Fire();flush()
+assertMode("Raid","Siege Golem")
+ui.solo.diff.Activated:Fire();flush()
+assert(sentPatches[#sentPatches]:find("NORMAL"))
+ui.story.set("2-5");ui.chooseMain(1);flush()
+assertMode("Story","Siege Golem")
+assert(sentPatches[#sentPatches]:find("2%-5"))
+local function restart(user)
+ local other=preferencesFixture(files,user)
+ return assert(load(read('Games/AnimePixelLegends.lua').."\nreturn ui","@Games/AnimePixelLegends.lua","t",other.env))()
+end
+local restored=restart(42)
+assert(restored.mainMode==1 and restored.story.value=="2-5" and restored.solo.index==2 and restored.solo.difficulty==1)
+assert(restart(43).mainMode==0)
+ui.chooseMain(2);flush();assertMode("Infinity","Siege Golem")
+ui.chooseMain(0);flush();assertMode("OFF","Siege Golem")
+assert(#sentPatches==8)
+ui.chooseMain(0);flush();assert(#sentPatches==8)
+print("PASS mode selection, boss switch, difficulty, Rush, OFF, rejoin, account isolation")
+-- The old database may reject a new extension. Retry only the original payload.
+local calls=0
+f.env.request=function(req)
+ if req.Method=="PATCH" then
+  calls=calls+1
+  if req.Body:find("__pm__",1,true) then return {StatusCode=403} end
+  assert(req.Body:find("accounts/TestPlayer/seen",1,true))
+ end
+ return {StatusCode=200,Body="test"}
+end
+tick=tick+300;ui.syncVault(root)
+assert(calls==2)
+flush();assert(calls==2)
+print("PASS original inventory delivery when settings path rejected")
