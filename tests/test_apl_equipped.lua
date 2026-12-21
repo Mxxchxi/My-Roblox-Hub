@@ -116,10 +116,10 @@ local function obj(parent,k,attrs)
  return v
 end
 local h=obj(obj(hud,"TeamSlots"),"Hero1",{HeroName="Alpha",HeroUID="h1",Level=20,AssetId="123",ATK=200})
-local w=obj(h,"Weapon",{GearName="W",Grade="A",QualityPercent=80,Enhancement=4,AssetId="456"})
+local w=obj(h,"Weapon",{GearSlot=3,GearName="W",Grade="A",QualityPercent=80,Enhancement=4,AssetId="456"})
 local bag=obj(hud,"Bag")
 obj(bag,"Armor",{GearName="Never"})
-obj(h,"Gloves",{Empty=true})
+obj(h,"Gloves",{GearSlot=1,Empty=true})
 obj(obj(hud,"EquippedPets"),"Pet1",{PetName="Test",EquippedSlot=1,EquippedHeroUID="h1"})
 obj(obj(hud,"EquippedBeasts"),"Beast2",{BeastName="Beast B",Level=10})
 obj(hud,"PetCard",{PetName="Never",Equipped=false})
@@ -146,8 +146,8 @@ local hero=obj(obj(root,"TeamSlots"),"Hero2",{HeroName="FINAL MOON FANG",Level=8
 local icon=m("ImageLabel","FighterImage",hero)
 icon.Image="rbxassetid://123";icon.ImageRectOffset={X=30,Y=60};icon.ImageRectSize={X=48,Y=48}
 local rare=m("TextLabel","RarityLabel",hero);rare.Text="MYTHIC"
-local g={"Weapon","Gloves","Armor","Accessory"}
-for i,k in ipairs(g) do obj(hero,k,{GearName=({"Fused Devil Scythe","Twin Devil Claws","Twin Devil Mantle","Twin Soul Pendant"})[i],Grade="S",QualityPercent=91,Enhancement=3}) end
+local g={"Weapon","Weapon","GearSlot4","Accessory"}
+for i,k in ipairs(g) do obj(hero,k,{GearSlot=({3,1,4,2})[i],GearName=({"Fused Devil Scythe","Twin Devil Claws","Twin Devil Mantle","Twin Soul Pendant"})[i],Grade="S",QualityPercent=91,Enhancement=3}) end
 for i,k in ipairs({"Pet","Beast"}) do
  local pet=obj(obj(root,"Equipped"..k.."s"),k.."1",{DisplayName=k.." Test",Level=10,Rarity="Rare"})
  local pic=m("ImageLabel",k.."Image",pet);pic.Image="rbxassetid://"..(100+i)
@@ -159,13 +159,14 @@ assert(d.cache.lp[1].icon=="101" and d.cache.lb[1].icon=="102" and d.cache.lb[1]
 d.worn({[{icon="222:0:0",kind="Weapon",item="X"}]="NoSuchHero"})
 assert(#d.cache.lg==4)
 d.worn({[{icon="222:0:0",kind="Weapon",item="X"}]="FINAL MOON FANG"})
-assert(d.cache.lg[1].icon=="222" and d.cache.lg[1].ownerSlot==2)
+assert(#d.cache.lg==4 and d.cache.lg[1].icon~="222","missing slot must not replace gear")
+assert(d.cache.lg[1].ownerSlot==2)
 local bagPanel=obj(screen,"Inventory")
 m("TextLabel","Header",bagPanel,"BAG 2/100")
 m("TextLabel","Tab",bagPanel,"GEAR")
 local faces,tiles={},{}
 for i=1,2 do
- local tile=obj(bagPanel,"Gear",{GearType="Weapon"})
+ local tile=obj(bagPanel,"Gear",{GearType="Weapon",GearSlot=5-i,SlotIndex=i})
  tiles[i]=tile
  tile.AbsoluteSize={X=100,Y=100};tile.AbsolutePosition={X=0,Y=0}
  local pct=m("TextLabel","Quality",tile,(76-i).."%")
@@ -186,20 +187,40 @@ local function join()
  return d.cache.lg
 end
 local r=join()
-assert(#r==2 and r[1].rank=="A" and r[2].pct==74 and r[1].level==5 and r[1].owner=="hero")
+assert(r[1].gearSlot==4 and r[2].gearSlot==3 and r[1].rank=="A" and r[2].pct==74 and r[1].level==5 and r[1].owner=="hero")
+local function fresh()
+ d.cache.lg=nil;d.dirty.lg=nil;d.last.lg=nil
+ return join() or {}
+end
 faces[1].ImageRectOffset.X=31
-assert(#join()==1)
+assert(#fresh()==1)
 tiles[2]:SetAttribute("EquippedByUID","wrong")
-assert(#join()==0 and d.dirty.lg:find('"rows":[]',1,true))
+local old=d.cache.lg
+assert(join()==old and not d.observed.lg)
+assert(#fresh()==0)
 tiles[2]:SetAttribute("EquippedByUID","hero")
-assert(#join()==1)
+assert(#fresh()==1)
 tiles[2]:SetAttribute("Equipped",false)
-assert(#join()==0)
+assert(#fresh()==0)
 tiles[2]:SetAttribute("Equipped",true)
 tiles[2]:SetAttribute("EquippedByUID",nil)
 d.cache.lt[2]={name="Other",uid="other",icon="123",rect={30,60,48,48},slot=3}
-assert(#join()==0)
+assert(#fresh()==0)
 d.cache.lt[2]=nil
+tiles[2]:SetAttribute("GearSlot",nil)
+assert(#fresh()==0,"bag SlotIndex cannot be used")
+tiles[2]:SetAttribute("GearSlot",5)
+assert(#fresh()==0,"out of range")
+tiles[2]:SetAttribute("GearSlot",2)
+tiles[2]:SetAttribute("EquippedByUID","hero")
+d.cache.lt[1].icon=nil;d.cache.lt[1].rect=nil
+assert(#fresh()==1 and d.cache.lt[1].icon=="123" and d.cache.lt[1].rect[2]==60)
+tiles[2]:SetAttribute("EquipmentSlot",4)
+assert(#fresh()==0,"conflicting slot attributes")
+tiles[2]:SetAttribute("EquipmentSlot",nil)
+tiles[1]:SetAttribute("GearSlot",2)
+faces[1].ImageRectOffset.X=30
+assert(#fresh()==0,"two items cannot occupy one slot")
 local extra=obj(screen,"Heroes")
 local profile=obj(extra,"Profile",{HeroUID="hero",HeroName="FINAL MOON FANG",Level=80,Rarity="Secret"})
 local picture=m("ImageLabel","HeroIcon",profile)
