@@ -640,7 +640,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.53"
+    title.Text = "APL   /   V7.9.54"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -984,7 +984,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.53 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.54 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1897,7 +1897,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.53")
+gui:SetAttribute("APLVersion","7.9.54")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -2596,12 +2596,225 @@ do
             drops.warned=true;log("Vault | Drop checkpoint unavailable")
         end
     end
+    -- Read only visible combat/team slots and explicit equipped relationships.
+    -- No selection changes, remotes, or inventory navigation.
+    local loadout={dirty={},last={},next=0}
+    do
+        local types={weapon="Weapon",gloves="Gloves",armor="Armor",accessory="Accessory"}
+        local function tag(v) return v.Name:lower():gsub("[^a-z0-9]","") end
+        local function attr(v,...)
+            for i=1,select("#",...) do
+                local k=select(i,...)
+                local x=v:GetAttribute(k)
+                if x~=nil and x~="" then return x end
+            end
+            return nil
+        end
+        local function text(v)
+            local s=visibleText(v)
+            if s then return (s:gsub("<.->",""):gsub("%s+"," "):match("^%s*(.-)%s*$")) end
+        end
+        local function slot(n)
+            n=tonumber(n)
+            if n and n%1==0 and n>0 and n<=20 then return n end
+        end
+        local function asset(s)
+            return s and tostring(s):match("^rbxassetid://(%d+)$") or s and tostring(s):match("^(%d+)$")
+        end
+        local function uid(s)
+            if s and s~=0 and s~="0" then return tostring(s) end
+        end
+        local function gearKind(v)
+            local name=attr(v,"GearType","EquipmentType","SlotType") or v.Name
+            return types[tostring(name):lower():gsub("[^a-z]",""):gsub("^equipped",""):gsub("slot$","")]
+        end
+        local stats={atk="ATK",attack="ATK",defense="DEF",def="DEF",hp="HP",maxhp="Max HP",speed="Speed",power="Power",special="Special",crit="Crit"}
+        local function describe(v,kind)
+            local gear=types[kind:lower()]
+            local name=attr(v,kind.."Name",gear and "GearName" or "DisplayName",gear and "ItemName" or kind=="Hero" and "FighterName" or "AnimalName")
+            local r={kind=kind,name=cleanName(name),icon=asset(attr(v,"AssetId","ImageId","IconId")),
+                rarity=cleanName(attr(v,"Rarity","GearRarity")),level=tonumber(attr(v,gear and "Enhancement" or "Level","Level")),stats={}}
+            if gear then r.rank=attr(v,"Grade","Rank");r.pct=tonumber(attr(v,"QualityPercent","QualityPct")) end
+            local nodes=v:GetDescendants()
+            table.insert(nodes,1,v)
+            local best,possible=0,nil
+            for _,n in ipairs(nodes) do
+                local p=n
+                while p and p~=v and not gearKind(p) and tag(p)~="equipment" and tag(p)~="gear" do p=p.Parent end
+                if p==v and isVisible(n) then
+                    local k,t=tag(n),text(n)
+                    if t and #t<=120 then
+                        local u=t:upper()
+                        if k=="name" or k=="namelabel" or k==kind:lower().."name" or kind=="Hero" and k=="fightername"
+                            or gear and (k=="gearname" or k=="itemname") then r.name=r.name or cleanName(t) end
+                        if k=="rarity" or k=="gearrarity" then r.rarity=r.rarity or cleanName(t) end
+                        if gear then
+                            r.rank=r.rank or u:match("^([A-S]%+?)$")
+                            r.pct=r.pct or tonumber(u:match("^(%d+)%s*%%$"))
+                            r.level=r.level or tonumber(u:match("^%+(%d+)$"))
+                        else
+                            r.level=r.level or tonumber(u:match("^LV%.?%s*(%d+)$") or u:match("^LEVEL%s*(%d+)$") or ((k=="level" or k=="lv") and u:match("^(%d+)$") or nil))
+                        end
+                        if kind=="Hero" and k=="label" and u:match("^[A-Z][A-Z '%-]+$") and u~="READY" and u~="AUTO" and not stats[k] then
+                            if possible==nil then possible=t elseif possible~=t then possible=false end
+                        end
+                        if stats[k] then r.stats[stats[k]]=t end
+                        if kind=="Hero" and u:match("^[%d,.KM]+%s*/%s*[%d,.KM]+$") then r.stats.HP=t end
+                    end
+                    local image=imageKey(n)
+                    if image and image:match(":0:0$") and n.ImageRectSize.X==0 and n.ImageRectSize.Y==0 and
+                        (k=="icon" or k=="portrait" or k=="face" or k=="art" or k=="image" or k=="gearicon" or k=="itemicon" or k==kind:lower().."icon" or k=="fightericon" or k=="heroportrait" or n==v) then
+                        local size=n.AbsoluteSize.X
+                        if size>best then best=size;r.icon=image:match("^%d+") end
+                    end
+                end
+            end
+            for _,k in ipairs({"ATK","HP","MaxHP","Defense","Speed","Power","Special","Crit"}) do
+                local val=attr(v,k)
+                if type(val)=="number" then r.stats[stats[k:lower()]]=val end
+            end
+            if kind=="Hero" and not r.name and possible then r.name=cleanName(possible) end
+            if gear then r.name=r.name or learned[(r.icon or "")..":0:0"] or nil end
+            return r
+        end
+        local function stage(part,rows)
+            if part=="lt" and loadout.size and #rows<loadout.size then
+                if loadout.shrink~=#rows then loadout.shrink=#rows;return end
+            end
+            if part=="lt" then loadout.size=#rows;loadout.shrink=nil end
+            local http=game:GetService("HttpService")
+            local body=http:JSONEncode(rows)
+            if #body>30000 or body==loadout.last[part] then return end
+            local payload=http:JSONEncode({account=player.Name,at=os.time(),rows=rows})
+            if #payload<=31000 then loadout.last[part]=body;loadout.dirty[part]=payload end
+        end
+        local function collect(root,hud)
+            local team,ids,cards,linked={}, {}, {}, {}
+            local pets={Pet={},Beast={}}
+            local empty,bad={},{}
+            local nodes=root:GetDescendants()
+            for _,v in ipairs(nodes) do
+                if v:IsA("GuiObject") and isVisible(v) then
+                    local k,parent=tag(v),tag(v.Parent)
+                    local t=hud and text(v)
+                    local card=v
+                    local n=slot(attr(v,"TeamSlot","EquippedTeamSlot"))
+                    local teamRow=parent=="equippedteam" or parent=="teamslots" or parent=="activefighters" or parent=="equippedheroes"
+                    if t and t:upper():match("^[%d,.KM]+%s*/%s*[%d,.KM]+$") then
+                        -- A HUD fighter card must also contain a level and name.
+                        for i=1,4 do
+                            card=card.Parent
+                            if not card or card==root then break end
+                            local w=card.AbsoluteSize.X
+                            if w>0 and w<root.AbsoluteSize.X*.4 then
+                                local r=describe(card,"Hero")
+                                if r.level and r.name and r.stats.HP then
+                                    cards[card]=r
+                                    break
+                                end
+                            end
+                        end
+                    elseif teamRow or (n and (attr(v,"HeroName","FighterName","HeroUID","FighterUID") or k:match("^hero%d*$") or k:match("^fighter%d*$"))) then
+                        local r=describe(v,"Hero")
+                        if r.name then cards[v]=r end
+                    end
+                    local kind=gearKind(v)
+                    local target=uid(attr(v,"EquippedByUID","EquippedHeroUID","EquippedFighterUID"))
+                    local dest=slot(attr(v,"EquippedBySlot","EquippedHeroSlot"))
+                    if kind and (target or dest) and attr(v,"Equipped","IsEquipped")~=false then
+                        linked[#linked+1]={v=v,kind=kind,target=target,dest=dest}
+                    end
+                    local animal=parent=="equippedpets" and "Pet" or parent=="equippedbeasts" and "Beast"
+                    if k=="equippedpets" or k=="equippedbeasts" then
+                        if attr(v,"EquippedCount")==0 then empty[k=="equippedpets" and "Pet" or "Beast"]=true end
+                    end
+                    if attr(v,"Equipped","IsEquipped")==true then
+                        if attr(v,"PetName","PetUID") or k=="pet" or k=="petcard" then animal="Pet"
+                        elseif attr(v,"BeastName","BeastUID") or k=="beast" or k=="beastcard" then animal="Beast" end
+                    end
+                    if animal and attr(v,"Equipped","IsEquipped")~=false then
+                        local r=describe(v,animal)
+                        r.slot=slot(attr(v,"EquippedSlot","Slot","SlotIndex") or k:match("(%d+)$"))
+                        r.uid=uid(attr(v,animal.."UID","UID","InstanceId"))
+                        r.owner=target;r.ownerSlot=dest
+                        if (r.name or r.icon) and (r.slot or r.uid) then
+                            local id=r.uid or tostring(r.slot)
+                            if pets[animal][id] then bad[animal]=true end
+                            pets[animal][id]=r
+                        elseif not r.name and not r.icon and attr(v,"Empty")~=true and not v:IsA("TextLabel") then bad[animal]=true end
+                    end
+                end
+            end
+            for kind,set in pairs(pets) do
+                local rows={}
+                for _,r in pairs(set) do rows[#rows+1]=r end
+                table.sort(rows,function(a,b) return tostring(a.slot or a.uid)<tostring(b.slot or b.uid) end)
+                if not bad[kind] and (#rows>0 or empty[kind]) then stage(kind=="Pet" and "lp" or "lb",rows) end
+            end
+            local ordered={}
+            for v in pairs(cards) do ordered[#ordered+1]=v end
+            table.sort(ordered,function(a,b)return a.AbsolutePosition.X<b.AbsolutePosition.X end)
+            for i,v in ipairs(ordered) do
+                local r=cards[v]
+                r.slot=slot(attr(v,"TeamSlot","EquippedTeamSlot","SlotIndex","Slot") or tag(v):match("(%d+)$") or v.LayoutOrder)
+                if not r.slot and hud and r.stats.HP then r.slot=i end
+                r.uid=uid(attr(v,"HeroUID","FighterUID","UnitUID","UID"))
+                if not r.slot or team[r.slot] or (r.uid and ids[r.uid]) then return end
+                team[r.slot]=r
+                if r.uid then ids[r.uid]=r end
+            end
+            local rows={}
+            for i=1,20 do if team[i] then rows[#rows+1]=team[i] end end
+            if #rows>0 then stage("lt",rows) end
+            for v,r in pairs(cards) do
+                for _,node in ipairs(v:GetDescendants()) do
+                    local kind=gearKind(node)
+                    if kind and isVisible(node) and not attr(node,"EquippedByUID","EquippedHeroUID","EquippedFighterUID","EquippedBySlot","EquippedHeroSlot") then
+                        linked[#linked+1]={v=node,kind=kind,target=r.uid,dest=r.slot,heroName=r.name}
+                    end
+                end
+            end
+            local equipped,seen={},{}
+            for _,link in ipairs(linked) do
+                local v=link.v
+                local g=describe(v,link.kind)
+                g.empty=attr(v,"Empty","IsEmpty")==true or attr(v,"Equipped","IsEquipped")==false
+                if g.empty or g.name or g.icon then
+                    local key=(link.target or "slot"..link.dest)..":"..link.kind
+                    if seen[key] then return end
+                    seen[key]=true
+                    g.owner,g.ownerSlot,g.heroName=link.target,link.dest,link.heroName
+                    equipped[#equipped+1]=g
+                end
+            end
+            if #equipped>0 then stage("lg",equipped) end
+        end
+        function loadout.scan(root,hud)
+            if not root then return end
+            local ok,err=pcall(collect,root,hud)
+            if not ok and not loadout.warn then log("Vault | Loadout • "..tostring(err));loadout.warn=true end
+        end
+    end
     local function sampleGear(hud)
         local now=os.clock()
         if now<nextGear then return end
         nextGear=now+2
         sampleEggs(at(playerGui,"RollBrawl") or hud)
         local screen=at(playerGui,"RollBrawl") or hud
+        if now>=loadout.next then
+            local function panels(container,depth)
+            for _,panel in ipairs(container:GetChildren()) do
+                local k=panel.Name:lower()
+                if panel~=hud and (k:find("hero",1,true) or k:find("pet",1,true) or k:find("beast",1,true) or k:find("gear",1,true)) and isVisible(panel) then
+                    loadout.scan(panel,false)
+                elseif depth>0 and (panel==hud or k=="windows" or k=="menus" or k=="panels" or k=="main") and isVisible(panel) then
+                    panels(panel,depth-1)
+                end
+            end
+            end
+            loadout.next=now+2
+            panels(screen,2)
+        end
         pcall(inspectEquipment,screen)
         local value,named,count=readGear(screen)
         saveNames()
@@ -2646,6 +2859,7 @@ do
         pending,nextSend={},0
         gearPending,lastGear,candidate=nil,nil,nil
         drops.state,drops.pending=nil,nil
+        loadout.last,loadout.dirty={},{}
         status(token and "Paired / OFF to clear" or "Paste pairing from Dashboard")
         if save and not pcall(write,pathVault,raw) then log("Vault | Key change not saved") end
     end
@@ -2805,6 +3019,9 @@ do
         if ui.itemMinutes>0 then pcall(sampleGear,hud) end
         if os.clock()<nextSend then return end
         nextSend=os.clock()+300
+        loadout.scan(hud,true)
+        local parts={}
+        for part,value in pairs(loadout.dirty) do parts[part]=value end
         for _,kind in ipairs({"Blue","Paid"}) do
             ui.observeQty(kind.." Gems",numberFrom(visibleText(at(hud,"Gems",kind.."Gems","Label"))))
         end
@@ -2836,12 +3053,17 @@ do
                 end
                 local path="accounts/__gd__"..tostring(player.UserId)
                 if ledger then update[path]={seen=stamp,gear=ledger} end
+                local function partPath(part) return "accounts/__"..part.."__"..tostring(player.UserId) end
+                for part,value in pairs(parts) do update[partPath(part)]={seen=stamp,gear=value} end
                 local result=patch()
-                if ledger and result and tonumber(result.StatusCode or result.Status)==401 then
+                local code=result and tonumber(result.StatusCode or result.Status)
+                if (ledger or next(parts)) and (code==401 or code==403 or code==400) then
+                    for part in pairs(parts) do update[partPath(part)]=nil end
+                    parts={}
                     -- Isolate a schema rejection from the existing inventory sync.
                     update[path]=nil
                     ledger=nil
-                    log("Vault | Drop history denied • retrying inventory only")
+                    log("Vault | Extended sync denied • retrying inventory only")
                     return patch()
                 end
                 return result
@@ -2850,6 +3072,7 @@ do
             local code=sent and res and tonumber(res.StatusCode or res.Status)
             if code==200 then
                 if snapshot==gearPending then gearPending=nil end
+                for part,value in pairs(parts) do if loadout.dirty[part]==value then loadout.dirty[part]=nil end end
                 if ledger==drops.pending then drops.pending=nil end
                 status("Synced / OFF to clear")
             else
