@@ -233,6 +233,17 @@ d.cache.lt[1].icon=nil;d.cache.lt[1].rarity=nil
 d.scan(extra,false)
 assert(d.cache.lt[1].icon=="789" and d.cache.lt[1].rarity=="Secret")
 print("PASS full bag, atlas, owner conflicts, unequipped, duplicate portrait, two weapons, UID enrichment")
+local tc=obj(root,"TradeTest",{InventoryType="Item",ItemId="egg-8",ItemName="Pet Egg",Owned=true,Quantity=5,Locked=false,Equipped=false,Tradable=true})
+d.tradeCard(tc)
+local tr=d.trade["Item:egg-8"].row
+assert(tr.qty==5 and tr.locked==false and tr.equipped==false and tr.tradable==true)
+tc:SetAttribute("IsLocked",true);d.tradeCard(tc)
+assert(d.trade["Item:egg-8"].row.locked==nil)
+tc:SetAttribute("IsLocked",nil)
+tiles[1]:SetAttribute("GearUID","piece-1");tiles[1]:SetAttribute("GearName","Blade")
+tiles[1]:SetAttribute("Equipped",false)
+d.tradeCard(tiles[1],{face="123"})
+assert(d.trade["Gear:piece-1"].row.equipped==true)
 local tick=1000
 f.env.os={clock=function()return tick end,time=function()return 1800000000+tick end}
 function http:JSONDecode(x)
@@ -256,7 +267,7 @@ ui.syncVault(root)
 assert(#sentPatches==1)
 tick=tick+299;ui.syncVault(root);assert(#sentPatches==1)
 tick=tick+1;ui.syncVault(root);assert(#sentPatches==2)
-for _,k in ipairs({"lt","lg","lp","lb"}) do assert(sentPatches[2]:find("accounts/__"..k.."__42",1,true),k) end
+for _,k in ipairs({"lt","lg","lp","lb","tv"}) do assert(sentPatches[2]:find("accounts/__"..k.."__42",1,true),k) end
 print("PASS Firebase PATCH fixtures at 0s and 300s only")
 local function flush()
  tick=tick+1
@@ -307,6 +318,19 @@ f.env.request=function(req)
  return {StatusCode=200,Body="test"}
 end
 tick=tick+300;ui.syncVault(root)
-assert(calls==2)
-flush();assert(calls==2)
+assert(calls==3)
+flush();assert(calls==3)
 print("PASS original inventory delivery when settings path rejected")
+local fallback=0
+f.env.request=function(req)
+ if req.Method=="PATCH" then
+  fallback=fallback+1
+  if req.Body:find("__tv__",1,true) then return {StatusCode=403} end
+  assert(req.Body:find("accounts/TestPlayer/seen",1,true))
+  assert(req.Body:find("__pm__",1,true))
+ end
+ return {StatusCode=200,Body="test"}
+end
+tick=tick+300;ui.syncVault(root)
+assert(fallback==2)
+print("PASS inventory and play sync if trade metadata denied")
