@@ -640,7 +640,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.59"
+    title.Text = "APL   /   V7.9.60"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -989,7 +989,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.59 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.60 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1902,7 +1902,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.59")
+gui:SetAttribute("APLVersion","7.9.60")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -2417,6 +2417,60 @@ do
         end
         return value
     end
+    local loadout={profiles={},observed={},opened=setmetatable({},{__mode="k"}),dirty={},last={},next=0,cache={},notes={}}
+    -- Observe explicit inventory metadata on cards already visited by the scanner.
+    -- Asset IDs are artwork, never ownership or inventory IDs.
+    function loadout.tradeCard(v,gear)
+        local function a(k) return v:GetAttribute(k) end
+        local function flag(k)
+            local x,y=a(k),a("Is"..k)
+            if x==nil then x=y end
+            if type(x)=="boolean" and (y==nil or x==y) then return x end
+        end
+        local kind=gear and "Gear" or a("InventoryType")
+        if kind~="Gear" and kind~="Pet" and kind~="Beast" and kind~="Item" then return end
+        if not gear and (kind=="Gear" or a("Owned")~=true) then return end
+        local id=a(kind.."UID") or (kind=="Item" and a("ItemId")) or a("InstanceUID")
+        if type(id)=="number" and id>0 and id<9007199254740992 and id%1==0 then id=tostring(id) end
+        if type(id)~="string" or #id>80 or not id:match("^[%w_%-]+$") or id=="0" then return end
+        local name=cleanName(a(kind.."Name") or a("ItemName"))
+        if not name then return end
+        local equipped=flag("Equipped")
+        if a("Active")==true or a("IsActive")==true or a("EquippedByUID") or a("WearerUID") or a("EquippedByName")
+            or a("EquippedHeroUID") or a("EquippedFighterUID") or a("EquippedBySlot") or a("EquippedHeroSlot")
+            or (gear and (gear.face or gear.hero or gear.owner or gear.ownerSlot or gear.gearSlot or gear.slotConflict)) then equipped=true end
+        local allowed=flag("Tradable")
+        if a("Tradeable")~=nil then
+            if allowed==nil then allowed=flag("Tradeable") elseif flag("Tradeable")~=allowed then allowed=nil end
+        end
+        local row={id=id,kind=kind,name=name,qty=kind=="Item" and tonumber(a("Quantity")) or 1,
+            locked=flag("Locked"),equipped=equipped,tradable=allowed,rarity=cleanName(a("Rarity")),
+            icon=gear and gear.icon or imageKey(v),at=os.time()}
+        if kind=="Item" and not tonumber(a("Quantity")) then return end
+        if gear then
+            row.rank,row.pct,row.level,row.rarity=gear.rank,gear.pct,gear.level,gear.rarity
+        elseif kind~="Item" then
+            row.level=tonumber(a("Level"))
+        end
+        local key=kind..":"..id
+        loadout.trade=loadout.trade or {}
+        local old=loadout.trade[key]
+        if old and old.node~=v then loadout.trade[key]={conflict=true};return end
+        loadout.trade[key]={node=v,row=row}
+    end
+    function loadout.tradePayload()
+        local rows={}
+        for _,entry in pairs(loadout.trade or {}) do
+            if entry.row and entry.node.Parent and #rows<150 and os.time()-entry.row.at<=300 then
+                rows[#rows+1]=entry.row
+            end
+        end
+        local http=game:GetService("HttpService")
+        local pack={account=player.Name,uid=tostring(player.UserId),at=os.time(),rows=rows}
+        local body=http:JSONEncode(pack)
+        if #body>31000 then pack.rows={};body=http:JSONEncode(pack) end
+        return body
+    end
     local function readGear(screen,nodes)
         local header,count
         for _,o in ipairs(nodes) do
@@ -2523,6 +2577,7 @@ do
                             if gearSlot==false then row.slotConflict=true end
                             wearers[row]=owner or true
                         end
+                        if tile:GetAttribute("GearUID") or tile:GetAttribute("InstanceUID") then pcall(loadout.tradeCard,tile,row) end
                     end
                 end
             end
@@ -2593,7 +2648,11 @@ do
                         end
                     end
                     if ambiguous then break end
-                    if qty then ui.observeQty(key,qty);break end
+                    if qty then
+                        ui.observeQty(key,qty)
+                        if card:GetAttribute("InventoryType")=="Item" then pcall(loadout.tradeCard,card) end
+                        break
+                    end
                     card=card.Parent
                 end
             end
@@ -2670,7 +2729,7 @@ do
     end
     -- Read only visible combat/team slots and explicit equipped relationships.
     -- No selection changes, remotes, or inventory navigation.
-    local loadout={profiles={},observed={},opened=setmetatable({},{__mode="k"}),dirty={},last={},next=0,cache={},notes={}}
+
     function loadout.encode(rows,body,diagnostics)
         local http=game:GetService("HttpService")
         local diag=diagnostics and ',"diagnostics":'..http:JSONEncode(diagnostics) or ""
@@ -2910,6 +2969,7 @@ do
             local trace,labels={},{}
             for _,v in ipairs(nodes) do
                 if v:IsA("GuiObject") and isVisible(v) then
+                    if v:GetAttribute("InventoryType") then pcall(loadout.tradeCard,v) end
                     local k,parent=tag(v),tag(v.Parent)
                     if #trace<12 and (v:IsA("ImageLabel") or v:IsA("ImageButton")) and not labels[k] then
                         labels[k]=true;trace[#trace+1]=parent.."/"..k
@@ -3190,6 +3250,15 @@ do
         nextGear=now+2
         local screen=at(playerGui,"RollBrawl") or hud
         local nodes=screen:GetDescendants()
+        -- Only inspect explicitly marked cards while inventory is already visible.
+        if now>=(loadout.nextInventoryProof or 0) then
+            loadout.nextInventoryProof=now+60
+            for _,v in ipairs(nodes) do
+                if v:IsA("GuiObject") and v:GetAttribute("InventoryType") and isVisible(v) then
+                    pcall(loadout.tradeCard,v)
+                end
+            end
+        end
         sampleEggs(screen,nodes)
         pcall(inspectEquipment,screen,nodes)
         local value,named,count,wearers=readGear(screen,nodes)
@@ -3249,6 +3318,7 @@ do
         modeSync={}
         ui.modeChanged=true
         gearPending,lastGear,candidate=nil,nil,nil
+        loadout.trade,loadout.nextInventoryProof=nil,nil
         loadout.bag,loadout.size,loadout.shrink,loadout.observed=nil,nil,nil,{}
         loadout.profiles={}
         loadout.opened=setmetatable({},{__mode="k"})
@@ -3449,8 +3519,11 @@ do
                 end
                 loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
             end
-            local diagnostics={version="7.9.59",bag=loadout.coverage,slots=loadout.observed.lg==true,
+            local diagnostics={version="7.9.60",bag=loadout.coverage,slots=loadout.observed.lg==true,
                 pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
+            local tradeOK,tradeBody=pcall(loadout.tradePayload)
+            if tradeOK then parts.tv=tradeBody end
+            loadout.trade=nil
             loadout.bag=nil
             loadout.profiles={}
             local report={}
@@ -3507,6 +3580,13 @@ do
                 end
                 local result=patch()
                 local code=result and tonumber(result.StatusCode or result.Status)
+                if parts.tv and (code==400 or code==401 or code==403) then
+                    update[partPath("tv")]=nil
+                    parts.tv=nil
+                    log("Vault | Trade metadata rejected • retrying original sync")
+                    result=patch()
+                    code=result and tonumber(result.StatusCode or result.Status)
+                end
                 accepted=selection and code==200
                 if selection and (code==400 or code==401 or code==403) then
                     log("Vault | Main settings rejected HTTP "..code)
