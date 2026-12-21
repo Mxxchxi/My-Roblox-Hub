@@ -333,7 +333,7 @@ do
 end
 do
     local flags=saved.guild or "111"
-    local g={boss=flags:sub(1,1)=="1",claim=flags:sub(2,2)=="1",board=flags:sub(3,3)=="1",due=0,
+    local g={boss=flags:sub(1,1)=="1",claim=flags:sub(2,2)=="1",board=flags:sub(3,3)=="1",due=0,interval=2*60*60,
         keys={"boss","claim","board"},names={"AUTO GUILD BOSS","AUTO CLAIM QUESTS","AUTO BOARD"}}
     ui.guild=g
     g.tab=make("TextButton","GuildTab",launcher,"GUILD")
@@ -342,7 +342,7 @@ do
     for _,k in ipairs(g.keys) do g[k.."Btn"]=make("TextButton","Guild_"..k,g.view,"") end
     g.hint=make("TextLabel","GuildHint",g.view,"Auto-pick   •   24h > 8h > 4h > 1h   •   Free board only")
     g.check=make("TextButton","GuildCheck",g.view,"RUN ENABLED NOW")
-    g.status=make("TextLabel","GuildStatus",g.view,"Select tasks   /   Check every 15 min")
+    g.status=make("TextLabel","GuildStatus",g.view,"Select tasks   /   Check every 2 hours")
     g.status.TextWrapped=true
 end
 ui.event.tab=make("TextButton","EventsTab",launcher,"EVENTS")
@@ -640,7 +640,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.58"
+    title.Text = "APL   /   V7.9.59"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -989,7 +989,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.58 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.59 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1902,7 +1902,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.58")
+gui:SetAttribute("APLVersion","7.9.59")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -2400,7 +2400,7 @@ do
         local function take(raw)
             if raw==nil then return end
             local n=tonumber(raw)
-            if not n or n%1~=0 or n<1 or n>4 or (value~=nil and value~=n) then value=false
+            if not n or n%1~=0 or n<1 or n>2 or (value~=nil and value~=n) then value=false
             else value=n end
         end
         take(v:GetAttribute("GearSlot"))
@@ -2478,7 +2478,7 @@ do
                         match=merge(match,gearLabel(v))
                         local tag=v.Name:lower()
                         if tag=="gearslot" or tag=="equipmentslot" then
-                            local n=tonumber(txt:match("^[1-4]$") or txt:upper():match("^GEAR([1-4])$") or "")
+                            local n=tonumber(txt:match("^[12]$") or txt:upper():match("^GEAR([12])$") or "")
                             if n and gearSlot~=false then gearSlot=merge(gearSlot,n) end
                         end
                         if tag=="equippedby" then owner=merge(owner,cleanName(visibleText(v))) end
@@ -3440,7 +3440,7 @@ do
                 local joined=pcall(loadout.worn,loadout.bag)
                 if not joined then loadout.note("Gear","join failed") end
             end
-            for i=1,4 do
+            for i=1,2 do
                 local filled,empty=0,0
                 for _,row in ipairs(loadout.observed.lg and loadout.cache.lg or {}) do
                     if row.gearSlot==i and not row.retained then
@@ -3449,7 +3449,7 @@ do
                 end
                 loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
             end
-            local diagnostics={version="7.9.58",bag=loadout.coverage,slots=loadout.observed.lg==true,
+            local diagnostics={version="7.9.59",bag=loadout.coverage,slots=loadout.observed.lg==true,
                 pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
             loadout.bag=nil
             loadout.profiles={}
@@ -6122,11 +6122,12 @@ end
         end)
         function g.finish(now,msg,delay)
             if ui.request and ui.request.guild then ui.request=nil end
-            g.due=now+(delay or 900)
+            delay=delay or g.interval
+            g.due=now+delay
             ui.mainPending=ui.mainMode==1 or ui.mainMode==2
             solo.pending=ui.mainMode==3
             solo.after,ui.mainAfter=now+1,now+1
-            note(msg.." • next in "..math.ceil((delay or 900)/60).." min")
+            note(msg.." • next in "..math.ceil(delay/60).." min")
         end
         function g.queue(hud,now,busy)
             if not (g.claim or g.board or g.boss) or now<g.due or ui.request or not hud or busy
@@ -6402,7 +6403,7 @@ end
             if r.phase=="close" then
                 if not root then
                     log("Guild | Quest claims requested "..r.claims.." • Board slots filled "..r.slots.."/"..(r.sends or 0).." requested")
-                    g.finish(now,r.reason or ("Boss attempts used "..r.confirmed.." / "..r.fights.." requested"),r.reason and 300 or 900)
+                    g.finish(now,r.reason or ("Boss attempts used "..r.confirmed.." / "..r.fights.." requested"),r.reason and 300 or nil)
                     return
                 end
                 if not r.closeAt or now-r.closeAt>=2 then
