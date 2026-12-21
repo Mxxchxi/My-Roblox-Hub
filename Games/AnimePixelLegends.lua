@@ -640,7 +640,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.56"
+    title.Text = "APL   /   V7.9.57"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -844,6 +844,11 @@ local restart = (player.UserId or 0) > 0 and saved.restart or nil
 local cooldown = saved.deadline or 0
 if cooldown <= os.time() or restart == "0" then cooldown = 0 end
 local function savePreferences()
+    local selected=table.concat({ui.mainMode,ui.solo.index,ui.solo.difficulty,ui.story.value or "",ui.story.world},"|")
+    if selected~=ui.modeRevision then
+        ui.modeChanged=true
+        ui.modeRevision=selected
+    end
     local data = string.format("v1 %s %d %d %s %d %d", sourceBanner, sourceSize, styleIndex, page,
         compact and 1 or 0, logOpen and 1 or 0)
     if restart then data = data .. " resume=" .. restart end
@@ -984,7 +989,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.56 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.57 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1897,7 +1902,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.56")
+gui:SetAttribute("APLVersion","7.9.57")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -3043,6 +3048,18 @@ do
         end
         candidate=value
     end
+    -- Persisted selections only. Interruptions (Rush, events, food) never choose this value.
+    local function mainSettings()
+        local m,r,st=ui.mainMode,ui.solo,ui.story
+        local mode=({[0]="OFF","Story","Infinity","Raid"})[m]
+        local boss=r.bosses[r.index]
+        local difficulty=({"KEEP","NORMAL","NIGHTMARE","ABYSS"})[r.difficulty+1]
+        if not mode or not boss or not difficulty then return end
+        local signature=table.concat({mode,boss[1],difficulty,st.value or "",st.world},"|")
+        return signature,{account=player.Name,mode=mode,boss=boss[1],difficulty=difficulty,
+            stage=st.value,world=st.world,auto=m~=0}
+    end
+    local modeSync={}
     local pathVault=key.."_vault.txt"
     local token,nextSend,pending=nil,0,{}
     local config,generation=nil,0
@@ -3068,6 +3085,8 @@ do
         config=nextConfig
         token=config and config.password or nil
         pending,nextSend={},0
+        modeSync={}
+        ui.modeChanged=true
         gearPending,lastGear,candidate=nil,nil,nil
         loadout.bag,loadout.size,loadout.shrink,loadout.observed=nil,nil,nil,{}
         loadout.profiles={}
@@ -3243,36 +3262,47 @@ do
         local ok=pcall(loadout.panels,hud)
         if not ok then loadout.note("UI","panel scan failed") end
         if ui.itemMinutes>0 then pcall(sampleGear,hud) end
-        if os.clock()<nextSend then return end
-        nextSend=os.clock()+300
-        loadout.scan(hud,true)
-        if loadout.observed.lt and loadout.bag then
-            local joined=pcall(loadout.worn,loadout.bag)
-            if not joined then loadout.note("Gear","join failed") end
-        end
-        loadout.bag=nil
-        loadout.profiles={}
+        local now,sync=os.clock(),modeSync
+        local regular=now>=nextSend
+        if sync.sending or (not regular and not ui.modeChanged) then return end
+        if not regular and sync.revision==ui.modeRevision and now<(sync.retry or 0) then return end
+        local signature,selection=mainSettings()
+        ui.modeChanged=false
+        sync.revision=ui.modeRevision
+        if not regular and (not signature or signature==sync.sent) then return end
         local parts={}
-        local report={}
-        for _,key in ipairs({"lt","lg","lp","lb"}) do
-            local value=loadout.dirty[key]
-            if loadout.observed[key] and loadout.cache[key] then
-                local body=loadout.encode(loadout.cache[key],loadout.last[key])
-                if #body<=31000 then value=body;loadout.dirty[key]=body end
-                loadout.observed[key]=nil
+        if regular then
+            nextSend=now+300
+            loadout.scan(hud,true)
+            if loadout.observed.lt and loadout.bag then
+                local joined=pcall(loadout.worn,loadout.bag)
+                if not joined then loadout.note("Gear","join failed") end
             end
-            parts[key]=value
-            report[#report+1]=key.."="..(value and #value.."B" or loadout.last[key] and "unchanged" or "unread")
-        end
-        log("Loadout | Payload • "..table.concat(report," "))
-        for _,kind in ipairs({"Blue","Paid"}) do
-            ui.observeQty(kind.." Gems",numberFrom(visibleText(at(hud,"Gems",kind.."Gems","Label"))))
+            loadout.bag=nil
+            loadout.profiles={}
+            local report={}
+            for _,key in ipairs({"lt","lg","lp","lb"}) do
+                local value=loadout.dirty[key]
+                if loadout.observed[key] and loadout.cache[key] then
+                    local body=loadout.encode(loadout.cache[key],loadout.last[key])
+                    if #body<=31000 then value=body;loadout.dirty[key]=body end
+                    loadout.observed[key]=nil
+                end
+                parts[key]=value
+                report[#report+1]=key.."="..(value and #value.."B" or loadout.last[key] and "unchanged" or "unread")
+            end
+            log("Loadout | Payload • "..table.concat(report," "))
+            for _,kind in ipairs({"Blue","Paid"}) do
+                ui.observeQty(kind.." Gems",numberFrom(visibleText(at(hud,"Gems",kind.."Gems","Label"))))
+            end
         end
         local post=request or http_request or settings.request
         if type(post)~="function" then status("HTTP unavailable") return end
-        local data,current,currentConfig,currentGeneration=pending,token,config,generation
-        local snapshot,ledger=gearPending,drops.pending
-        pending={}
+        local data,current,currentConfig,currentGeneration=regular and pending or {},token,config,generation
+        local snapshot,ledger
+        if regular then snapshot,ledger=gearPending,drops.pending;pending={} end
+        sync.sending=true
+        local accepted=false
         task.spawn(function()
             local sent,res=pcall(function()
                 local http=game:GetService("HttpService")
@@ -3298,8 +3328,20 @@ do
                 if ledger then update[path]={seen=stamp,gear=ledger} end
                 local function partPath(part) return "accounts/__"..part.."__"..tostring(player.UserId) end
                 for part,value in pairs(parts) do update[partPath(part)]={seen=stamp,gear=value} end
+                local modePath=partPath("pm")
+                if selection then
+                    update[modePath]={seen=stamp,gear=http:JSONEncode(selection)}
+                end
                 local result=patch()
                 local code=result and tonumber(result.StatusCode or result.Status)
+                accepted=selection and code==200
+                if selection and (code==400 or code==401 or code==403) then
+                    log("Vault | Main settings rejected HTTP "..code)
+                    if not regular then return result end
+                    update[modePath]=nil
+                    result=patch()
+                    code=result and tonumber(result.StatusCode or result.Status)
+                end
                 if (ledger or next(parts)) and (code==401 or code==403 or code==400) then
                     for part in pairs(parts) do update[partPath(part)]=nil end
                     log("Loadout | Firebase rejected HTTP "..code.." • pending retained")
@@ -3314,6 +3356,17 @@ do
             end)
             if generation~=currentGeneration or not gui.Parent then return end
             local code=sent and res and tonumber(res.StatusCode or res.Status)
+            sync.sending=false
+            if accepted then
+                sync.sent, sync.retry=signature,nil
+            elseif signature then
+                -- A rejected extension must not stall existing inventory delivery.
+                if not ui.modeChanged then
+                    sync.retry=os.clock()+((code==400 or code==401 or code==403 or code==200) and 300 or 30)
+                    ui.modeChanged=true
+                end
+            end
+            if not regular then return end
             if next(parts) then log("Loadout | Firebase PATCH • "..tostring(code or "failed")) end
             if code==200 then
                 if snapshot==gearPending then gearPending=nil end
