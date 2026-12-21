@@ -640,7 +640,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.57"
+    title.Text = "APL   /   V7.9.58"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -989,7 +989,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.57 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.58 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1902,7 +1902,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.57")
+gui:SetAttribute("APLVersion","7.9.58")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -2394,6 +2394,29 @@ do
             end
         end
     end
+    -- Only numbered equipment evidence. SlotIndex on a bag tile is inventory order.
+    local function gearNumber(v,inCard)
+        local value
+        local function take(raw)
+            if raw==nil then return end
+            local n=tonumber(raw)
+            if not n or n%1~=0 or n<1 or n>4 or (value~=nil and value~=n) then value=false
+            else value=n end
+        end
+        take(v:GetAttribute("GearSlot"))
+        take(v:GetAttribute("EquipmentSlot"))
+        take(v:GetAttribute("EquippedGearSlot"))
+        if inCard then
+            local k=v.Name:lower():gsub("[ _%-]","")
+            take(k:match("^gearslot(%d+)$") or k:match("^gear(%d+)$") or k:match("^equipmentslot(%d+)$"))
+            local parent=v.Parent and v.Parent.Name:lower():gsub("[ _%-]","")
+            if parent=="gear" or parent=="gearslots" or parent=="equipment" then
+                take(k:match("^slot(%d+)$"))
+                take(v:GetAttribute("SlotIndex"))
+            end
+        end
+        return value
+    end
     local function readGear(screen,nodes)
         local header,count
         for _,o in ipairs(nodes) do
@@ -2444,6 +2467,7 @@ do
                     local where=evidence("EquippedBySlot","EquippedHeroSlot")
                     row.owner=who or nil
                     row.ownerSlot=tonumber(where)
+                    local gearSlot=gearNumber(tile,false)
                     local match=gearLabel(tile)
                     local explicit=evidence("EquippedByName","EquippedHeroName")
                     local owner=cleanName(explicit)
@@ -2453,6 +2477,10 @@ do
                         row.level=row.level or tonumber(txt:match("^%+(%d+)$"))
                         match=merge(match,gearLabel(v))
                         local tag=v.Name:lower()
+                        if tag=="gearslot" or tag=="equipmentslot" then
+                            local n=tonumber(txt:match("^[1-4]$") or txt:upper():match("^GEAR([1-4])$") or "")
+                            if n and gearSlot~=false then gearSlot=merge(gearSlot,n) end
+                        end
                         if tag=="equippedby" then owner=merge(owner,cleanName(visibleText(v))) end
                         if tag=="heroname" or tag=="fightername" or tag=="equippedby" then row.hero=merge(row.hero,cleanName(visibleText(v))) end
                         if tag=="geartype" or tag=="slottype" then row.kind=row.kind or cleanName(txt) end
@@ -2486,6 +2514,13 @@ do
                         local valid=who~=false and where~=false and owner~=false and row.hero~=false
                             and tile:GetAttribute("Equipped")~=false and tile:GetAttribute("IsEquipped")~=false
                         if valid and explicit~=false and (not where or row.ownerSlot) and (owner or row.owner or row.ownerSlot or row.face) then
+                            if not owner and row.face and row.hero and (tile:GetAttribute("Equipped")==true or tile:GetAttribute("IsEquipped")==true) then
+                                owner=row.hero
+                            end
+                            row.wearerName=owner
+                            if row.face and (owner or row.owner) then row.wearerVerified=true end
+                            row.gearSlot=gearSlot or nil
+                            if gearSlot==false then row.slotConflict=true end
                             wearers[row]=owner or true
                         end
                     end
@@ -2636,9 +2671,10 @@ do
     -- Read only visible combat/team slots and explicit equipped relationships.
     -- No selection changes, remotes, or inventory navigation.
     local loadout={profiles={},observed={},opened=setmetatable({},{__mode="k"}),dirty={},last={},next=0,cache={},notes={}}
-    function loadout.encode(rows,body)
+    function loadout.encode(rows,body,diagnostics)
         local http=game:GetService("HttpService")
-        return '{"account":'..http:JSONEncode(player.Name)..',"at":'..os.time()..',"rows":'..(body or (#rows==0 and "[]" or http:JSONEncode(rows)))..'}'
+        local diag=diagnostics and ',"diagnostics":'..http:JSONEncode(diagnostics) or ""
+        return '{"account":'..http:JSONEncode(player.Name)..',"at":'..os.time()..diag..',"rows":'..(body or (#rows==0 and "[]" or http:JSONEncode(rows)))..'}'
     end
     function loadout.note(key,msg)
         if loadout.notes[key]~=msg then
@@ -2678,7 +2714,7 @@ do
         local stats={atk="ATK",attack="ATK",defense="DEF",def="DEF",hp="HP",maxhp="Max HP",speed="Speed",power="Power",special="Special",crit="Crit"}
         local rarities={COMMON=true,UNCOMMON=true,RARE=true,EPIC=true,LEGENDARY=true,MYTHIC=true,SECRET=true,LIMITED=true}
         local function describe(v,kind)
-            local gear=types[kind:lower()]
+            local gear=types[kind:lower()] or kind=="Gear"
             local name=attr(v,kind.."Name",gear and "GearName" or "DisplayName",gear and "ItemName" or kind=="Hero" and "FighterName" or "AnimalName")
             local r={kind=kind,name=cleanName(name),icon=asset(attr(v,"AssetId","ImageId","IconId")),
                 rarity=cleanName(attr(v,"Rarity",kind.."Rarity","RarityName","FighterRarity")),level=tonumber(attr(v,gear and "Enhancement" or "Level","Level")),stats={}}
@@ -2687,11 +2723,13 @@ do
             table.insert(nodes,1,v)
             local best,possible,conflict=0,nil,false
             local declared=r.icon
+            local viewport=false
             for _,n in ipairs(nodes) do
                 local p=n
-                while p and p~=v and not gearKind(p) and tag(p)~="equipment" and tag(p)~="gear" and not tag(p):find("crest",1,true) and tag(p)~="badge" and tag(p)~="element" and tag(p)~="class" do p=p.Parent end
+                while p and p~=v and not gearKind(p) and not (not gear and gearNumber(p,true)) and tag(p)~="equipment" and tag(p)~="gear" and not tag(p):find("crest",1,true) and tag(p)~="badge" and tag(p)~="element" and tag(p)~="class" do p=p.Parent end
                 if p==v and isVisible(n) then
                     local k,t=tag(n),text(n)
+                    if n:IsA("ViewportFrame") then viewport=true end
                     if t and #t<=120 then
                         local u=t:upper()
                         local raw=(n.Text or ""):gsub("<.->",""):upper()
@@ -2720,9 +2758,14 @@ do
                             or kind=="Hero" and (k=="fightericon" or k=="fighterimage" or k=="fighterportrait" or k=="uniticon")
                             or gear and (k=="gearicon" or k=="itemicon")
                         local generic=k=="portrait" or k=="face" or k=="art" or k=="sprite" or k=="icon" or k=="image" or k=="imagelabel" or n==v
-                        if id and id~="0" and (specific or generic) then
+                        -- Match explicit portrait nodes, including sprite subframes. Unknown images
+                        -- are not a safe identity source (buttons, badges, effects).
+                        local parentTag=n.Parent and tag(n.Parent) or ""
+                        local portrait=parentTag=="portrait" or parentTag==kind:lower().."portrait"
+                            or parentTag==kind:lower().."image" or parentTag=="fighterimage"
+                        if id and id~="0" and (specific or generic or portrait) then
                             local rect,off=n.ImageRectSize,n.ImageRectOffset
-                            local score=specific and 4 or (k=="portrait" or k=="sprite" or k=="face") and 3 or k=="icon" and 2 or 1
+                            local score=(specific or portrait) and 4 or (k=="portrait" or k=="sprite" or k=="face") and 3 or k=="icon" and 2 or 1
                             if score>best then
                                 best,conflict=score,false
                                 r.icon=id;r.rect=nil
@@ -2733,6 +2776,13 @@ do
                 end
             end
             if conflict or (declared and declared~=r.icon) then r.icon=declared;r.rect=nil end
+            if r.icon and not gear then
+                if declared and declared==r.icon then r.imageSource="attribute"
+                elseif best>=3 then r.imageSource="portrait" end
+            end
+            if not r.icon then
+                r.imageIssue=conflict and "ambiguous" or viewport and "viewport" or "no_asset"
+            end
             for _,k in ipairs({"ATK","HP","MaxHP","Defense","Speed","Power","Special","Crit"}) do
                 local val=attr(v,k)
                 if type(val)=="number" then r.stats[stats[k:lower()]]=val end
@@ -2741,6 +2791,54 @@ do
             if gear then r.name=r.name or learned[(r.icon or "")..":0:0"] or nil end
             return r
         end
+        local function sameOwner(a,b)
+            if a.owner and b.owner then return a.owner==b.owner end
+            return a.ownerSlot and a.ownerSlot==b.ownerSlot and a.heroName and a.heroName==b.heroName
+                and not (a.owner or b.owner)
+        end
+        local function preserveGear(rows,old)
+            local merged={}
+            for _,r in ipairs(rows) do
+                local duplicate=false
+                for _,other in ipairs(rows) do
+                    if other~=r and r.gearSlot and other.gearSlot==r.gearSlot and sameOwner(r,other) then duplicate=true end
+                end
+                if duplicate then
+                    loadout.note("Gear "..r.gearSlot,"duplicate slot evidence; keeping previous observation")
+                elseif r.gearSlot then
+                    r.observedAt=os.time()
+                    merged[#merged+1]=r
+                end
+            end
+            if #merged==0 then return end
+            for _,prior in ipairs(old) do
+                if prior.gearSlot then
+                    local current
+                    for _,row in ipairs(merged) do
+                        if row.gearSlot==prior.gearSlot and sameOwner(row,prior) then current=row;break end
+                    end
+                    if current and not current.empty and not prior.empty and
+                        ((current.icon and current.icon==prior.icon) or (current.name and current.name==prior.name))
+                        and not (current.name and prior.name and current.name~=prior.name)
+                        and not (current.icon and prior.icon and current.icon~=prior.icon) then
+                        current.icon=current.icon or prior.icon
+                        current.name=current.name or prior.name
+                        current.rarity=current.rarity or prior.rarity
+                    elseif not current then
+                        for _,hero in ipairs(loadout.cache.lt or {}) do
+                            if sameOwner(prior,{owner=hero.uid,ownerSlot=hero.slot,heroName=hero.name}) then
+                                local copy={}
+                                for k,v in pairs(prior) do copy[k]=v end
+                                if not loadout.observed.lg then copy.retained=true end
+                                merged[#merged+1]=copy
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+            return merged
+        end
         local function stage(part,rows)
             if part=="lt" and loadout.size and #rows<loadout.size then
                 if loadout.shrink~=#rows then loadout.shrink=#rows;return end
@@ -2748,11 +2846,25 @@ do
             if part=="lt" then loadout.size=#rows;loadout.shrink=nil end
             local icons,rare,empty=0,0,0
             local old=loadout.cache[part] or {}
+            if part=="lg" then
+                local numbered=false
+                for _,g in ipairs(rows) do if g.gearSlot then numbered=true end end
+                if not numbered then
+                    loadout.note("Gear","no explicit equipment slot; not replacing previous slots")
+                    return
+                end
+                rows=preserveGear(rows,old)
+                if not rows then return end
+            end
             for _,r in ipairs(rows) do
                 if part~="lg" then
                     local profile=r.uid and loadout.profiles[r.kind..":"..r.uid]
+                    if profile==nil and not r.icon and r.name and r.imageIssue~="ambiguous" then
+                        local named=loadout.profiles[r.kind.."|"..r.name:upper()]
+                        if named and named.icon then r.icon,r.rect,r.imageSource=named.icon,named.rect,"profile" end
+                    end
                     if profile and (not r.name or not profile.name or r.name==profile.name) then
-                        if not r.icon then r.icon,r.rect=profile.icon,profile.rect end
+                        if not r.icon then r.icon,r.rect,r.imageSource=profile.icon,profile.rect,profile.imageSource end
                         r.rarity=r.rarity or profile.rarity
                         r.level=r.level or profile.level
                         r.name=r.name or profile.name
@@ -2762,15 +2874,20 @@ do
                             and (not prior.icon or not r.icon or prior.icon==r.icon) then
                             r.name=r.name or prior.name
                             r.level=r.level or prior.level
-                            if not r.icon then
-                                r.icon,r.rect=prior.icon,prior.rect
+                            if not r.icon and r.imageIssue~="ambiguous" then
+                                r.icon,r.rect,r.imageSource=prior.icon,prior.rect,prior.imageSource
                             end
                             r.rarity=r.rarity or prior.rarity
                             -- A name and level alone cannot prove a UID.
                         end
                     end
                 end
-                if r.icon then icons=icons+1 end
+                if r.icon then r.imageIssue=nil;icons=icons+1 end
+                if part~="lg" and (not r.icon or not r.name or not r.level or not r.rarity) then
+                    loadout.note(r.kind.." "..tostring(r.slot or r.uid or "?"),
+                        (r.icon and "image OK" or r.imageIssue or "no_asset")..(r.name and "" or " / no name")
+                        ..(r.level and "" or " / no level")..(r.rarity and "" or " / no rarity"))
+                end
                 if r.rarity then rare=rare+1 end
                 if r.empty then empty=empty+1 end
             end
@@ -2820,33 +2937,36 @@ do
                         if r.name and attr(v,"Equipped")~=false and attr(v,"IsEquipped")~=false then cards[v]=r end
                     end
                     -- Profile cards are evidence of appearance only, never team membership.
-                    if not hud and not cards[v] then
+                    if not hud and not cards[v] and not gearKind(v) and not gearNumber(v,false) then
                         local category=attr(v,"HeroUID","FighterUID") and "Hero"
                             or attr(v,"PetUID") and "Pet" or attr(v,"BeastUID") and "Beast"
+                        if not category then
+                            if at(v,"HeroName") or at(v,"FighterName") then category="Hero"
+                            elseif at(v,"PetName") then category="Pet"
+                            elseif at(v,"BeastName") then category="Beast" end
+                        end
                         if category then
                             local id=uid(attr(v,category.."UID",category=="Hero" and "FighterUID" or category.."UID"))
-                            if id then
-                                local key=category..":"..id
-                                if profiles[key]==nil then profiles[key]=describe(v,category) else profiles[key]=false end
+                            local profile=describe(v,category)
+                            local function record(key)
+                                local prior=profiles[key]
+                                if prior==nil then profiles[key]=profile
+                                elseif prior and (prior.icon~=profile.icon or prior.name~=profile.name or
+                                    table.concat(prior.rect or {},":")~=table.concat(profile.rect or {},":")) then profiles[key]=false end
                             end
+                            if id then record(category..":"..id) end
+                            if profile.name and profile.imageSource then record(category.."|"..profile.name:upper()) end
                         end
                     end
                     local kind=gearKind(v)
                     local target=uid(attr(v,"EquippedByUID","EquippedHeroUID","EquippedFighterUID","WearerUID"))
                     local wearer=cleanName(attr(v,"EquippedByName","EquippedHeroName") or text(at(v,"EquippedBy")))
-                    if not kind and (wearer or target or attr(v,"EquippedHeroSlot","EquippedBySlot")) then
-                        kind=types[(text(at(v,"GearType") or at(v,"SlotType")) or ""):lower()]
-                    end
-                    if wearer and kind and not target then
-                        local matches=0
-                        for _,hero in ipairs(loadout.cache.lt or {}) do
-                            if hero.name:upper()==wearer:upper() then matches=matches+1 end
-                        end
-                        if matches~=1 then wearer=nil end
-                    end
                     local dest=slot(attr(v,"EquippedBySlot","EquippedHeroSlot"))
-                    if kind and (target or dest or wearer) and attr(v,"Equipped")~=false and attr(v,"IsEquipped")~=false then
-                        linked[#linked+1]={v=v,kind=kind,target=target,dest=dest,heroName=wearer}
+                    if (target or dest or wearer) and attr(v,"Equipped")~=false and attr(v,"IsEquipped")~=false then
+                        local number=gearNumber(v,false)
+                        if number or kind then
+                            linked[#linked+1]={v=v,kind=kind or "Gear",number=number or nil,target=target,dest=dest,heroName=wearer}
+                        end
                     end
                     local animal=(parent=="equippedpets" or parent=="activepets" or parent=="petslots") and "Pet"
                         or (parent=="equippedbeasts" or parent=="activebeasts" or parent=="beastslots") and "Beast"
@@ -2861,10 +2981,10 @@ do
                     if active==true and attr(v,"IsEquipped")~=false then
                         if attr(v,"HeroName","FighterName","HeroUID","FighterUID") and not kind and not cards[v] then
                             local r=describe(v,"Hero")
-                            if r.name and slot(attr(v,"TeamSlot","EquippedTeamSlot","ActiveTeamSlot","SlotIndex","Slot")) then cards[v]=r end
+                            if r.name and slot(attr(v,"TeamSlot","EquippedTeamSlot","ActiveTeamSlot")) then cards[v]=r end
                         end
-                        if attr(v,"PetName","PetUID") or k=="pet" or k=="petcard" or attr(v,"Type")=="Pet" then animal="Pet"
-                        elseif attr(v,"BeastName","BeastUID") or k=="beast" or k=="beastcard" or attr(v,"Type")=="Beast" then animal="Beast" end
+                        if attr(v,"ActivePet")==true or attr(v,"PetName","PetUID") or k=="pet" or k=="petcard" or attr(v,"Type")=="Pet" then animal="Pet"
+                        elseif attr(v,"ActiveBeast")==true or attr(v,"BeastName","BeastUID") or k=="beast" or k=="beastcard" or attr(v,"Type")=="Beast" then animal="Beast" end
                     end
                     if animal and active~=false and attr(v,"IsEquipped")~=false and attr(v,"Empty","IsEmpty")~=true then
                         local r=describe(v,animal)
@@ -2879,11 +2999,16 @@ do
                     end
                 end
             end
-            for key,profile in pairs(profiles) do loadout.profiles[key]=profile end
+            for key,profile in pairs(profiles) do
+                local old=loadout.profiles[key]
+                if old==false or (old and profile and (old.icon~=profile.icon or table.concat(old.rect or {},":")~=table.concat(profile.rect or {},":"))) then
+                    loadout.profiles[key]=false
+                else loadout.profiles[key]=profile end
+            end
             for _,part in ipairs({"lt","lp","lb"}) do
                 local changed=false
                 for _,r in ipairs(loadout.cache[part] or {}) do
-                    if r.uid and profiles[r.kind..":"..r.uid] and loadout.observed[part] then changed=true end
+                    if loadout.observed[part] and ((r.uid and profiles[r.kind..":"..r.uid]) or (r.name and profiles[r.kind.."|"..r.name:upper()])) then changed=true end
                 end
                 if changed then stage(part,loadout.cache[part]) end
             end
@@ -2893,7 +3018,9 @@ do
                 for _,r in pairs(set) do rows[#rows+1]=r end
                 table.sort(rows,function(a,b) return tostring(a.slot or a.uid)<tostring(b.slot or b.uid) end)
                 if bad[kind] then loadout.note(kind,"ambiguous or incomplete slots") end
-                if not bad[kind] and (#rows>0 or empty[kind]) then stage(kind=="Pet" and "lp" or "lb",rows) end
+                if not bad[kind] and (#rows>0 or empty[kind]) then
+                    stage(kind=="Pet" and "lp" or "lb",rows)
+                elseif hud and #rows==0 then loadout.note(kind,"no visible active card or explicit empty count") end
             end
             local ordered={}
             for v in pairs(cards) do ordered[#ordered+1]=v end
@@ -2920,32 +3047,41 @@ do
                 end
                 loadout.note("Team slots",table.concat(detail," • "))
             elseif hud then loadout.note("Team","no verified HUD cards") end
-            for _,link in ipairs(linked) do
-                if link.dest and not link.target and not link.heroName then
-                    for _,hero in ipairs(loadout.cache.lt or {}) do
-                        if not hero.displayOnly and hero.slot==link.dest then link.heroName=hero.name end
-                    end
-                end
-            end
+            local nested={}
             for v,r in pairs(cards) do
                 for _,node in ipairs(v:GetDescendants()) do
-                    local kind=gearKind(node)
-                    if kind and isVisible(node) and not attr(node,"EquippedByUID","EquippedHeroUID","EquippedFighterUID","EquippedBySlot","EquippedHeroSlot") then
-                        linked[#linked+1]={v=node,kind=kind,target=r.uid,dest=r.slot,heroName=r.name}
+                    if node:IsA("GuiObject") and isVisible(node) then
+                        local number=gearNumber(node,true)
+                        local kind=gearKind(node)
+                        if number or kind then
+                            nested[node]=true
+                            local id=uid(attr(node,"EquippedByUID","EquippedHeroUID","EquippedFighterUID","WearerUID"))
+                            local dest=slot(attr(node,"EquippedHeroSlot","EquippedBySlot"))
+                            local name=cleanName(attr(node,"EquippedByName","EquippedHeroName") or text(at(node,"EquippedBy")))
+                            if (id and id~=r.uid) or (dest and (r.displayOnly or dest~=r.slot))
+                                or (name and name:upper()~=r.name:upper()) then
+                                loadout.note("Gear "..tostring(number or "?"),"owner conflicts with hero card")
+                            elseif attr(node,"Equipped")~=false and attr(node,"IsEquipped")~=false then
+                                linked[#linked+1]={v=node,kind=kind or "Gear",number=number or nil,
+                                    target=r.uid,dest=r.slot,heroName=r.name,card=true}
+                            end
+                        end
                     end
                 end
             end
             local equipped,seen={},{}
             for _,link in ipairs(linked) do
                 local v=link.v
-                local g=describe(v,link.kind)
-                g.empty=attr(v,"Empty","IsEmpty")==true or attr(v,"Equipped","IsEquipped")==false
-                if g.empty or g.name or g.icon then
-                    -- Distinct cards may legitimately have the same equipment type.
-                    if seen[v] then loadout.note("Gear","duplicate UI node");return end
-                    seen[v]=true
-                    g.owner,g.ownerSlot,g.heroName=link.target,link.dest,link.heroName
-                    equipped[#equipped+1]=g
+                if (link.card or not nested[v]) and link.number then
+                    local g=describe(v,link.kind)
+                    g.gearSlot=link.number
+                    g.empty=attr(v,"Empty","IsEmpty")==true
+                    if g.empty or g.name or g.icon then
+                        if seen[v] then loadout.note("Gear","duplicate UI node");return end
+                        seen[v]=true
+                        g.owner,g.ownerSlot,g.heroName=link.target,link.dest,link.heroName
+                        equipped[#equipped+1]=g
+                    end
                 end
             end
             if #equipped>0 then
@@ -2957,8 +3093,11 @@ do
         function loadout.worn(wearers)
             local team=loadout.cache.lt
             if not wearers or not team or #team==0 then return end
-            local rows={}
+            local rows,portraits={},{}
+            local candidates,conflicts=0,0
             for item,explicit in pairs(wearers) do
+                candidates=candidates+1
+                if item.slotConflict then conflicts=conflicts+1 end
                 local name=type(explicit)=="string" and explicit or nil
                 local match
                 for _,hero in ipairs(team) do
@@ -2977,21 +3116,43 @@ do
                         match=hero
                     end
                 end
+                if match and not match.icon and item.face and (name or item.owner) and match.imageIssue~="ambiguous" then
+                    local id,x,y=item.face:match("^(%d+):(%d+):(%d+)$")
+                    local size=item.faceSize
+                    if id and (size or (x=="0" and y=="0")) then
+                        local key=item.face..(size and ":"..size[1]..":"..size[2] or "")
+                        local previous=portraits[match]
+                        if previous==nil then
+                            portraits[match]={key=key,icon=id,rect=size and {tonumber(x),tonumber(y),size[1],size[2]} or nil}
+                        elseif not previous or previous.key~=key then portraits[match]=false end
+                    end
+                end
                 if match and (item.icon or item.item) then
                     local kind=types[tostring(item.kind):lower()] or "Unresolved"
-                    rows[#rows+1]={owner=match.uid,ownerSlot=match.slot,heroName=match.name,kind=kind,
+                    rows[#rows+1]={owner=match.uid,ownerSlot=match.slot,heroName=match.name,kind=kind,gearSlot=item.gearSlot,
                         icon=tostring(item.icon):match("^(%d+):0:0$"),name=item.item,level=item.level,rank=item.rank,pct=item.pct,rarity=item.rarity}
                 end
             end
+            local changed=false
+            for hero,pic in pairs(portraits) do
+                if pic then
+                    hero.icon,hero.rect,hero.imageSource=pic.icon,pic.rect,"wearer"
+                    changed=true
+                else loadout.note("Hero "..hero.slot,"conflicting wearer portraits") end
+            end
+            if changed then stage("lt",team) end
             table.sort(rows,function(a,b)
                 if a.ownerSlot~=b.ownerSlot then return a.ownerSlot<b.ownerSlot end
                 return a.kind..tostring(a.icon or a.name)<b.kind..tostring(b.icon or b.name)
             end)
+            local unnumbered=0
+            for _,row in ipairs(rows) do if not row.gearSlot then unnumbered=unnumbered+1 end end
+            loadout.coverage={candidates=candidates,matched=#rows,unnumbered=unnumbered,conflicts=conflicts}
+            loadout.note("Inventory owners","matched "..#rows.."/"..candidates.." / without gear slot "..unnumbered.." / invalid slots "..conflicts)
             if #rows>0 then
                 stage("lg",rows)
             elseif not loadout.observed.lg then
-                stage("lg",{})
-                loadout.note("Gear","no unique current wearer")
+                loadout.note("Gear","no unique current wearer; existing data retained")
             end
         end
         function loadout.scan(root,hud)
@@ -3273,18 +3434,30 @@ do
         local parts={}
         if regular then
             nextSend=now+300
+            loadout.coverage=nil
             loadout.scan(hud,true)
             if loadout.observed.lt and loadout.bag then
                 local joined=pcall(loadout.worn,loadout.bag)
                 if not joined then loadout.note("Gear","join failed") end
             end
+            for i=1,4 do
+                local filled,empty=0,0
+                for _,row in ipairs(loadout.observed.lg and loadout.cache.lg or {}) do
+                    if row.gearSlot==i and not row.retained then
+                        if row.empty then empty=empty+1 else filled=filled+1 end
+                    end
+                end
+                loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
+            end
+            local diagnostics={version="7.9.58",bag=loadout.coverage,slots=loadout.observed.lg==true,
+                pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
             loadout.bag=nil
             loadout.profiles={}
             local report={}
             for _,key in ipairs({"lt","lg","lp","lb"}) do
                 local value=loadout.dirty[key]
                 if loadout.observed[key] and loadout.cache[key] then
-                    local body=loadout.encode(loadout.cache[key],loadout.last[key])
+                    local body=loadout.encode(loadout.cache[key],loadout.last[key],key=="lt" and diagnostics or nil)
                     if #body<=31000 then value=body;loadout.dirty[key]=body end
                     loadout.observed[key]=nil
                 end
