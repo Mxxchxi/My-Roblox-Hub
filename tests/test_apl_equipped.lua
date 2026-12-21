@@ -116,7 +116,11 @@ local function obj(parent,k,attrs)
  return v
 end
 local h=obj(obj(hud,"TeamSlots"),"Hero1",{HeroName="Alpha",HeroUID="h1",Level=20,AssetId="123",ATK=200})
-local w=obj(h,"Weapon",{GearSlot=3,GearName="W",Grade="A",QualityPercent=80,Enhancement=4,AssetId="456"})
+ui.guild.finish(27,"Complete")
+assert(ui.guild.due==7227 and ui.guild.status.Text:find("120 min",1,true))
+ui.guild.finish(27,"Timeout",300)
+assert(ui.guild.due==327)
+local w=obj(h,"Weapon",{GearSlot=2,GearName="W",Grade="A",QualityPercent=80,Enhancement=4,AssetId="456"})
 local bag=obj(hud,"Bag")
 obj(bag,"Armor",{GearName="Never"})
 obj(h,"Gloves",{GearSlot=1,Empty=true})
@@ -147,26 +151,26 @@ local icon=m("ImageLabel","FighterImage",hero)
 icon.Image="rbxassetid://123";icon.ImageRectOffset={X=30,Y=60};icon.ImageRectSize={X=48,Y=48}
 local rare=m("TextLabel","RarityLabel",hero);rare.Text="MYTHIC"
 local g={"Weapon","Weapon","GearSlot4","Accessory"}
-for i,k in ipairs(g) do obj(hero,k,{GearSlot=({3,1,4,2})[i],GearName=({"Fused Devil Scythe","Twin Devil Claws","Twin Devil Mantle","Twin Soul Pendant"})[i],Grade="S",QualityPercent=91,Enhancement=3}) end
+for i,k in ipairs(g) do obj(hero,k,{GearSlot=({2,1,4,3})[i],GearName=({"Fused Devil Scythe","Twin Devil Claws","Twin Devil Mantle","Twin Soul Pendant"})[i],Grade="S",QualityPercent=91,Enhancement=3}) end
 for i,k in ipairs({"Pet","Beast"}) do
  local pet=obj(obj(root,"Equipped"..k.."s"),k.."1",{DisplayName=k.." Test",Level=10,Rarity="Rare"})
  local pic=m("ImageLabel",k.."Image",pet);pic.Image="rbxassetid://"..(100+i)
 end
 d.scan(root,false)
 assert(d.cache.lt[1].slot==2 and d.cache.lt[1].rarity=="MYTHIC" and d.cache.lt[1].rect[2]==60)
-assert(#d.cache.lg==4 and d.cache.lg[4].owner=="hero")
+assert(#d.cache.lg==2 and d.cache.lg[2].owner=="hero")
 assert(d.cache.lp[1].icon=="101" and d.cache.lb[1].icon=="102" and d.cache.lb[1].name=="Beast Test")
 d.worn({[{icon="222:0:0",kind="Weapon",item="X"}]="NoSuchHero"})
-assert(#d.cache.lg==4)
+assert(#d.cache.lg==2)
 d.worn({[{icon="222:0:0",kind="Weapon",item="X"}]="FINAL MOON FANG"})
-assert(#d.cache.lg==4 and d.cache.lg[1].icon~="222","missing slot must not replace gear")
+assert(#d.cache.lg==2 and d.cache.lg[1].icon~="222","missing slot must not replace gear")
 assert(d.cache.lg[1].ownerSlot==2)
 local bagPanel=obj(screen,"Inventory")
 m("TextLabel","Header",bagPanel,"BAG 2/100")
 m("TextLabel","Tab",bagPanel,"GEAR")
 local faces,tiles={},{}
 for i=1,2 do
- local tile=obj(bagPanel,"Gear",{GearType="Weapon",GearSlot=5-i,SlotIndex=i})
+ local tile=obj(bagPanel,"Gear",{GearType="Weapon",GearSlot=3-i,SlotIndex=i})
  tiles[i]=tile
  tile.AbsoluteSize={X=100,Y=100};tile.AbsolutePosition={X=0,Y=0}
  local pct=m("TextLabel","Quality",tile,(76-i).."%")
@@ -187,7 +191,7 @@ local function join()
  return d.cache.lg
 end
 local r=join()
-assert(r[1].gearSlot==4 and r[2].gearSlot==3 and r[1].rank=="A" and r[2].pct==74 and r[1].level==5 and r[1].owner=="hero")
+assert(r[1].gearSlot==2 and r[2].gearSlot==1 and r[1].rank=="A" and r[2].pct==74 and r[1].level==5 and r[1].owner=="hero")
 local function fresh()
  d.cache.lg=nil;d.dirty.lg=nil;d.last.lg=nil
  return join() or {}
@@ -209,13 +213,13 @@ assert(#fresh()==0)
 d.cache.lt[2]=nil
 tiles[2]:SetAttribute("GearSlot",nil)
 assert(#fresh()==0,"bag SlotIndex cannot be used")
-tiles[2]:SetAttribute("GearSlot",5)
+tiles[2]:SetAttribute("GearSlot",3)
 assert(#fresh()==0,"out of range")
 tiles[2]:SetAttribute("GearSlot",2)
 tiles[2]:SetAttribute("EquippedByUID","hero")
 d.cache.lt[1].icon=nil;d.cache.lt[1].rect=nil
 assert(#fresh()==1 and d.cache.lt[1].icon=="123" and d.cache.lt[1].rect[2]==60)
-tiles[2]:SetAttribute("EquipmentSlot",4)
+tiles[2]:SetAttribute("EquipmentSlot",1)
 assert(#fresh()==0,"conflicting slot attributes")
 tiles[2]:SetAttribute("EquipmentSlot",nil)
 tiles[1]:SetAttribute("GearSlot",2)
