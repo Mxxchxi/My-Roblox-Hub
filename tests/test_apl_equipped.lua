@@ -96,6 +96,27 @@ local function preferencesFixture(files, user)
     f.env.writefile = function(path, value) files[path] = value end
     return f
 end
+do
+ local prefs={}
+ local function boot()
+  local f=preferencesFixture(prefs)
+  return assert(load(read('Games/AnimePixelLegends.lua').."\nsavePreferences();return ui,food,rewards,decode","@APL","t",f.env))()
+ end
+ local ui,food,rewards,decode=boot()
+ assert(ui.itemMinutes==15 and food.minutes==290)
+ local path="AnimePixelLegends_42_settings_v1.txt"
+ local raw=prefs[path]:gsub(" timing=2",""):gsub("foodMinutes=%d+","foodMinutes=300"):gsub("items=%d+,","items=30,"):gsub("guild=%d+","guild=010"):gsub("kitchen=%d+","kitchen=1900000000"):gsub("rewards=%d,%d+","rewards=1,1900000000")
+ local migrated=decode(raw)
+ assert(migrated.guild=="010" and migrated.due==1899999400 and migrated.rewardDue==1900014400)
+ assert(decode((raw:gsub("items=30,","items=0,"))).itemMinutes==0)
+ prefs[path]=raw
+ ui,food,rewards=boot()
+ assert(food.minutes==290 and ui.itemMinutes==15)
+ local updated=decode(prefs[path])
+ assert(updated.rewardDue==1900014400 and updated.guild=="010")
+ assert(decode((prefs[path]:gsub("foodMinutes=290","foodMinutes=125"))).foodMinutes==125)
+ print("PASS legacy timing migration, inventory OFF, guild flags and subsequent custom settings")
+end
 local files={}
 local f=preferencesFixture(files)
 local ui=assert(load((read('Games/AnimePixelLegends.lua'):gsub("    local function sampleGear%(hud%)","    ui.readBag=readGear;ui.debugLoad=loadout;local function sampleGear(hud)")).."\nreturn ui","@Games/AnimePixelLegends.lua","t",f.env))()
@@ -134,7 +155,7 @@ assert(team[1].name=="Alpha" and team[1].stats.ATK==200 and team[1].slot==1)
 assert(#sent[4].rows==2 and sent[4].rows[1].owner=="h1" and sent[4].rows[2].level==4 and sent[4].rows[1].empty)
 assert(#sent[1].rows==1 and #sent[2].rows==1)
 local old=d.dirty.lt
-h.Visible=false;d.scan(hud,true);assert(d.dirty.lt==old)
+h.Visible=false;d.scan(hud,true);assert(d.cache.lt[1].uid=="h1")
 h.Visible=true;h:SetAttribute("HeroUID","h2");d.scan(hud,true);assert(d.dirty.lt~=old)
 local function serial(t)
  if type(t)=="string" then return string.format("%q",t) end
@@ -145,6 +166,7 @@ local function serial(t)
  table.sort(out);return "{"..table.concat(out,",").."}"
 end
 function http:JSONEncode(t) return serial(t) end
+d.finishTeam();d.previous={};d.cache.lt=nil
 local root=obj(hud,"HeroesWindow")
 local hero=obj(obj(root,"TeamSlots"),"Hero2",{HeroName="FINAL MOON FANG",Level=80,HeroUID="hero"})
 local icon=m("ImageLabel","FighterImage",hero)
@@ -158,12 +180,12 @@ for i,k in ipairs({"Pet","Beast"}) do
 end
 d.scan(root,false)
 assert(d.cache.lt[1].slot==2 and d.cache.lt[1].rarity=="MYTHIC" and d.cache.lt[1].rect[2]==60)
-assert(#d.cache.lg==2 and d.cache.lg[2].owner=="hero")
+assert(#d.cache.lg==4 and d.cache.lg[2].owner=="hero")
 assert(d.cache.lp[1].icon=="101" and d.cache.lb[1].icon=="102" and d.cache.lb[1].name=="Beast Test")
 d.worn({[{icon="222:0:0",kind="Weapon",item="X"}]="NoSuchHero"})
-assert(#d.cache.lg==2)
+assert(#d.cache.lg==4)
 d.worn({[{icon="222:0:0",kind="Weapon",item="X"}]="FINAL MOON FANG"})
-assert(#d.cache.lg==2 and d.cache.lg[1].icon~="222","missing slot must not replace gear")
+assert(#d.cache.lg==4 and d.cache.lg[1].icon~="222","missing slot must not replace gear")
 assert(d.cache.lg[1].ownerSlot==2)
 local bagPanel=obj(screen,"Inventory")
 m("TextLabel","Header",bagPanel,"BAG 2/100")
@@ -213,7 +235,7 @@ assert(#fresh()==0)
 d.cache.lt[2]=nil
 tiles[2]:SetAttribute("GearSlot",nil)
 assert(#fresh()==0,"bag SlotIndex cannot be used")
-tiles[2]:SetAttribute("GearSlot",3)
+tiles[2]:SetAttribute("GearSlot",5)
 assert(#fresh()==0,"out of range")
 tiles[2]:SetAttribute("GearSlot",2)
 tiles[2]:SetAttribute("EquippedByUID","hero")
@@ -275,10 +297,10 @@ h.Visible=false
 ui.itemMinutes=0
 ui.syncVault(root)
 assert(#sentPatches==1)
-tick=tick+299;ui.syncVault(root);assert(#sentPatches==1)
+tick=tick+899;ui.syncVault(root);assert(#sentPatches==1)
 tick=tick+1;ui.syncVault(root);assert(#sentPatches==2)
 for _,k in ipairs({"lt","lg","lp","lb","tv"}) do assert(sentPatches[2]:find("accounts/__"..k.."__42",1,true),k) end
-print("PASS Firebase PATCH fixtures at 0s and 300s only")
+print("PASS Firebase PATCH fixtures at 0s and 900s only")
 local function flush()
  tick=tick+1
  ui.syncVault(root)
@@ -327,7 +349,7 @@ f.env.request=function(req)
  end
  return {StatusCode=200,Body="test"}
 end
-tick=tick+300;ui.syncVault(root)
+tick=tick+900;ui.syncVault(root)
 assert(calls==3)
 flush();assert(calls==3)
 print("PASS original inventory delivery when settings path rejected")
@@ -341,6 +363,50 @@ f.env.request=function(req)
  end
  return {StatusCode=200,Body="test"}
 end
-tick=tick+300;ui.syncVault(root)
+tick=tick+900;ui.syncVault(root)
 assert(fallback==2)
 print("PASS inventory and play sync if trade metadata denied")
+
+do
+ d.finishTeam();d.previous={};d.cache.lt=nil
+ local panel=obj(screen,"HeroesWindow")
+ local team=obj(panel,"EquippedTeam")
+ local total=m("TextLabel","Total",panel,"TEAM 4/4")
+ local cards={}
+ for i=1,4 do
+  local card=obj(team,"Hero"..i,{HeroUID="test"..i,HeroName="Unit "..i,Level=80})
+  m("ImageLabel","HeroIcon",card).Image="rbxassetid://"..(100+i)
+  m("TextLabel","Rarity",card,"Rare")
+  cards[i]=card
+ end
+ panel.Visible=false
+ d.scan(panel,false)
+ assert(d.detected==4 and d.gameCount==4 and d.cache.lt[4].icon=="104" and d.cache.lt[2].rarity)
+ local last=d.cache.lt[2].observedAt
+ d.finishTeam()
+ cards[2].Parent=nil;cards[4].Parent=nil
+ d.scan(panel,true)
+ local info=d.finishTeam()
+ assert(info.sent==4 and info.detected==2 and info.teamSlots[2].status=="Unknown")
+ assert(d.cache.lt[2].retained and d.cache.lt[2].observedAt==last and d.cache.lt[4].retained)
+ local snapshot=d.cache.lt
+ local decode=http.JSONDecode
+ function http:JSONDecode(raw) return {account=f.player.Name,rows=snapshot} end
+ d.previous=nil;d.cache.lt=nil
+ d.scan(panel,true)
+ assert(d.cache.lt[4].retained and d.cache.lt[4].name=="Unit 4")
+ http.JSONDecode=decode
+ d.finishTeam()
+ obj(team,"Slot2",{IsEmpty=true});obj(team,"Slot4",{Empty=true})
+ d.scan(panel,true)
+ assert(d.report[2].status=="Unknown" and d.report[2].reason=="empty contradicts team count")
+ d.finishTeam()
+ total.Text="TEAM 2/4"
+ d.scan(panel,true)
+ assert(#d.cache.lt==2 and d.report[2].status=="Empty" and d.report[4].status=="Empty")
+ d.finishTeam()
+ cards[3]:SetAttribute("HeroUID","test1")
+ d.scan(panel,true)
+ assert(d.detected==0 and d.report[1].reason=="duplicate UID")
+ print("PASS hidden 4/4, partial 2/4, last-known after rejoin, explicit empty and UID conflicts")
+end

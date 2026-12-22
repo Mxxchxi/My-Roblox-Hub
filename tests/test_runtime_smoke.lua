@@ -332,7 +332,7 @@ check('Stale APL build recovery, repeated stale='..tostring(stale),function()
     if stale then
         assert(current==old and f:loaderStatus():find('Old APL file',1,true),f:loaderStatus())
     else
-        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.61',f:loaderStatus())
+        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.62',f:loaderStatus())
     end
 end)
 end
@@ -571,7 +571,7 @@ check('Daily never falls back to generic Claim when upper button is wrong, block
         assert(table.concat(f.clicks,',')=='Tab_more,RewardTile,QuestTab,QuestAll,AchTab,AchAll,Close',mode)
     end
 end)
-check('Rewards visits all pages hourly, excluding group and codes, and restores after restart',function()
+check('Rewards visits all pages every five hours, excluding group and codes, and restores after restart',function()
     local files={}
     local f=rewardsFixture(files,false)
     f:boot()
@@ -583,7 +583,7 @@ check('Rewards visits all pages hourly, excluding group and codes, and restores 
     assert(table.concat(f.clicks,',')==expected,table.concat(f.clicks,','))
     assert(not f.rewards.Visible)
     local g=rewardsFixture(files,true)
-    g.epoch=g.epoch+3500
+    g.epoch=g.epoch+17900
     g:boot()
     g:advance(80)
     assert(#g.clicks==0 and g:button('AUTO REWARDS   ON'))
@@ -603,19 +603,19 @@ check('Rewards skips disabled claims, releases Summon, and OFF persists',functio
     assert(table.concat(f.clicks,',')=='Tab_more,RewardTile,QuestTab,AchTab,Close,Summon,AutoSummon,Pull10',table.concat(f.clicks,','))
     f:button('AUTO REWARDS   ON').Activated:Fire()
     local g=rewardsFixture(files,true)
-    g.epoch=g.epoch+3900
+    g.epoch=g.epoch+18300
     g:boot()
     g:advance(140)
     assert(table.concat(g.clicks):find('Tab_more'))
 end)
-check('Rewards restarts from Daily after one hour even when previous tab stayed selected',function()
+check('Rewards restarts from Daily after five hours even when previous tab stayed selected',function()
     local f=rewardsFixture({},false)
     f:boot()
     f:button('REWARDS').Activated:Fire()
     assert(f:button('AUTO REWARDS   ON'))
     f:advance(220)
     assert(#f.clicks==7)
-    f.epoch=f.epoch+3600
+    f.epoch=f.epoch+18000
     f:advance(225)
     assert(table.concat(f.clicks,',',8)=='Tab_more,RewardTile,DailyTab,QuestTab,QuestAll,AchTab,AchAll,Close',table.concat(f.clicks,','))
 end)
@@ -829,7 +829,7 @@ check('Food cooldown can shorten a running timer and survives reload',function()
     f:button('AUTO CRAFT   OFF').Activated:Fire()
     f:advance(120)
     local box=f.hub:FindFirstChild('AutoSummon'):FindFirstChild('FoodPage'):FindFirstChild('FoodMinutes')
-    assert(box.Text=='300')
+    assert(box.Text=='290')
     f.epoch=f.epoch+100
     box.Text='5'
     box.FocusLost:Fire()
@@ -1342,7 +1342,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.61 ready'))
+    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.62 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1391,7 +1391,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.61 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.62 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
