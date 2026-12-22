@@ -640,7 +640,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.60"
+    title.Text = "APL   /   V7.9.61"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -989,7 +989,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.60 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.61 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1902,7 +1902,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.60")
+gui:SetAttribute("APLVersion","7.9.61")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -2433,7 +2433,9 @@ do
         local id=a(kind.."UID") or (kind=="Item" and a("ItemId")) or a("InstanceUID")
         if type(id)=="number" and id>0 and id<9007199254740992 and id%1==0 then id=tostring(id) end
         if type(id)~="string" or #id>80 or not id:match("^[%w_%-]+$") or id=="0" then return end
-        local name=cleanName(a(kind.."Name") or a("ItemName"))
+        if gear and (id==tostring(gear.icon or ""):match("^(%d+)")
+            or (a("GearUID") and a("InstanceUID") and tostring(a("GearUID"))~=tostring(a("InstanceUID")))) then return end
+        local name=cleanName(a(kind.."Name") or a("ItemName")) or (gear and cleanName(gear.item))
         if not name then return end
         local equipped=flag("Equipped")
         if a("Active")==true or a("IsActive")==true or a("EquippedByUID") or a("WearerUID") or a("EquippedByName")
@@ -2472,6 +2474,7 @@ do
         return body
     end
     local function readGear(screen,nodes)
+        local tradeTiles={}
         local header,count
         for _,o in ipairs(nodes) do
             local text=visibleText(o)
@@ -2577,7 +2580,7 @@ do
                             if gearSlot==false then row.slotConflict=true end
                             wearers[row]=owner or true
                         end
-                        if tile:GetAttribute("GearUID") or tile:GetAttribute("InstanceUID") then pcall(loadout.tradeCard,tile,row) end
+                        if tile:GetAttribute("GearUID") or tile:GetAttribute("InstanceUID") then tradeTiles[row]=tile end
                     end
                 end
             end
@@ -2596,6 +2599,8 @@ do
                 named=named+1
             end
             r.matched=nil
+            -- Only use the scanner's resolved row after the full bag count is verified.
+            if tradeTiles[r] then pcall(loadout.tradeCard,tradeTiles[r],r) end
         end
         local faces={}
         for _,r in ipairs(items) do if r.face then faces[r.face]=true end end
@@ -3519,7 +3524,7 @@ do
                 end
                 loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
             end
-            local diagnostics={version="7.9.60",bag=loadout.coverage,slots=loadout.observed.lg==true,
+            local diagnostics={version="7.9.61",bag=loadout.coverage,slots=loadout.observed.lg==true,
                 pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
             local tradeOK,tradeBody=pcall(loadout.tradePayload)
             if tradeOK then parts.tv=tradeBody end
