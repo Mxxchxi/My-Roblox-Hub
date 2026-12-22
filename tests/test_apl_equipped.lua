@@ -244,6 +244,16 @@ tiles[1]:SetAttribute("GearUID","piece-1");tiles[1]:SetAttribute("GearName","Bla
 tiles[1]:SetAttribute("Equipped",false)
 d.tradeCard(tiles[1],{face="123"})
 assert(d.trade["Gear:piece-1"].row.equipped==true)
+local gearA=obj(root,"Gear",{GearUID="g-a",Locked=false,Equipped=false,Tradable=true})
+local gearB=obj(root,"Gear",{InstanceUID="g-b",Locked=false,Equipped=false,Tradable=true})
+local sample={item="Blade",icon="888:0:0",rank="A",pct=73,level=5}
+d.tradeCard(gearA,sample)
+d.tradeCard(gearB,{item="Blade",icon="888:0:0",rank="S",pct=91,level=2})
+local a,b=d.trade["Gear:g-a"].row,d.trade["Gear:g-b"].row
+assert(a.qty==1 and b.qty==1 and a.name==b.name and a.id~=b.id and a.rank=="A" and b.pct==91 and b.level==2)
+d.tradeCard(obj(root,"Gear",{GearUID="888"}),sample)
+assert(not d.trade["Gear:888"],"asset ID is not a gear UID")
+print("PASS individual gear quantity, scanner names, distinct gear IDs and shared artwork")
 local tick=1000
 f.env.os={clock=function()return tick end,time=function()return 1800000000+tick end}
 function http:JSONDecode(x)
