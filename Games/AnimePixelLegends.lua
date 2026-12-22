@@ -71,8 +71,8 @@ local function decode(raw)
         interval=tonumber(interval)
         if interval<1 or interval>1440 then interval=nil end
     end
-    local migrated
-    raw,migrated=raw:gsub(" timing=2$","")
+    local timing=raw:match(" timing=([23])$")
+    raw=raw:gsub(" timing=[23]$","")
     local prior,caps=raw:match("^(v1 .+) caps=([%d,]+)$")
     local limits={}
     if prior then
@@ -115,10 +115,13 @@ local function decode(raw)
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
     if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Crests" and tab ~= "Guild" and tab ~= "Events" and tab ~= "Overview" and tab ~= "Settings" then return end
-    if migrated==0 then
-        if (tonumber(due) or 0)>0 then due=math.max(0,tonumber(due)+(290-(interval or 300))*60) end
+    -- Migrate default intervals once, retaining elapsed time and custom values.
+    if timing~="3" and (not interval or interval==290 or (not timing and interval==300)) then
+        if (tonumber(due) or 0)>0 then due=math.max(0,tonumber(due)+(240-(interval or (timing and 290 or 300)))*60) end
+        interval=240
+    end
+    if not timing then
         if (tonumber(rewardDue) or 0)>0 then rewardDue=tonumber(rewardDue)+14400 end
-        interval=290
         if tonumber(minutesItems)~=0 then minutesItems=15 end
     end
     return {quality=quality,fps=fps,guild=gflags,autoWorld=autoWorld~="0",eventTier=tonumber(eventTier),quests=quests~="0",claim=claim~="0",itemMinutes=tonumber(minutesItems),lastItems=tonumber(lastItems),eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
@@ -448,7 +451,7 @@ food.forward = make("TextButton","Next",food.view,">")
 food.cook = make("TextButton","AutoCraft",food.view,"")
 food.use = make("TextButton","AutoEat",food.view,"")
 food.state = make("TextLabel","FoodStatus",food.view,"Kitchen idle")
-food.minutes=saved.foodMinutes or 290
+food.minutes=saved.foodMinutes or 240
 food.timer=make("TextBox","FoodMinutes",food.view,tostring(food.minutes))
 food.timer.ClearTextOnFocus=false
 food.timerLabel=make("TextLabel","FoodCooldown",food.view,"COOLDOWN (MIN)")
@@ -648,7 +651,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.66"
+    title.Text = "APL   /   V7.9.67"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -874,7 +877,7 @@ local function savePreferences()
     data=data..string.format(" meals=%d,%d",food.limit,ui.rush.resumeRaid and 1 or 0)
     if ui.rush.gameDue>os.time() then data=data.." gameDue="..tostring(ui.rush.gameDue) end
     data=data.." ownParty="..(ui.solo.closeOwn and "1" or "0")
-    data=data.." caps="..table.concat(food.caps,",").." timing=2 foodMinutes="..food.minutes
+    data=data.." caps="..table.concat(food.caps,",").." timing=3 foodMinutes="..food.minutes
     if ui.story.value then data=data.." story="..ui.story.value..","..ui.story.world end
     data=data.." main="..ui.mainMode.." event="..(ui.event.auto and "1" or "0")
     data=data..string.format(" items=%d,%d",ui.itemMinutes,ui.lastItems)
@@ -997,7 +1000,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.66 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.67 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1910,7 +1913,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.66")
+gui:SetAttribute("APLVersion","7.9.67")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -2644,39 +2647,137 @@ do
         end
         return game:GetService("HttpService"):JSONEncode({count=count,rows=items}),named,count,wearers
     end
-    local function sampleEggs(screen,nodes)
-        local aliases={["BEAST EGG"]="Beast Egg",["PET EGG"]="Pet Egg",["ไข่สัตว์ร้าย"]="Beast Egg",["ไข่สัตว์เลี้ยง"]="Pet Egg"}
-        local list=scanText(screen,nodes)
-        local header
-        for _,line in ipairs(list) do
-            if line.t:find("EGGS & BAGS",1,true) or line.t:find("ไข่และถุง",1,true) or line.t=="INVENTORY" or line.t=="คลัง" then header=line.v;break end
+    -- Only accept exact inventory identities and counts. Never infer missing stacks.
+    local inventoryNames={
+        ["ไข่สัตว์ร้าย"]="Beast Egg",["ไข่สัตว์เลี้ยง"]="Pet Egg",
+    }
+    for _,name in ipairs({"Blue Gems","Paid Gems","Beast Egg","Pet Egg","Mythic Token","Guild Loot Bag",
+        "World Boss Loot Bag","Arena Ticket","Elemental Key","Crest Token","Ore","Large XP Scroll","Medium XP Scroll","Small XP Scroll"}) do
+        inventoryNames[name:upper()]=name
+    end
+    loadout.inventory={}
+    local function itemText(v)
+        if v:IsA("TextLabel") or v:IsA("TextButton") then
+            return (v.Text or ""):gsub("<.->",""):upper():gsub("×","X"):gsub("%s+"," "):match("^%s*(.-)%s*$")
         end
-        if not header then return end
-        for _,line in ipairs(list) do
-            local key=aliases[line.t]
-            if key then
-                local card=line.v.Parent
-                for depth=1,4 do
-                    if not card or card==screen or header:IsDescendantOf(card) then break end
-                    local qty,ambiguous
-                    for _,label in ipairs(scanText(card)) do
-                        local number=label.t:match("^X%s*([%d,]+)$") or label.t:match("^OWNED:%s*([%d,]+)$")
-                        if number then
-                            if qty then ambiguous=true end
-                            qty=tonumber((number:gsub(",","")))
+        return ""
+    end
+    local function itemName(v)
+        return inventoryNames[tostring(v:GetAttribute("ItemName") or ""):upper()] or inventoryNames[itemText(v)]
+    end
+    local function itemPanel(header,screen)
+        local p=header.Parent
+        while p and p~=screen and p.Name~="HUD" do
+            local list=scanText(p)
+            local all=button(list,p,"ALL","ทั้งหมด")
+            local tab=all
+            for _,line in ipairs(list) do
+                if line.t=="ALL" or line.t=="ทั้งหมด" then tab=true end
+            end
+            if tab then
+                for _,child in ipairs(p:GetDescendants()) do
+                    if child:IsA("ScrollingFrame") or itemName(child) then return p,all end
+                end
+            end
+            p=p.Parent
+        end
+    end
+    local function usable(v,root)
+        while v and v~=root do
+            if v:IsA("GuiObject") and v.Visible==false then return false end
+            if v.Name:lower():find("template") or v:GetAttribute("IsTemplate")==true then return false end
+            v=v.Parent
+        end
+        return v==root
+    end
+    local function inspectStack(card,name)
+        local qty,icon,rect,tier,priority=nil,nil,nil,nil,0
+        local function count(raw)
+            if raw==nil then return end
+            local n=numberFrom(tostring(raw))
+            if not n or n>9007199254740991 then qty=false else qty=merge(qty,n) end
+        end
+        count(card:GetAttribute("Quantity"))
+        count(card:GetAttribute("OwnedCount"))
+        tier=cleanName(card:GetAttribute("Rarity"))
+        local nodes=card:GetDescendants()
+        nodes[#nodes+1]=card
+        for _,v in ipairs(nodes) do
+            if usable(v,card) then
+            local other=itemName(v)
+            if other and other~=name then return false end
+            local k=v.Name:lower():gsub("[ _%-]","")
+            local t=itemText(v)
+            local raw=t:match("^X%s*([%d,]+)$") or t:match("^OWNED%s*:%s*([%d,]+)$") or t:match("^([%d,]+)%s*X$")
+            if not raw and (k=="quantity" or k=="count" or k=="amount" or k=="owned") then raw=t:match("^([%d,]+)$") end
+            count(raw)
+            if k=="rarity" or k=="raritylabel" or k=="itemrarity" then tier=tier or cleanName(t) end
+            local score=(k=="itemicon" or k=="itemimage") and 3 or (k=="icon" or k=="sprite") and 2 or (v==card or k=="imagelabel" or k=="image") and 1 or 0
+            if score>0 and score>=priority then
+                local id,asset=imageKey(v,true)
+                if id then
+                    local size,off=v.ImageRectSize,v.ImageRectOffset
+                    local crop=size and off and size.X>0 and size.Y>0 and {off.X,off.Y,size.X,size.Y} or nil
+                    if score>priority then icon,rect,priority=asset,crop,score
+                    elseif icon~=asset or table.concat(crop or {},",")~=table.concat(rect or {},",") then icon=false end
+                end
+            end
+            end
+        end
+        return {qty=qty,icon=icon or nil,rect=icon and rect or nil,rarity=tier}
+    end
+    function loadout.rememberItem(name,row)
+        if not row or not (row.icon or row.rarity) then return end
+        local saved=loadout.inventory[name] or {}
+        if row.icon then saved.icon,saved.rect=row.icon,row.rect end
+        if row.rarity then saved.rarity=row.rarity end
+        loadout.inventory[name]=saved
+    end
+    function loadout.scanInventory(panel)
+        local rows,seen={},{}
+        for _,v in ipairs(panel:GetDescendants()) do
+            local name=itemName(v)
+            if name and usable(v,panel) then
+                local card=v:GetAttribute("ItemName") and v or v.Parent
+                while card and card~=panel and not card:IsA("ScrollingFrame") do
+                    if card.Name:lower():find("template") or card:GetAttribute("IsTemplate")==true then break end
+                    local row=inspectStack(card,name)
+                    if not row or row.qty==false then break end
+                    if row.qty~=nil then
+                        if not seen[card] then
+                            seen[card]=true
+                            if rows[name]~=nil then rows[name]=false else rows[name]=row end
+                            if card:GetAttribute("InventoryType")=="Item" then pcall(loadout.tradeCard,card) end
                         end
-                    end
-                    if ambiguous then break end
-                    if qty then
-                        ui.observeQty(key,qty)
-                        if card:GetAttribute("InventoryType")=="Item" then pcall(loadout.tradeCard,card) end
                         break
                     end
                     card=card.Parent
                 end
             end
         end
+        local matched=0
+        for name,row in pairs(rows) do
+            if row then
+                ui.observeQty(name,row.qty)
+                loadout.rememberItem(name,row)
+                matched=matched+1
+            end
+        end
+        loadout.note("BAG ALL",matched.." confirmed stacks / unknown counts retained")
+        return rows
     end
+    local function sampleInventory(screen,nodes)
+        -- Reuse the open bag and elapsed scan window, including manual openings.
+        if loadout.bagRead and loadout.bagRead.Parent and isVisible(loadout.bagRead) then return end
+        loadout.bagRead=nil
+        for _,line in ipairs(scanText(screen,nodes)) do
+            if line.t=="INVENTORY" or line.t=="คลัง" or line.t=="EGGS & BAGS" or line.t=="ไข่และถุง" then
+                local panel=itemPanel(line.v,screen)
+                if panel then loadout.scanInventory(panel);loadout.bagRead=panel;return end
+            end
+        end
+    end
+
     -- One bounded ledger per UserId. The sender is write-only, so keep a
     -- durable local checkpoint and send idempotent replacements, never POSTs.
     local drops={path=key.."_drops_v1.json"}
@@ -3402,7 +3503,7 @@ do
                 end
             end
         end
-        sampleEggs(screen,nodes)
+        sampleInventory(screen,nodes)
         pcall(inspectEquipment,screen,nodes)
         local value,named,count,wearers=readGear(screen,nodes)
         saveNames()
@@ -3597,8 +3698,18 @@ do
             return true
         end
         if s.step=="bag" then
+            if bag and not s.allRequested then
+                local panel,all=itemPanel(bag,screen)
+                if panel and all and all.Active and all.Interactable and all:GetAttribute("Selected")~=true then
+                    if activateNav(all) then s.allRequested=true;loadout.bagRead=nil;return true end
+                end
+            end
             if bag and age>=4 then
-                if not s.sampled then sampleEggs(screen);s.sampled=true end
+                if not s.sampled then
+                    local panel=itemPanel(bag,screen)
+                    if panel then loadout.scanInventory(panel) else loadout.note("BAG ALL","inventory panel unavailable") end
+                    s.sampled=true
+                end
                 closeOwned(bag)
             elseif not bag and s.sampled then return move("heroes") end
         elseif s.step=="heroes" and not bag and age>=1 then
@@ -3686,7 +3797,7 @@ do
                 end
                 loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
             end
-            local diagnostics={version="7.9.66",bag=loadout.coverage,slots=loadout.observed.lg==true,
+            local diagnostics={version="7.9.67",bag=loadout.coverage,slots=loadout.observed.lg==true,
                 pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
             for k,v in pairs(loadout.finishTeam()) do diagnostics[k]=v end
             local function current(part)
@@ -3736,13 +3847,18 @@ do
             loadout.trade=nil
             loadout.bag=nil
             loadout.profiles={}
+            for _,kind in ipairs({"Blue","Paid"}) do
+                local group=at(hud,"Gems",kind.."Gems")
+                if group then loadout.rememberItem(kind.." Gems",inspectStack(group,kind.." Gems")) end
+            end
+            diagnostics.inventory=loadout.inventory
             local report={}
             for _,key in ipairs({"lt","lg","lp","lb"}) do
                 local value=loadout.dirty[key]
                 if loadout.observed[key] and loadout.cache[key] then
                     local body=loadout.encode(loadout.cache[key],loadout.last[key],key=="lt" and diagnostics or nil)
                     if #body>31000 and key=="lt" then
-                        diagnostics.unslotted=nil
+                        diagnostics.inventory=nil;diagnostics.unslotted=nil
                         diagnostics.errorReason="unplaced gear exceeds payload limit"
                         body=loadout.encode(loadout.cache[key],loadout.last[key],diagnostics)
                     end
