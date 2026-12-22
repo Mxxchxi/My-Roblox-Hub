@@ -103,18 +103,23 @@ do
   return assert(load(read('Games/AnimePixelLegends.lua').."\nsavePreferences();return ui,food,rewards,decode","@APL","t",f.env))()
  end
  local ui,food,rewards,decode=boot()
- assert(ui.itemMinutes==15 and food.minutes==290)
+ assert(ui.itemMinutes==15 and food.minutes==240)
  local path="AnimePixelLegends_42_settings_v1.txt"
- local raw=prefs[path]:gsub(" timing=2",""):gsub("foodMinutes=%d+","foodMinutes=300"):gsub("items=%d+,","items=30,"):gsub("guild=%d+","guild=010"):gsub("kitchen=%d+","kitchen=1900000000"):gsub("rewards=%d,%d+","rewards=1,1900000000")
+ local raw=prefs[path]:gsub(" timing=3",""):gsub("foodMinutes=%d+","foodMinutes=300"):gsub("items=%d+,","items=30,"):gsub("guild=%d+","guild=010"):gsub("kitchen=%d+","kitchen=1900000000"):gsub("rewards=%d,%d+","rewards=1,1900000000")
+ local prior=raw:gsub("foodMinutes=300","timing=2 foodMinutes=290")
+ local old=decode(prior)
+ assert(old.foodMinutes==240 and old.due==1899997000 and old.rewardDue==1900000000)
+ assert(decode((prior:gsub("foodMinutes=290","foodMinutes=125"))).foodMinutes==125)
+ assert(decode((prior:gsub("timing=2","timing=3"))).foodMinutes==290)
  local migrated=decode(raw)
- assert(migrated.guild=="010" and migrated.due==1899999400 and migrated.rewardDue==1900014400)
+ assert(migrated.guild=="010" and migrated.due==1899996400 and migrated.rewardDue==1900014400)
  assert(decode((raw:gsub("items=30,","items=0,"))).itemMinutes==0)
  prefs[path]=raw
  ui,food,rewards=boot()
- assert(food.minutes==290 and ui.itemMinutes==15)
+ assert(food.minutes==240 and ui.itemMinutes==15)
  local updated=decode(prefs[path])
  assert(updated.rewardDue==1900014400 and updated.guild=="010")
- assert(decode((prefs[path]:gsub("foodMinutes=290","foodMinutes=125"))).foodMinutes==125)
+ assert(decode((prefs[path]:gsub("foodMinutes=240","foodMinutes=125"))).foodMinutes==125)
  print("PASS legacy timing migration, inventory OFF, guild flags and subsequent custom settings")
 end
 local files={}
@@ -428,4 +433,30 @@ do
   assert(#rows==1 and rows[1].active and rows[1].icon==tostring(800+i) and rows[1].level==12 and rows[1].rarity=="Rare")
  end
  print("PASS hidden equipped animals, inactive inventory excluded")
+end
+do
+ local panel=obj(screen,"Inventory")
+ local grid=obj(panel,"Grid")
+ local names={"Blue Gems","Paid Gems","Beast Egg","Pet Egg","Mythic Token","Guild Loot Bag","World Boss Loot Bag","Arena Ticket","Elemental Key","Crest Token","Ore","Large XP Scroll","Medium XP Scroll","Small XP Scroll"}
+ local labels={}
+ for i,name in ipairs(names) do
+  local card=obj(grid,"Card"..i,{Rarity="Rare"})
+  m("TextLabel","Name",card,name:upper())
+  labels[i]=m("TextLabel","Quantity",card,"x"..i)
+  m("ImageLabel","ItemIcon",card).Image="rbxassetid://"..(800+i)
+ end
+ local tmp=obj(obj(grid,"Template"),"Card",{ItemName="Ore",Quantity=0})
+ local rows=d.scanInventory(panel)
+ for i,name in ipairs(names) do
+  assert(rows[name] and rows[name].qty==i,name)
+  assert(d.inventory[name].icon==tostring(800+i) and d.inventory[name].rarity=="Rare")
+ end
+ labels[1].Text="0"
+ labels[2].Text="?"
+ labels[3].Text="X1,250"
+ obj(grid,"Duplicate",{ItemName="Ore",Quantity=100})
+ rows=d.scanInventory(panel)
+ assert(rows["Blue Gems"].qty==0 and not rows["Paid Gems"] and rows["Beast Egg"].qty==1250 and not rows.Ore)
+ assert(d.inventory["Paid Gems"].icon=="802")
+ print("PASS inventory stacks, missing, zero, duplicate and template")
 end
