@@ -648,7 +648,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.62"
+    title.Text = "APL   /   V7.9.63"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -997,7 +997,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.62 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.63 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1910,7 +1910,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.62")
+gui:SetAttribute("APLVersion","7.9.63")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -2408,7 +2408,7 @@ do
         local function take(raw)
             if raw==nil then return end
             local n=tonumber(raw)
-            if not n or n%1~=0 or n<1 or n>4 or (value~=nil and value~=n) then value=false
+            if not n or n%1~=0 or n<1 or n>2 or (value~=nil and value~=n) then value=false
             else value=n end
         end
         take(v:GetAttribute("GearSlot"))
@@ -2543,7 +2543,7 @@ do
                         match=merge(match,gearLabel(v))
                         local tag=v.Name:lower()
                         if tag=="gearslot" or tag=="equipmentslot" then
-                            local n=tonumber(txt:match("^[1-4]$") or txt:upper():match("^GEAR([1-4])$") or "")
+                            local n=tonumber(txt:match("^[12]$") or txt:upper():match("^GEAR([12])$") or "")
                             if n and gearSlot~=false then gearSlot=merge(gearSlot,n) end
                         end
                         if tag=="equippedby" then owner=merge(owner,cleanName(visibleText(v))) end
@@ -3627,7 +3627,7 @@ do
                 local joined=pcall(loadout.worn,loadout.bag)
                 if not joined then loadout.note("Gear","join failed") end
             end
-            for i=1,4 do
+            for i=1,2 do
                 local filled,empty=0,0
                 for _,row in ipairs(loadout.observed.lg and loadout.cache.lg or {}) do
                     if row.gearSlot==i and not row.retained then
@@ -3636,7 +3636,7 @@ do
                 end
                 loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
             end
-            local diagnostics={version="7.9.62",bag=loadout.coverage,slots=loadout.observed.lg==true,
+            local diagnostics={version="7.9.63",bag=loadout.coverage,slots=loadout.observed.lg==true,
                 pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
             for k,v in pairs(loadout.finishTeam()) do diagnostics[k]=v end
             teamSent=diagnostics.sent
