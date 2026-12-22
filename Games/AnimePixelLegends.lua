@@ -680,7 +680,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.69"
+    title.Text = "APL   /   V7.9.70"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -1034,7 +1034,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.69 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.70 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1948,7 +1948,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.69")
+gui:SetAttribute("APLVersion","7.9.70")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -2711,7 +2711,10 @@ do
         return ""
     end
     local function itemName(v)
-        return inventoryNames[tostring(v:GetAttribute("ItemName") or ""):upper()] or inventoryNames[itemText(v)]
+        local title=inventoryNames[itemText(v)]
+        local attr=inventoryNames[tostring(v:GetAttribute("ItemName") or ""):upper()]
+        if title and attr and title~=attr then return false end
+        return title or attr
     end
     local function itemPanel(header,screen)
         local p=header.Parent
@@ -2722,9 +2725,10 @@ do
             for _,line in ipairs(list) do
                 if line.t=="ALL" or line.t=="ทั้งหมด" then tab=true end
             end
+            if tab and (has(list,"BAG") or has(list,"INVENTORY") or has(list,"คลัง")) then return p,all end
             if tab then
                 for _,child in ipairs(p:GetDescendants()) do
-                    if child:IsA("ScrollingFrame") or itemName(child) then return p,all end
+                    if itemName(child) then return p,all end
                 end
             end
             p=p.Parent
@@ -2753,14 +2757,14 @@ do
         for _,v in ipairs(nodes) do
             if usable(v,card) then
             local other=itemName(v)
-            if other and other~=name then return false end
+            if other==false or (other and other~=name) then return false end
             local k=v.Name:lower():gsub("[ _%-]","")
             local t=itemText(v)
             local raw=t:match("^X%s*([%d,]+)$") or t:match("^OWNED%s*:%s*([%d,]+)$") or t:match("^([%d,]+)%s*X$")
             if not raw and (k=="quantity" or k=="count" or k=="amount" or k=="owned") then raw=t:match("^([%d,]+)$") end
             count(raw)
             if k=="rarity" or k=="raritylabel" or k=="itemrarity" then tier=tier or cleanName(t) end
-            local score=(k=="itemicon" or k=="itemimage") and 3 or (k=="icon" or k=="sprite") and 2 or (v==card or k=="imagelabel" or k=="image") and 1 or 0
+            local score=(k=="itemicon" or k=="itemimage" or k=="itemsprite") and 3 or (k=="icon" or k=="sprite" or k=="art" or k=="thumbnail") and 2 or (v==card or k=="imagelabel" or k=="image") and 1 or 0
             if score>0 and score>=priority then
                 local id,asset=imageKey(v,true)
                 if id then
@@ -2782,7 +2786,7 @@ do
         loadout.inventory[name]=saved
     end
     function loadout.scanInventory(panel)
-        local rows,seen={},{}
+        local rows,seen,art,conflicts={},{},{},{}
         for _,v in ipairs(panel:GetDescendants()) do
             local name=itemName(v)
             if name and usable(v,panel) then
@@ -2790,11 +2794,21 @@ do
                 while card and card~=panel and not card:IsA("ScrollingFrame") do
                     if card.Name:lower():find("template") or card:GetAttribute("IsTemplate")==true then break end
                     local row=inspectStack(card,name)
-                    if not row or row.qty==false then break end
+                    if not row then break end
+                    if row.icon and not conflicts[name] then
+                        local prev=art[name]
+                        if prev and (prev.icon~=row.icon or table.concat(prev.rect or {},",")~=table.concat(row.rect or {},",")) then
+                            art[name],conflicts[name]=nil,true
+                        else art[name]=row end
+                    end
+                    if row.qty==false then rows[name]=false;break end
                     if row.qty~=nil then
                         if not seen[card] then
                             seen[card]=true
-                            if rows[name]~=nil then rows[name]=false else rows[name]=row end
+                            local old=rows[name]
+                            if old==nil then rows[name]=row
+                            elseif old and old.qty==row.qty then old.rarity=old.rarity or row.rarity
+                            else rows[name]=false end
                             if card:GetAttribute("InventoryType")=="Item" then pcall(loadout.tradeCard,card) end
                         end
                         break
@@ -2803,15 +2817,19 @@ do
                 end
             end
         end
-        local matched=0
+        local matched,images=0,0
+        for name,row in pairs(art) do
+            loadout.rememberItem(name,row)
+            images=images+1
+        end
         for name,row in pairs(rows) do
             if row then
                 ui.observeQty(name,row.qty)
-                loadout.rememberItem(name,row)
+                if row.rarity then loadout.rememberItem(name,{rarity=row.rarity}) end
                 matched=matched+1
             end
         end
-        loadout.note("BAG ALL",matched.." confirmed stacks / unknown counts retained")
+        loadout.note("BAG ALL",matched.." counts / "..images.." images / unknown retained")
         return rows
     end
     local function sampleInventory(screen,nodes)
@@ -2819,7 +2837,7 @@ do
         if loadout.bagRead and loadout.bagRead.Parent and isVisible(loadout.bagRead) then return end
         loadout.bagRead=nil
         for _,line in ipairs(scanText(screen,nodes)) do
-            if line.t=="INVENTORY" or line.t=="คลัง" or line.t=="EGGS & BAGS" or line.t=="ไข่และถุง" then
+            if (line.t=="BAG" and not owner(line.v,screen)) or line.t=="INVENTORY" or line.t=="คลัง" or line.t=="EGGS & BAGS" or line.t=="ไข่และถุง" then
                 local panel=itemPanel(line.v,screen)
                 if panel then loadout.scanInventory(panel);loadout.bagRead=panel;return end
             end
@@ -3699,7 +3717,7 @@ do
         local bag,heroes,gear
         for _,r in ipairs(list) do
             local t=r.t
-            if t=="INVENTORY" or t=="คลัง" or t:find("EGGS & BAGS",1,true) or t:find("ไข่และถุง",1,true) then bag=r.v end
+            if (t=="BAG" and not owner(r.v,screen) and itemPanel(r.v,screen)) or t=="INVENTORY" or t=="คลัง" or t:find("EGGS & BAGS",1,true) or t:find("ไข่และถุง",1,true) then bag=r.v end
             if t=="HEROES" or t=="ฮีโร่" or t=="ฮีโร" then
                 if not owner(r.v,screen) then heroes=r.v end
             end
@@ -3845,7 +3863,7 @@ do
                 end
                 loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
             end
-            local diagnostics={version="7.9.69",bag=loadout.coverage,slots=loadout.observed.lg==true,
+            local diagnostics={version="7.9.70",bag=loadout.coverage,slots=loadout.observed.lg==true,
                 pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
             for k,v in pairs(loadout.finishTeam()) do diagnostics[k]=v end
             local function current(part)
@@ -3934,7 +3952,10 @@ do
                 local headers={["Content-Type"]="application/json"}
                 local auth=post({Url="https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key="..currentConfig.webKey,
                     Method="POST",Headers=headers,Body=http:JSONEncode({email="sender@apl.invalid",password=current,returnSecureToken=true})})
-                if not auth or tonumber(auth.StatusCode or auth.Status)~=200 then return auth end
+                if not auth or tonumber(auth.StatusCode or auth.Status)~=200 then
+                    log("Vault | Firebase sign-in failed • HTTP "..tostring(auth and (auth.StatusCode or auth.Status) or "unavailable"))
+                    return auth
+                end
                 local id=http:JSONDecode(auth.Body).idToken
                 if type(id)~="string" or generation~=currentGeneration or not gui.Parent then return end
                 local stamp={[".sv"]="timestamp"}
@@ -3946,8 +3967,15 @@ do
                 end
                 if next(data) then update["history/"..player.Name.."/"..slot]={seen=stamp,items=data} end
                 local function patch()
-                    return post({Url=currentConfig.url.."/apl.json?auth="..http:UrlEncode(id),Method="PATCH",
+                    local response=post({Url=currentConfig.url.."/apl.json?auth="..http:UrlEncode(id),Method="PATCH",
                         Headers=headers,Body=http:JSONEncode(update)})
+                    if response and tonumber(response.StatusCode or response.Status)==401 then
+                        local why=tostring(response.Body or ""):lower()
+                        local reason=why:find("permission denied",1,true) and "permission denied"
+                            or why:find("expired",1,true) and "token expired" or "authorization rejected"
+                        log("Vault | Firebase PATCH 401 • "..reason)
+                    end
+                    return response
                 end
                 local path="accounts/__gd__"..tostring(player.UserId)
                 if ledger then update[path]={seen=stamp,gear=ledger} end
@@ -4000,6 +4028,11 @@ do
             end
             if not regular then return end
             loadout.syncResult=parts.lt and ("HTTP "..tostring(code or "failed")) or "loadout not acknowledged"
+            if next(data) then
+                local total=0
+                for _ in pairs(data) do total=total+1 end
+                log("Inventory | "..total.." quantities • "..(code==200 and "accepted" or "pending").." • HTTP "..tostring(code or "failed"))
+            end
             if next(parts) then log("Loadout | Firebase PATCH • "..tostring(code or "failed")) end
             if code==200 then
                 if parts.lt then log("Team | Firebase accepted "..tostring(teamSent).." rows • current "..teamDetected.."/4 • cached "..(teamSent-teamDetected)) end
