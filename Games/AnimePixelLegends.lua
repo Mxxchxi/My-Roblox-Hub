@@ -648,7 +648,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.63"
+    title.Text = "APL   /   V7.9.64"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -997,7 +997,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.63 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.64 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1910,7 +1910,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.63")
+gui:SetAttribute("APLVersion","7.9.64")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -2491,7 +2491,9 @@ do
                 if n then header,count=o,tonumber(n);break end
             end
         end
-        if not header or count>100 then return end
+        if not header then return end
+        loadout.scanAt=os.time()
+        if count>100 then loadout.scanIssue="gear bag exceeds scanner limit";return end
         local root=header.Parent
         while root and root~=screen do
             local found=false
@@ -2541,7 +2543,11 @@ do
                         row.rank=row.rank or txt:match("^([A-Z][+]?)$")
                         row.level=row.level or tonumber(txt:match("^%+(%d+)$"))
                         match=merge(match,gearLabel(v))
-                        local tag=v.Name:lower()
+                        local tag=v.Name:lower():gsub("[ _%-]","")
+                        local childSlot=gearNumber(v,false)
+                        if childSlot~=nil and gearSlot~=false then
+                            if childSlot==false then gearSlot=false else gearSlot=merge(gearSlot,childSlot) end
+                        end
                         if tag=="gearslot" or tag=="equipmentslot" then
                             local n=tonumber(txt:match("^[12]$") or txt:upper():match("^GEAR([12])$") or "")
                             if n and gearSlot~=false then gearSlot=merge(gearSlot,n) end
@@ -2556,7 +2562,7 @@ do
                             local w=v.AbsoluteSize.X/size.X
                             local x=(v.AbsolutePosition.X-pos.X)/size.X
                             local y=(v.AbsolutePosition.Y-pos.Y)/size.Y
-                            if w>=0.16 and w<=0.54 and x<0.22 and y>=0.43 and y<1 and x>=0 then
+                            if tag=="fighterportrait" or tag=="heroportrait" or tag=="equippedbyimage" or w>=0.16 and w<=0.54 and x<0.22 and y>=0.43 and y<1 and x>=0 then
                                 local rect=v.ImageRectSize
                                 if row.face and row.face~=id then faceConflict=true end
                                 row.face=id
@@ -2593,7 +2599,7 @@ do
                 end
             end
         end
-        if #items~=count then return end
+        if #items~=count then loadout.scanIssue="gear cards "..#items.."/"..count;return end
         for _,r in ipairs(items) do learn(r.icon,r.matched) end
         local named=0
         for _,r in ipairs(items) do
@@ -3069,10 +3075,14 @@ do
             local pets={Pet={},Beast={}}
             local empty,bad={},{}
             local nodes=root:GetDescendants()
+            if tag(root)=="equippedpets" or tag(root)=="equippedbeasts" then
+                if attr(root,"EquippedCount")==0 then empty[tag(root)=="equippedpets" and "Pet" or "Beast"]=true end
+            end
             local profiles={}
             local trace,labels={},{}
             for _,v in ipairs(nodes) do
                 local gui=v:IsA("GuiObject")
+                local visible=gui and isVisible(v)
                 local parent=gui and tag(v.Parent)
                 local teamRow=parent=="equippedteam" or parent=="teamslots" or parent=="activefighters" or parent=="equippedheroes"
                 local explicit=gui and slot(attr(v,"TeamSlot","EquippedTeamSlot","ActiveTeamSlot"))
@@ -3099,7 +3109,8 @@ do
                         if r.name and r.name:upper()~="EMPTY" and not formation[r.name:upper()] then cards[v]=r end
                     end
                 end
-                if gui and isVisible(v) then
+                local kind,target,dest
+                if visible then
                     if v:GetAttribute("InventoryType") then pcall(loadout.tradeCard,v) end
                     local k,parent=tag(v),tag(v.Parent)
                     if #trace<12 and (v:IsA("ImageLabel") or v:IsA("ImageButton")) and not labels[k] then
@@ -3143,15 +3154,25 @@ do
                             if profile.name and profile.imageSource then record(category.."|"..profile.name:upper()) end
                         end
                     end
-                    local kind=gearKind(v)
-                    local target=uid(attr(v,"EquippedByUID","EquippedHeroUID","EquippedFighterUID","WearerUID"))
+                    kind=gearKind(v)
+                    target=uid(attr(v,"EquippedByUID","EquippedHeroUID","EquippedFighterUID","WearerUID"))
                     local wearer=cleanName(attr(v,"EquippedByName","EquippedHeroName") or text(at(v,"EquippedBy")))
-                    local dest=slot(attr(v,"EquippedBySlot","EquippedHeroSlot"))
+                    dest=slot(attr(v,"EquippedBySlot","EquippedHeroSlot"))
                     if (target or dest or wearer) and attr(v,"Equipped")~=false and attr(v,"IsEquipped")~=false then
                         local number=gearNumber(v,false)
                         if number or kind then
                             linked[#linked+1]={v=v,kind=kind or "Gear",number=number or nil,target=target,dest=dest,heroName=wearer}
                         end
+                    end
+                end
+                -- Read active animals from structured state even if their panel is collapsed.
+                if gui and (visible or parent=="equippedpets" or parent=="equippedbeasts" or parent=="activepets" or parent=="activebeasts"
+                    or attr(v,"ActivePet","ActiveBeast","Equipped","IsEquipped")==true) and (visible or activeNode(v)) then
+                    local k=tag(v)
+                    if not visible then
+                        kind=gearKind(v)
+                        target=uid(attr(v,"EquippedByUID","EquippedHeroUID","EquippedFighterUID","WearerUID"))
+                        dest=slot(attr(v,"EquippedBySlot","EquippedHeroSlot"))
                     end
                     local animal=(parent=="equippedpets" or parent=="activepets" or parent=="petslots") and "Pet"
                         or (parent=="equippedbeasts" or parent=="activebeasts" or parent=="beastslots") and "Beast"
@@ -3164,15 +3185,16 @@ do
                         if attr(v,"EquippedCount")==0 then empty[k=="equippedpets" and "Pet" or "Beast"]=true end
                     end
                     if active==true and attr(v,"IsEquipped")~=false then
-                        if attr(v,"HeroName","FighterName","HeroUID","FighterUID") and not kind and not cards[v] then
+                        if isVisible(v) and attr(v,"HeroName","FighterName","HeroUID","FighterUID") and not kind and not cards[v] then
                             local r=describe(v,"Hero")
                             if r.name and slot(attr(v,"TeamSlot","EquippedTeamSlot","ActiveTeamSlot")) then cards[v]=r end
                         end
-                        if attr(v,"ActivePet")==true or attr(v,"PetName","PetUID") or k=="pet" or k=="petcard" or attr(v,"Type")=="Pet" then animal="Pet"
-                        elseif attr(v,"ActiveBeast")==true or attr(v,"BeastName","BeastUID") or k=="beast" or k=="beastcard" or attr(v,"Type")=="Beast" then animal="Beast" end
+                        if attr(v,"ActivePet")==true or attr(v,"PetName","PetUID") or k=="pet" or k=="petcard" or attr(v,"Type","InventoryType")=="Pet" then animal="Pet"
+                        elseif attr(v,"ActiveBeast")==true or attr(v,"BeastName","BeastUID") or k=="beast" or k=="beastcard" or attr(v,"Type","InventoryType")=="Beast" then animal="Beast" end
                     end
-                    if animal and active~=false and attr(v,"IsEquipped")~=false and attr(v,"Empty","IsEmpty")~=true then
-                        local r=describe(v,animal)
+                    if animal and (active==true or (parent~="petslots" and parent~="beastslots")) and active~=false and attr(v,"IsEquipped")~=false and attr(v,"Empty","IsEmpty")~=true then
+                        local r=describe(v,animal,true)
+                        r.active=true;r.observedAt=os.time()
                         r.slot=slot(attr(v,"EquippedSlot","Slot","SlotIndex") or k:match("(%d+)$"))
                         r.uid=uid(attr(v,animal.."UID","UID","InstanceId"))
                         r.owner=target;r.ownerSlot=dest
@@ -3202,6 +3224,7 @@ do
                 local rows={}
                 for _,r in pairs(set) do rows[#rows+1]=r end
                 table.sort(rows,function(a,b) return tostring(a.slot or a.uid)<tostring(b.slot or b.uid) end)
+                if empty[kind] and #rows>0 then bad[kind]=true end
                 if bad[kind] then loadout.note(kind,"ambiguous or incomplete slots") end
                 if not bad[kind] and (#rows>0 or empty[kind]) then
                     stage(kind=="Pet" and "lp" or "lb",rows)
@@ -3211,7 +3234,7 @@ do
             local nested={}
             for v,r in pairs(cards) do
                 for _,node in ipairs(v:GetDescendants()) do
-                    if node:IsA("GuiObject") and isVisible(node) then
+                    if node:IsA("GuiObject") and activeNode(node) and (isVisible(node) or gearNumber(node,true)) then
                         local number=gearNumber(node,true)
                         local kind=gearKind(node)
                         if number or kind then
@@ -3234,7 +3257,7 @@ do
             for _,link in ipairs(linked) do
                 local v=link.v
                 if (link.card or not nested[v]) and link.number then
-                    local g=describe(v,link.kind)
+                    local g=describe(v,link.kind,link.card)
                     g.gearSlot=link.number
                     g.empty=attr(v,"Empty","IsEmpty")==true
                     if g.empty or g.name or g.icon then
@@ -3254,8 +3277,9 @@ do
         function loadout.worn(wearers)
             local team={}
             for _,r in ipairs(loadout.cache.lt or {}) do if not r.retained then team[#team+1]=r end end
-            if not wearers or not team or #team==0 then return end
+            if not wearers or #team==0 then return end
             local rows,portraits={},{}
+            loadout.unslotted={}
             local candidates,conflicts=0,0
             for item,explicit in pairs(wearers) do
                 candidates=candidates+1
@@ -3289,7 +3313,7 @@ do
                         elseif not previous or previous.key~=key then portraits[match]=false end
                     end
                 end
-                if match and (item.icon or item.item) then
+                if match and not item.slotConflict and (item.icon or item.item) then
                     local kind=types[tostring(item.kind):lower()] or "Unresolved"
                     rows[#rows+1]={owner=match.uid,ownerSlot=match.slot,heroName=match.name,kind=kind,gearSlot=item.gearSlot,
                         icon=tostring(item.icon):match("^(%d+):0:0$"),name=item.item,level=item.level,rank=item.rank,pct=item.pct,rarity=item.rarity}
@@ -3302,13 +3326,16 @@ do
                     changed=true
                 else loadout.note("Hero "..hero.slot,"conflicting wearer portraits") end
             end
-            if changed then stage("lt",team) end
+            if changed then stage("lt",loadout.cache.lt) end
             table.sort(rows,function(a,b)
                 if a.ownerSlot~=b.ownerSlot then return a.ownerSlot<b.ownerSlot end
                 return a.kind..tostring(a.icon or a.name)<b.kind..tostring(b.icon or b.name)
             end)
             local unnumbered=0
             for _,row in ipairs(rows) do if not row.gearSlot then unnumbered=unnumbered+1 end end
+            for _,row in ipairs(rows) do
+                if not row.gearSlot and #loadout.unslotted<8 then loadout.unslotted[#loadout.unslotted+1]=row end
+            end
             loadout.coverage={candidates=candidates,matched=#rows,unnumbered=unnumbered,conflicts=conflicts}
             loadout.note("Inventory owners","matched "..#rows.."/"..candidates.." / without gear slot "..unnumbered.." / invalid slots "..conflicts)
             if #rows>0 then
@@ -3320,6 +3347,7 @@ do
         function loadout.scan(root,hud)
             if not root then return end
             local ok,err=pcall(collect,root,hud)
+            if not ok then loadout.panelIssue="loadout panel scan error" end
             if not ok and not loadout.warn then log("Vault | Loadout • "..tostring(err));loadout.warn=true end
         end
     end
@@ -3365,6 +3393,8 @@ do
         pcall(inspectEquipment,screen,nodes)
         local value,named,count,wearers=readGear(screen,nodes)
         saveNames()
+        if value and #value>=31000 then loadout.scanIssue="bag payload too large"
+        elseif value and value~=candidate then loadout.scanIssue="waiting for stable bag" end
         if value and value==candidate and #value<31000 then
             if value~=lastGear or not drops.state or os.time()-drops.state.at>=60 then
                 local ok=pcall(function()
@@ -3373,6 +3403,8 @@ do
                 if not ok and not drops.failed then drops.failed=true;log("Vault | Drop observation skipped") end
             end
             loadout.bag=wearers
+            loadout.stableAt=os.time()
+            loadout.scanIssue=nil
             if value==lastGear then return end
             lastGear=value
             gearPending='{"at":'..os.time()..',"bag":'..value..'}'
@@ -3456,6 +3488,7 @@ do
         ui.itemBox.Text=tostring(ui.itemMinutes)
     end)
     local function stopScan(now,reason)
+        loadout.scanResult=reason
         state=nil
         checkAt=now+1
         log("Vault | "..reason)
@@ -3487,6 +3520,9 @@ do
         return pcall(firesignal,v.Activated,nil,1)
     end
     local function idleInventory(hud,now,free)
+        if not state and token and ui.itemMinutes>0 and not free and os.time()>=ui.lastItems+ui.itemMinutes*60 then
+            loadout.scanResult="waiting for idle game"
+        end
         if not state and (ui.itemMinutes==0 or not token or not free
             or os.time()<ui.lastItems+ui.itemMinutes*60) then return false end
         if now<checkAt then return state~=nil end
@@ -3514,6 +3550,7 @@ do
             local open=button(list,screen,"BAG","กระเป๋า")
             if not activateNav(open) then checkAt=now+10;return false end
             state={step="bag",since=now}
+            loadout.scanResult="scan started"
             ui.lastItems=os.time()
             savePreferences()
             log("Vault | Checking Bag")
@@ -3595,7 +3632,7 @@ do
         if roll and isVisible(roll) then ui.observeQty("Pity",readPity(roll)) end
         local ok=pcall(loadout.panels,hud)
         if not ok then loadout.note("UI","panel scan failed") end
-        if ui.itemMinutes>0 then pcall(sampleGear,hud) end
+        if ui.itemMinutes>0 and not pcall(sampleGear,hud) then loadout.scanIssue="gear scanner error" end
         local now,sync=os.clock(),modeSync
         local untilInventory=ui.lastItems+900-os.time()
         local align=nextSend>0 and ui.itemMinutes==15 and untilInventory>=0 and untilInventory<=20
@@ -3615,7 +3652,7 @@ do
             if screen and hud and screen~=hud then
                 for _,v in ipairs(screen:GetDescendants()) do
                     local k=v.Name:lower():gsub("[^a-z0-9]","")
-                    if k=="equippedteam" or k=="teamslots" or k=="equippedheroes" or k=="activefighters" then
+                    if k=="equippedteam" or k=="teamslots" or k=="equippedheroes" or k=="activefighters" or k=="equippedpets" or k=="activepets" or k=="equippedbeasts" or k=="activebeasts" then
                         local p=v
                         while p and p~=hud and p~=screen and p:GetAttribute("Active")~=false and not p.Name:lower():find("template") do p=p.Parent end
                         if p==screen then loadout.scan(v,false) end
@@ -3625,7 +3662,7 @@ do
             loadout.scan(hud,true)
             if loadout.observed.lt and loadout.bag then
                 local joined=pcall(loadout.worn,loadout.bag)
-                if not joined then loadout.note("Gear","join failed") end
+                if not joined then loadout.panelIssue="gear owner join failed";loadout.note("Gear","join failed") end
             end
             for i=1,2 do
                 local filled,empty=0,0
@@ -3636,9 +3673,36 @@ do
                 end
                 loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
             end
-            local diagnostics={version="7.9.63",bag=loadout.coverage,slots=loadout.observed.lg==true,
+            local diagnostics={version="7.9.64",bag=loadout.coverage,slots=loadout.observed.lg==true,
                 pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
             for k,v in pairs(loadout.finishTeam()) do diagnostics[k]=v end
+            local function current(part)
+                return loadout.observed[part] and loadout.cache[part] or {}
+            end
+            local pictures,matched=0,0
+            for _,r in ipairs(current("lt")) do if not r.retained and r.icon then pictures=pictures+1 end end
+            for _,g in ipairs(current("lg")) do
+                if not g.retained and not g.empty and g.gearSlot then
+                    for _,h in ipairs(current("lt")) do
+                        if not h.retained and (g.owner or g.ownerSlot or g.heroName) and (not g.owner or h.uid==g.owner)
+                            and (not g.ownerSlot or h.slot==g.ownerSlot) and (not g.heroName or h.name:upper()==g.heroName:upper()) then matched=matched+1;break end
+                    end
+                end
+            end
+            diagnostics.images=pictures
+            diagnostics.numbered=matched
+            diagnostics.pets=#current("lp")
+            diagnostics.beasts=#current("lb")
+            diagnostics.unslotted=loadout.unslotted
+            diagnostics.lastScan=loadout.scanAt
+            diagnostics.stableAt=loadout.stableAt
+            diagnostics.attempt=ui.lastItems
+            diagnostics.scanResult=loadout.scanResult
+            diagnostics.previousSync=loadout.syncResult
+            diagnostics.errorReason=loadout.panelIssue or loadout.scanIssue or (not loadout.bag and "no stable bag this cycle")
+                or (loadout.coverage and loadout.coverage.unnumbered>0 and "missing explicit gear slot") or nil
+            loadout.panelIssue=nil
+            loadout.unslotted=nil
             teamSent=diagnostics.sent
             local tradeOK,tradeBody=pcall(loadout.tradePayload)
             if tradeOK then parts.tv=tradeBody end
@@ -3650,6 +3714,11 @@ do
                 local value=loadout.dirty[key]
                 if loadout.observed[key] and loadout.cache[key] then
                     local body=loadout.encode(loadout.cache[key],loadout.last[key],key=="lt" and diagnostics or nil)
+                    if #body>31000 and key=="lt" then
+                        diagnostics.unslotted=nil
+                        diagnostics.errorReason="unplaced gear exceeds payload limit"
+                        body=loadout.encode(loadout.cache[key],loadout.last[key],diagnostics)
+                    end
                     if #body<=31000 then value=body;loadout.dirty[key]=body end
                     loadout.observed[key]=nil
                 end
@@ -3739,6 +3808,7 @@ do
                 end
             end
             if not regular then return end
+            loadout.syncResult=parts.lt and ("HTTP "..tostring(code or "failed")) or "loadout not acknowledged"
             if next(parts) then log("Loadout | Firebase PATCH • "..tostring(code or "failed")) end
             if code==200 then
                 if parts.lt then log("Team | Firebase accepted "..tostring(teamSent).."/4 rows") end
