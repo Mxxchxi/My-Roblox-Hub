@@ -234,8 +234,8 @@ ui.alertStatus=make("TextLabel","AlertStatus",launcher,"Discord / session only")
 ui.summary=make("TextLabel","Summary",launcher,"")
 ui.gems=make("TextLabel","Balance",launcher,"")
 ui.manual={resume=make("TextButton","ManualResume",launcher,"MANUAL  /  RESUME")}
-ui.manual.resume.Visible=false
-ui.manual.status=make("TextLabel","ManualStatus",launcher,"")
+
+ui.manual.status=make("TextButton","ManualStatus",launcher,"")
 ui.manual.status.Visible=false
 ui.track=make("Frame","Track",launcher)
 ui.track.ClipsDescendants=true
@@ -279,7 +279,12 @@ ui.quote=make("TextLabel","SummonQuote",launcher,"")
 local summonTab = make("TextButton", "SummonTab", launcher, "SUMMON")
 local playTab = make("TextButton", "PlayTab", launcher, "PLAY")
 local minimize = make("TextButton", "Minimize", launcher, "-")
-local restore = make("TextButton", "Restore", gui, "APL  +")
+ui.manual.bar=make("Frame","ManualBar",gui)
+ui.manual.scale=Instance.new("UIScale")
+ui.manual.scale.Parent=ui.manual.bar
+ui.manual.small=make("TextButton","MiniManualStatus",ui.manual.bar,"AUTO MODE")
+ui.manual.toggle=make("TextButton","MiniManualResume",ui.manual.bar,"MANUAL  /  RESUME")
+local restore = make("TextButton", "Restore", ui.manual.bar, "APL  +")
 local playPage = make("Frame", "PlayPage", launcher)
 ui.event={tier=saved.eventTier or 3,levels={},quests=saved.quests~=false,claim=saved.claim~=false,questAt=0,auto=saved.eventAuto or false,active=false,after=0}
 do
@@ -502,6 +507,13 @@ do
     end
     ui.minutesLabel=label(ui.solo.view,"Interval","Cooldown (min)",14,309,110)
     ui.minutesLabel.TextSize=11
+    function ui.manual.fit(vp)
+        local width=vp and vp.X or 1920
+        if width~=ui.manual.width then
+            ui.manual.width=width
+            ui.manual.scale.Scale=math.max(0.1,math.min(1,(width-8)/380))
+        end
+    end
     function ui.arrange(active,skin)
         local wide=active=="Play" or active=="Crests"
         ui.header.Visible=wide
@@ -516,7 +528,9 @@ do
         ui.card.BackgroundColor3=styleIndex==1 and rgb(21,22,28) or skin[3]
         ui.header.TextSize=13
         place(ui.header,wide and 336 or 284,12,80,26)
-        place(ui.gems,width-190,10,136,30)
+        place(ui.gems,142,26,170,18)
+        place(ui.brand,142,5,170,20)
+        ui.brand.Text="APL  /  AUTO MODE"
         ui.gems.TextSize=11
         place(ui.manual.resume,width-190,10,136,30)
         ui.manual.resume.BackgroundColor3=skin[5]
@@ -528,7 +542,19 @@ do
         ui.manual.status.BackgroundTransparency=0
         ui.manual.status.BackgroundColor3=rgb(255,201,90)
         ui.manual.status.TextColor3=rgb(38,26,6)
-        if ui.manual.shown then restore.BackgroundColor3=rgb(255,201,90) end
+        local m=ui.manual
+        place(m.bar,4,4,380,46)
+        m.bar.BackgroundColor3=skin[3]
+        m.fit(vp)
+        place(m.small,4,4,170,38)
+        place(m.toggle,184,8,136,30)
+        m.toggle.BackgroundColor3,m.toggle.TextColor3=skin[5],rgb(17,24,35)
+        m.toggle.TextSize=11
+        m.small.TextSize=12
+        m.small.Font=Enum.Font.GothamBold
+        m.small.BackgroundColor3=m.shown and rgb(255,201,90) or skin[4]
+        m.small.TextColor3=m.shown and rgb(38,26,6) or skin[6]
+        m.small.Interactable=m.shown==true
         place(minimize,width-42,10,30,28)
         ui.navTitle.TextSize=10
         ui.brand.TextSize=13
@@ -608,7 +634,7 @@ local function layout()
     local w,h = 360,366
     local activePage=logOpen and "Log" or page
     local isFood,hideSummon=activePage=="Food",activePage~="Summon"
-    launcher.Visible,restore.Visible=not compact,compact
+    launcher.Visible,ui.manual.bar.Visible,restore.Visible=not compact,compact,compact
     panel.Visible=logOpen
     playPage.Visible=activePage=="Play"
     ui.solo.view.Visible=activePage=="Play"
@@ -651,7 +677,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.67"
+    title.Text = "APL   /   V7.9.68"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -680,7 +706,7 @@ local function layout()
     ui.gems.TextColor3=styleIndex==1 and rgb(108,204,255) or skin[6]
     place(minimize,470,10,34,32)
     minimize.TextSize=19
-    place(restore,4,4,190,28)
+    place(restore,326,8,46,30)
     restore.BackgroundColor3,restore.TextColor3=readyColor,rgb(17,24,35)
     place(ui.summary,156,63,336,276)
     place(style,154,58,160,29)
@@ -1000,7 +1026,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.67 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.68 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1864,6 +1890,7 @@ action.Activated:Connect(function()
     elseif cooldown > 0 then
         cooldown = 0
         restore.Text = "APL  +"
+        if not ui.manual.shown then ui.manual.small.Text="AUTO MODE" end
         gui:SetAttribute("SummonStep", "stopped")
         rememberStart(false)
         finishLaunch("Cooldown cancelled. Auto off.")
@@ -1913,47 +1940,59 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.67")
+gui:SetAttribute("APLVersion","7.9.68")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
     local m=ui.manual
+    local duration,idle=300,3
     local function display(paused,now)
         if paused then
-            local left=not m.window and math.max(1,math.ceil(m.untilAt-now))
-            local seconds=m.window and math.max(0,math.ceil(m.closeAt-now))
-            local clock=seconds and string.format("%02d:%02d",math.floor(seconds/60),seconds%60)
-            local status=m.window and (m.closing and "Closing menu..." or "Waiting for menu "..clock)
-                or ("Resuming in "..left.."s")
-            if not m.shown then
-                m.restoreText=restore.Text
-                if not m.held then log("Manual | Automation paused") end
-            end
-            if m.status.Text~="MANUAL MODE\n"..status then
-                m.status.Text="MANUAL MODE\n"..status
-                restore.Text="APL  •  MANUAL  •  "..(m.window and ("MENU "..clock) or left.."s").."  +"
-            end
-            restore.BackgroundColor3=rgb(255,201,90)
-        elseif m.shown then
-            restore.Text=m.restoreText or "APL  +"
-            restore.BackgroundColor3=styles[styleIndex][5]
-            m.status.Text=""
+            local seconds=math.max(0,math.ceil((m.closeAt or m.untilAt)-now))
+            local clock=string.format("%02d:%02d",math.floor(seconds/60),seconds%60)
+            local status=m.closing and "Closing menu..." or m.window and ("Waiting for menu "..clock)
+                or m.explicit and clock or ("Resuming in "..math.max(0,math.ceil(m.untilAt-now)).."s")
+            local caption="MANUAL MODE\n"..status
+            if m.status.Text~=caption then m.status.Text,m.small.Text=caption,caption end
+            if not m.shown and not m.held then log("Manual | Automation paused") end
+        else
+            m.status.Text,m.small.Text="","AUTO MODE"
         end
         if m.shown==paused then return end
         m.shown=paused
         m.status.Visible=paused
+        m.small.Interactable=paused
+        m.small.BackgroundColor3=paused and rgb(255,201,90) or styles[styleIndex][4]
+        m.small.TextColor3=paused and rgb(38,26,6) or styles[styleIndex][6]
         ui.brand.Visible=not paused
-        m.resume.Visible=paused
         ui.gems.Visible=not paused
     end
     function m.release()
         if m.shown then log("Manual | Automation resumed") end
         m.untilAt,m.poll,m.held,m.window=nil,nil,nil,nil
-        m.closeAt,m.closing,m.retryAt=nil,nil,nil
+        m.closeAt,m.closing,m.retryAt,m.explicit=nil,nil,nil,nil
         ui.manualUntil=0
         display(false)
     end
-    m.resume.Activated:Connect(m.release)
+    local function toggle()
+        if m.untilAt then return m.release() end
+        local now=os.clock()
+        m.untilAt,m.closeAt,m.explicit,m.poll=now+duration,now+duration,true,0
+        m.paused(now)
+    end
+    local function extend()
+        if not m.shown or m.closing then return end
+        local now=os.clock()
+        local deadline=(m.window or m.explicit) and m.closeAt or m.untilAt
+        if now>=deadline then return end
+        m.closeAt=deadline+duration
+        m.untilAt,m.explicit=m.closeAt,true
+        display(true,now)
+    end
+    m.resume.Activated:Connect(toggle)
+    m.toggle.Activated:Connect(toggle)
+    m.status.Activated:Connect(extend)
+    m.small.Activated:Connect(extend)
     local function target(key)
         local pos=key.Position
         if not pos then return end
@@ -1969,11 +2008,11 @@ do
         if not pointer and t~=Enum.UserInputType.Keyboard and key.KeyCode~=Enum.KeyCode.ButtonA then return end
         if pointer and target(key)=="hub" then return end
         local now=os.clock()
-        ui.manualUntil=now+8
+        ui.manualUntil=now+idle
         if input:GetFocusedTextBox() and input:GetFocusedTextBox():IsDescendantOf(gui) then return end
         -- A requested Pixelmas handoff explicitly waits for the user's click.
         if ui.request and ui.request.event and ui.request.handUntil then return end
-        m.untilAt=now+(pointer and 8 or 2)
+        if not m.explicit then m.untilAt=now+(pointer and idle or 2) end
         m.poll=0
     end
     local function modal(screen,closeOnly)
@@ -2012,7 +2051,7 @@ do
         local screen=at(playerGui,"RollBrawl")
         if not m.closing then
             m.closing=now
-            log("Manual | 10 min • closing menu")
+            log("Manual | Timer expired • closing menu")
         end
         if not modal(screen) then
             log("Manual | Menu closed")
@@ -2041,7 +2080,7 @@ do
     end
     function m.paused(now)
         if not m.untilAt then return false end
-        if m.closeAt and now>=m.closeAt then return timeout(now) end
+        if (m.window or m.explicit) and m.closeAt and now>=m.closeAt then return timeout(now) end
         if m.window and isVisible(m.window) then display(true,now);return true end
         if m.window or now>=(m.poll or 0) or now>=m.untilAt then
             m.poll=now+0.45
@@ -2049,11 +2088,11 @@ do
             m.window=modal(at(playerGui,"RollBrawl"))
             if m.window then
                 if not m.held then log("Manual | Menu open • automation paused") end
-                m.closeAt=m.closeAt or now+600
+                if not m.closeAt or m.closeAt<=now then m.closeAt=now+duration end
                 m.held=true
             elseif previous then
-                m.closeAt=nil
-                m.untilAt=now+2
+                m.explicit=nil
+                m.untilAt=now+idle
             end
         end
         if not m.window and now>=m.untilAt then m.release();return false end
@@ -3797,7 +3836,7 @@ do
                 end
                 loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
             end
-            local diagnostics={version="7.9.67",bag=loadout.coverage,slots=loadout.observed.lg==true,
+            local diagnostics={version="7.9.68",bag=loadout.coverage,slots=loadout.observed.lg==true,
                 pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
             for k,v in pairs(loadout.finishTeam()) do diagnostics[k]=v end
             local function current(part)
@@ -7725,6 +7764,7 @@ local function cooldownTick(hud)
     if left <= 0 then
         cooldown = 0
         restore.Text = "APL  +"
+        if not ui.manual.shown then ui.manual.small.Text="AUTO MODE" end
         savePreferences()
         log("Cooldown finished / checking gems")
         startLaunch(nil)
@@ -7740,7 +7780,8 @@ local function cooldownTick(hud)
     end
     local clock = string.format("%02d:%02d:%02d", math.floor(left/3600), math.floor(left/60)%60, left%60)
     notice.Text = "Low gems / " .. clock
-    restore.Text = "APL   /   " .. clock .. "   +"
+    ui.manual.small.Text="AUTO MODE  /  "..clock
+    restore.Text = "APL  +"
 end
 
 task.defer(function()
@@ -7755,6 +7796,7 @@ task.defer(function()
         local hud = at(playerGui, "RollBrawl", "HUD")
         -- Keep display and passive observations live, but suspend every automated
         -- input path (including timeout cleanup) while a player owns a menu.
+        if compact and workspace.CurrentCamera then ui.manual.fit(workspace.CurrentCamera.ViewportSize) end
         local manualOK,paused=pcall(ui.manual.paused,os.clock())
         if not manualOK then ui.manual.release() end
         if not (manualOK and paused) then
