@@ -332,7 +332,7 @@ check('Stale APL build recovery, repeated stale='..tostring(stale),function()
     if stale then
         assert(current==old and f:loaderStatus():find('Old APL file',1,true),f:loaderStatus())
     else
-        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.67',f:loaderStatus())
+        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.68',f:loaderStatus())
     end
 end)
 end
@@ -1035,8 +1035,8 @@ check('retired preferences ignored and compact bar sits top left',function()
     local files = {['AnimePixelLegends_42_settings_v1.txt']='v1 Standard 50 2 Summon 1 0 4500 1'}
     local f = preferencesFixture(files)
     f:boot()
-    local bar = f.hub:FindFirstChild('Restore')
-    assert(bar.Visible and bar.Position.X==4 and bar.Position.Y==4 and bar.Size.X==190)
+    local bar = f.hub:FindFirstChild('ManualBar')
+    assert(bar.Visible and bar.Position.X==4 and bar.Position.Y==4 and bar.Size.X==380)
     assert(not f.hub:GetAttribute('PityTarget') and not f.hub:GetAttribute('PitySwitch'))
 end)
 check('low gems closes once, saves an hour and resumes only after expiry',function()
@@ -1342,7 +1342,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.67 ready'))
+    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.68 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1391,7 +1391,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.67 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.68 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -2226,7 +2226,7 @@ check('Play dashboard, left Alt and restore retain tab and log state without gam
     f:boot()
     local main = f.hub:FindFirstChild('AutoSummon')
     local play = main:FindFirstChild('PlayPage')
-    local restore = f.hub:FindFirstChild('Restore')
+    local restore = f.hub:FindFirstChild('ManualBar'):FindFirstChild('Restore')
     local alt = {KeyCode=f.env.Enum.KeyCode.LeftAlt}
     f:button('LOG').Activated:Fire()
     f:button('PLAY').Activated:Fire()
