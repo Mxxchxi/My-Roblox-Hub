@@ -648,7 +648,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.65"
+    title.Text = "APL   /   V7.9.66"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -997,7 +997,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.65 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.66 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1910,7 +1910,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.65")
+gui:SetAttribute("APLVersion","7.9.66")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -3686,7 +3686,7 @@ do
                 end
                 loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
             end
-            local diagnostics={version="7.9.65",bag=loadout.coverage,slots=loadout.observed.lg==true,
+            local diagnostics={version="7.9.66",bag=loadout.coverage,slots=loadout.observed.lg==true,
                 pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
             for k,v in pairs(loadout.finishTeam()) do diagnostics[k]=v end
             local function current(part)
@@ -3723,7 +3723,14 @@ do
             for _,info in ipairs(diagnostics.teamSlots) do
                 loadout.note("Slot "..info.slot,info.status..(info.reason and " / "..info.reason or "")..(info.status=="Unknown" and info.observedAt and " / cached" or ""))
             end
-            if diagnostics.errorReason then loadout.note("Scan issue",diagnostics.errorReason) end
+            if diagnostics.errorReason then
+                loadout.note("Scan issue",diagnostics.errorReason)
+                local remaining=math.max(0,ui.lastItems+ui.itemMinutes*60-os.time())
+                local reason=ui.itemMinutes==0 and "disabled" or state and state.step
+                    or remaining>0 and ("next in "..remaining.."s") or now<checkAt and "startup or navigation delay"
+                    or loadout.scanResult or "waiting for available UI"
+                loadout.note("Inventory check",reason.." / "..(loadout.stableAt and "last stable "..loadout.stableAt or "no stable scan yet"))
+            end
             local tradeOK,tradeBody=pcall(loadout.tradePayload)
             if tradeOK then parts.tv=tradeBody end
             loadout.trade=nil
@@ -6543,14 +6550,20 @@ end
             return found,"ready"
         end
         -- A tab click is only a request. Resolve fresh visible content every tick.
-        local function guildContent(root,list)
+        local function guildContent(root,list,r)
             local board,quests,title,duplicate=false,false,nil,false
+            local marker,damageSeen,attemptSeen,fightSeen
             local selected=root:GetAttribute("ActiveTab")
             if type(selected)=="string" then selected=clean(selected:upper());selected=aliases[selected] or selected else selected=nil end
             for _,line in ipairs(list) do
                 local t=clean(line.t)
                 if t=="SENT" or t=="ส่งแล้ว" or t=="WEEKLY QUESTS" or t=="FREE SLOT" or t=="QUEST TAKEN"
-                    or t=="เควสรายสัปดาห์" or t=="รับเควสแล้ว" or t:find("NEW BOARD",1,true) or t:find("กระดานใหม่",1,true) then board=true end
+                    or t=="เควสรายสัปดาห์" or t=="รับเควสแล้ว" or t:find("NEW BOARD",1,true) or t:find("กระดานใหม่",1,true) then
+                    board=true;marker=marker or t:sub(1,48)
+                end
+                if t:find("DAMAGE TODAY",1,true) or t:find("ความเสียหายวันนี้",1,true) then damageSeen=true end
+                if t:find("ATTEMPTS",1,true) and not t:find("RESET",1,true) or t:find("ครั้งที่ลองวันนี้",1,true) then attemptSeen=true end
+                if t=="FIGHT" or t=="FIGHT BOSS" or t=="ต่อสู้" then fightSeen=true end
                 if t=="GUILD QUESTS AND MILESTONES" or t=="MILESTONES" or t=="ภารกิจกิลด์และเหตุการณ์สำคัญ" or t=="เหตุการณ์สำคัญ" then quests=true end
                 if t=="THE DAILY GUILD BOSS" or t=="บอสกิลด์ประจำวัน" then
                     if title then duplicate=true end
@@ -6563,6 +6576,11 @@ end
                     if selected and selected~=name then return "Conflict" end
                     selected=name
                 end
+            end
+            if r.phase=="boss" then
+                local proof="Board="..(marker or "-").." / selected="..tostring(selected or "-").." / Boss title="..(title and "yes" or "no")
+                    .." / damage="..(damageSeen and "yes" or "no").." / attempts label="..(attemptSeen and "yes" or "no").." / fight label="..(fightSeen and "yes" or "no")
+                if proof~=r.tabProof then log("Guild | Window evidence • "..proof);r.tabProof=proof end
             end
             if board then
                 if title or quests or selected and selected~="BOARD" then return "Board",nil,nil,true end
@@ -6721,7 +6739,7 @@ end
                 if state=="" and not root then return end
                 r.phase="boss";r.tabAt=nil;r.openAt=nil;r.first=nil;r.deadline=now+30;r.nextAt=now+2
                 r.inFight,r.left,r.closed,r.back=nil,nil,nil,nil
-                r.bossAt=nil;r.bossStatus=nil;r.panelVerified=nil;r.tabRetried=nil;r.currentTab=nil
+                r.bossAt=nil;r.bossStatus=nil;r.panelVerified=nil;r.tabRetried=nil;r.currentTab=nil;r.viaQuests=nil;r.tabProof=nil
                 note("Rechecking boss attempts");return
             end
             if picker then
@@ -6779,7 +6797,7 @@ end
             if r.phase=="quests" and not g.claim or r.phase=="board" and not g.board or r.phase=="boss" and not g.boss then advance(r,now);return end
             local quests=r.phase=="quests"
             local board=r.phase=="board"
-            local current,panel,content,conflict=guildContent(root,list)
+            local current,panel,content,conflict=guildContent(root,list,r)
             if r.currentTab~=current then
                 log("Guild | Current tab: "..current);r.currentTab=current
             end
@@ -6793,15 +6811,25 @@ end
                         log("Guild | "..r.tabFailure)
                     end
                     advance(r,now)
+                elseif r.phase=="boss" and r.viaQuests and (current~="Quests" or conflict) then
+                    -- Navigation only. Do not execute quest or board actions during recovery.
+                    return
+                elseif r.phase=="boss" and current=="Board" and not conflict and r.tabAt
+                    and not r.tabRetried and now-r.tabAt>=3 and find(list,root,"QUESTS","เควส") then
+                    local tab=find(list,root,"QUESTS","เควส")
+                    if press(r,tab,"Board still visible • Quests recovery requested",now) then
+                        r.viaQuests=true
+                    else note("Quests recovery blocked");r.nextAt=now+0.5 end
                 elseif current~="Boss incomplete" and (not r.tabAt or (now-r.tabAt>=3 and not r.tabRetried)) then
                     local tab=find(list,root,quests and "QUESTS" or board and "BOARD" or "BOSS",quests and "เควส" or board and "บอร์ด" or "บอส")
-                    if press(r,tab,wanted.." tab requested",now) then
+                    if press(r,tab,wanted.." tab requested #"..(r.tabAt and "2" or "1"),now) then
+                        if r.viaQuests then r.viaQuests=nil;r.tabWait=now end
                         r.tabRetried=r.tabAt~=nil;r.tabAt=now
                     else note("Tab missing or covered • "..r.phase);r.nextAt=now+0.5 end
                 end
                 return
             end
-            r.tabWait=nil
+            r.tabWait=nil;r.viaQuests=nil
             if panel then
                 root,list=panel,content
                 if not r.panelVerified then log("Guild | Boss panel detected");r.panelVerified=true end
