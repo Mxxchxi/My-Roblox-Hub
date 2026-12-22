@@ -33,7 +33,7 @@ local path = key .. ".txt"
 local read = type(readfile) == "function" and readfile or settings.readfile
 local write = type(writefile) == "function" and writefile or settings.writefile
 local function decode(raw)
-    if type(raw) ~= "string" or #raw > 816 then return end
+    if type(raw) ~= "string" or #raw > 825 then return end
     local baseGuild,gflags=raw:match("^(v1 .+) guild=([01][01][01])$")
     if baseGuild then raw=baseGuild end
     local priorWorld,autoWorld=raw:match("^(v1 .+) wb=([01])$")
@@ -71,6 +71,8 @@ local function decode(raw)
         interval=tonumber(interval)
         if interval<1 or interval>1440 then interval=nil end
     end
+    local migrated
+    raw,migrated=raw:gsub(" timing=2$","")
     local prior,caps=raw:match("^(v1 .+) caps=([%d,]+)$")
     local limits={}
     if prior then
@@ -113,6 +115,12 @@ local function decode(raw)
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
     if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Crests" and tab ~= "Guild" and tab ~= "Events" and tab ~= "Overview" and tab ~= "Settings" then return end
+    if migrated==0 then
+        if (tonumber(due) or 0)>0 then due=math.max(0,tonumber(due)+(290-(interval or 300))*60) end
+        if (tonumber(rewardDue) or 0)>0 then rewardDue=tonumber(rewardDue)+14400 end
+        interval=290
+        if tonumber(minutesItems)~=0 then minutesItems=15 end
+    end
     return {quality=quality,fps=fps,guild=gflags,autoWorld=autoWorld~="0",eventTier=tonumber(eventTier),quests=quests~="0",claim=claim~="0",itemMinutes=tonumber(minutesItems),lastItems=tonumber(lastItems),eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
@@ -208,7 +216,7 @@ do
     c.level.ClearTextOnFocus=false
     c.cap.ClearTextOnFocus=false
 end
-ui.itemMinutes=saved.itemMinutes or 30
+ui.itemMinutes=saved.itemMinutes or 15
 ui.lastItems=math.min(saved.lastItems or 0,os.time())
 ui.itemLabel=make("TextLabel","ItemCheckLabel",launcher,"Item check every")
 ui.itemBox=make("TextBox","ItemCheckMinutes",launcher,tostring(ui.itemMinutes))
@@ -357,7 +365,7 @@ ui.event.note=make("TextLabel","EventStatus",ui.event.view,"Ready to open Pixelm
 ui.event.questToggle=make("TextButton","EventQuests",ui.event.view,"")
 ui.event.claimToggle=make("TextButton","EventClaim",ui.event.view,"")
 ui.event.check=make("TextButton","EventCheck",ui.event.view,"CHECK & CLAIM NOW")
-ui.event.qstatus=make("TextLabel","QuestStatus",ui.event.view,"Pixelmas quests  /  5 min")
+ui.event.qstatus=make("TextLabel","QuestStatus",ui.event.view,"Pixelmas quests  /  60 min")
 ui.event.hint=make("TextLabel","EventHint",ui.event.view,"Difficulty applies to Solo, Auto Event and Quests")
 local rewards={on=true,due=saved.rewardDue or 0}
 rewards.tab=make("TextButton","RewardsTab",launcher,"REWARDS")
@@ -440,7 +448,7 @@ food.forward = make("TextButton","Next",food.view,">")
 food.cook = make("TextButton","AutoCraft",food.view,"")
 food.use = make("TextButton","AutoEat",food.view,"")
 food.state = make("TextLabel","FoodStatus",food.view,"Kitchen idle")
-food.minutes=saved.foodMinutes or 300
+food.minutes=saved.foodMinutes or 290
 food.timer=make("TextBox","FoodMinutes",food.view,tostring(food.minutes))
 food.timer.ClearTextOnFocus=false
 food.timerLabel=make("TextLabel","FoodCooldown",food.view,"COOLDOWN (MIN)")
@@ -640,7 +648,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.61"
+    title.Text = "APL   /   V7.9.62"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -866,7 +874,7 @@ local function savePreferences()
     data=data..string.format(" meals=%d,%d",food.limit,ui.rush.resumeRaid and 1 or 0)
     if ui.rush.gameDue>os.time() then data=data.." gameDue="..tostring(ui.rush.gameDue) end
     data=data.." ownParty="..(ui.solo.closeOwn and "1" or "0")
-    data=data.." caps="..table.concat(food.caps,",").." foodMinutes="..food.minutes
+    data=data.." caps="..table.concat(food.caps,",").." timing=2 foodMinutes="..food.minutes
     if ui.story.value then data=data.." story="..ui.story.value..","..ui.story.world end
     data=data.." main="..ui.mainMode.." event="..(ui.event.auto and "1" or "0")
     data=data..string.format(" items=%d,%d",ui.itemMinutes,ui.lastItems)
@@ -989,7 +997,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.61 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.62 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1902,7 +1910,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.61")
+gui:SetAttribute("APLVersion","7.9.62")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -2292,8 +2300,8 @@ do
     end
 do
     local nextGear, gearPending, lastGear, candidate = 0,nil,nil,nil
-    local function imageKey(o)
-        if not (o:IsA("ImageLabel") or o:IsA("ImageButton")) or not isVisible(o) then return end
+    local function imageKey(o,structural)
+        if not (o:IsA("ImageLabel") or o:IsA("ImageButton")) or (not structural and not isVisible(o)) then return end
         if (o.ImageTransparency or 0)>=1 then return end
         local src=tostring(o.Image or "")
         local id=src:match("^rbxassetid://(%d+)") or src:match("[?&]id=(%d+)") or src:match("^(%d+)$")
@@ -2400,7 +2408,7 @@ do
         local function take(raw)
             if raw==nil then return end
             local n=tonumber(raw)
-            if not n or n%1~=0 or n<1 or n>2 or (value~=nil and value~=n) then value=false
+            if not n or n%1~=0 or n<1 or n>4 or (value~=nil and value~=n) then value=false
             else value=n end
         end
         take(v:GetAttribute("GearSlot"))
@@ -2535,7 +2543,7 @@ do
                         match=merge(match,gearLabel(v))
                         local tag=v.Name:lower()
                         if tag=="gearslot" or tag=="equipmentslot" then
-                            local n=tonumber(txt:match("^[12]$") or txt:upper():match("^GEAR([12])$") or "")
+                            local n=tonumber(txt:match("^[1-4]$") or txt:upper():match("^GEAR([1-4])$") or "")
                             if n and gearSlot~=false then gearSlot=merge(gearSlot,n) end
                         end
                         if tag=="equippedby" then owner=merge(owner,cleanName(visibleText(v))) end
@@ -2777,7 +2785,8 @@ do
         end
         local stats={atk="ATK",attack="ATK",defense="DEF",def="DEF",hp="HP",maxhp="Max HP",speed="Speed",power="Power",special="Special",crit="Crit"}
         local rarities={COMMON=true,UNCOMMON=true,RARE=true,EPIC=true,LEGENDARY=true,MYTHIC=true,SECRET=true,LIMITED=true}
-        local function describe(v,kind)
+        local formation={["BACK L"]=1,["BACK R"]=2,["FRONT R"]=3,["FRONT L"]=4}
+        local function describe(v,kind,structural)
             local gear=types[kind:lower()] or kind=="Gear"
             local name=attr(v,kind.."Name",gear and "GearName" or "DisplayName",gear and "ItemName" or kind=="Hero" and "FighterName" or "AnimalName")
             local r={kind=kind,name=cleanName(name),icon=asset(attr(v,"AssetId","ImageId","IconId")),
@@ -2791,8 +2800,9 @@ do
             for _,n in ipairs(nodes) do
                 local p=n
                 while p and p~=v and not gearKind(p) and not (not gear and gearNumber(p,true)) and tag(p)~="equipment" and tag(p)~="gear" and not tag(p):find("crest",1,true) and tag(p)~="badge" and tag(p)~="element" and tag(p)~="class" do p=p.Parent end
-                if p==v and isVisible(n) then
+                if p==v and (structural or isVisible(n)) then
                     local k,t=tag(n),text(n)
+                    if structural and (n:IsA("TextLabel") or n:IsA("TextButton")) then t=(n.Text or ""):gsub("<.->","") end
                     if n:IsA("ViewportFrame") then viewport=true end
                     if t and #t<=120 then
                         local u=t:upper()
@@ -2809,7 +2819,7 @@ do
                         else
                             r.level=r.level or tonumber(u:match("^LV%.?%s*(%d+)$") or u:match("^LEVEL%s*(%d+)$") or u:match("^เลเวล%s*(%d+)$") or u:match("^LV%.?%s*(%d+)%s*/%s*%d+$") or ((k=="level" or k=="lv") and u:match("^(%d+)$") or nil))
                         end
-                        if not gear and not rarities[raw] and u~="EQUIPPED" and u~="IN TEAM" and (k=="label" or k=="title" or k=="textlabel") and not rarities[u] and u:match("^[A-Z][A-Z '%-]+$") and u~="READY" and u~="AUTO" and not stats[k] then
+                        if not gear and not formation[u] and not rarities[raw] and u~="EQUIPPED" and u~="IN TEAM" and (k=="label" or k=="title" or k=="textlabel") and not rarities[u] and u:match("^[A-Z][A-Z '%-]+$") and u~="READY" and u~="AUTO" and not stats[k] then
                             if possible==nil then possible=t elseif possible~=t then possible=false end
                         end
                         if stats[k] then r.stats[stats[k]]=t end
@@ -2817,7 +2827,7 @@ do
                     end
                     -- Preserve the real sprite rectangle. Never substitute an adjacent badge.
                     if (n:IsA("ImageLabel") or n:IsA("ImageButton")) and (n.ImageTransparency or 0)<1 then
-                        local _,id=imageKey(n)
+                        local _,id=imageKey(n,structural)
                         local specific=k==kind:lower().."icon" or k==kind:lower().."image" or k==kind:lower().."portrait"
                             or kind=="Hero" and (k=="fightericon" or k=="fighterimage" or k=="fighterportrait" or k=="uniticon")
                             or gear and (k=="gearicon" or k=="itemicon")
@@ -2904,10 +2914,6 @@ do
             return merged
         end
         local function stage(part,rows)
-            if part=="lt" and loadout.size and #rows<loadout.size then
-                if loadout.shrink~=#rows then loadout.shrink=#rows;return end
-            end
-            if part=="lt" then loadout.size=#rows;loadout.shrink=nil end
             local icons,rare,empty=0,0,0
             local old=loadout.cache[part] or {}
             if part=="lg" then
@@ -2965,15 +2971,135 @@ do
             local payload=#rows>0 and http:JSONEncode({account=player.Name,at=os.time(),rows=rows}) or loadout.encode(rows,body)
             if #payload<=31000 then loadout.last[part]=body;loadout.dirty[part]=payload end
         end
+        local checkpoint=key.."_team_v2.json"
+        function loadout.resolve(cards,empty)
+            if not loadout.previous then
+                loadout.previous={}
+                pcall(function()
+                    local data=game:GetService("HttpService"):JSONDecode(read(checkpoint))
+                    if data.account~=player.Name then return end
+                    for _,r in ipairs(data.rows) do
+                        if slot(r.slot) and r.slot<=4 and r.kind=="Hero" and type(r.name)=="string" and type(r.observedAt)=="number" then
+                            loadout.previous[r.slot]=r
+                        end
+                    end
+                end)
+            end
+            local current,issues,seen={}, {}, {}
+            for v,r in pairs(cards) do
+                local n=slot(attr(v,"TeamSlot","EquippedTeamSlot","ActiveTeamSlot","SlotIndex","Slot"))
+                local parent=tag(v.Parent)
+                if not n and (parent=="equippedteam" or parent=="teamslots" or parent=="activefighters" or parent=="equippedheroes") then
+                    n=slot(tag(v):match("(%d+)$"))
+                end
+                for _,child in ipairs(v:GetDescendants()) do
+                    if child:IsA("TextLabel") then
+                        local pos=formation[(child.Text or ""):upper()]
+                        if pos and n and n~=pos then issues[n]="slot conflict";issues[pos]="slot conflict" end
+                        n=n or pos
+                    end
+                end
+                r.slot=n
+                r.uid=uid(attr(v,"HeroUID","FighterUID","UnitUID","UID"))
+                if n and n<=4 then
+                    local prior=current[n]
+                    if prior and (prior.name~=r.name or prior.uid and r.uid and prior.uid~=r.uid) then issues[n]="conflicting cards" end
+                    if r.uid and seen[r.uid] and seen[r.uid]~=n then issues[n]="duplicate UID";issues[seen[r.uid]]="duplicate UID" end
+                    if r.uid then seen[r.uid]=n end
+                    if not prior or r.uid then current[n]=r end
+                else cards[v]=nil;loadout.note("Team","unverified position") end
+            end
+            local blanks=0
+            for i=1,4 do if empty[i] then blanks=blanks+1 end end
+            if loadout.gameCount and blanks+loadout.gameCount>4 then
+                for i=1,4 do if empty[i] then issues[i]="empty contradicts team count" end end
+            end
+            local cycle=loadout.cycle or {}
+            loadout.cycle=cycle
+            local rows,report,count={}, {},0
+            for i=1,4 do
+                if empty[i] and current[i] then issues[i]="empty conflict" end
+                if issues[i] then cycle[i]={reason=issues[i]}
+                elseif current[i] then
+                    current[i].observedAt=os.time()
+                    cycle[i]=current[i]
+                elseif empty[i] then cycle[i]={empty=true,observedAt=os.time()} end
+                local r=cycle[i] or {}
+                if r.empty then loadout.previous[i]=nil
+                elseif r.name then loadout.previous[i]=r;count=count+1 end
+                local last=loadout.previous[i]
+                if not r.name and last and last.uid and seen[last.uid] and seen[last.uid]~=i and not issues[seen[last.uid]] then
+                    last=nil;loadout.previous[i]=nil
+                end
+                local info={slot=i,status=r.name and "Equipped" or r.empty and "Empty" or "Unknown",observedAt=r.observedAt or last and last.observedAt}
+                if info.status=="Unknown" then info.reason=r.reason or "no verified slot or name" end
+                report[i]=info
+                if last then
+                    local row={}
+                    for k,v in pairs(last) do row[k]=v end
+                    row.retained=not r.name or nil
+                    rows[#rows+1]=row
+                end
+            end
+            for v,r in pairs(cards) do if issues[r.slot] then cards[v]=nil end end
+            loadout.report,loadout.detected=report,count
+            stage("lt",rows)
+            for _,r in ipairs(rows) do if not r.retained then loadout.previous[r.slot]=r end end
+            loadout.note("Detected",count.."/4")
+        end
+        function loadout.finishTeam()
+            if not loadout.report then loadout.resolve({},{}) end
+            local rows=loadout.cache.lt or {}
+            if write then pcall(function()
+                write(checkpoint,game:GetService("HttpService"):JSONEncode({account=player.Name,rows=rows}))
+            end) end
+            local d={teamSlots=loadout.report,detected=loadout.detected,gameCount=loadout.gameCount,sent=#rows}
+            loadout.report,loadout.gameCount,loadout.cycle=nil,nil,nil
+            return d
+        end
         local function collect(root,hud)
-            local team,ids,cards,linked={}, {}, {}, {}
+            local vacant,cards,linked={}, {}, {}
+            local function activeNode(v)
+                while v and v~=root do
+                    if v.Name:lower():find("template") or v:GetAttribute("Active")==false or v:GetAttribute("IsActiveTeam")==false then return false end
+                    v=v.Parent
+                end
+                return true
+            end
             local pets={Pet={},Beast={}}
             local empty,bad={},{}
             local nodes=root:GetDescendants()
             local profiles={}
             local trace,labels={},{}
             for _,v in ipairs(nodes) do
-                if v:IsA("GuiObject") and isVisible(v) then
+                local gui=v:IsA("GuiObject")
+                local parent=gui and tag(v.Parent)
+                local teamRow=parent=="equippedteam" or parent=="teamslots" or parent=="activefighters" or parent=="equippedheroes"
+                local explicit=gui and slot(attr(v,"TeamSlot","EquippedTeamSlot","ActiveTeamSlot"))
+                if gui and v:IsA("TextLabel") then
+                    local total=(v.Text or ""):upper():match("^%s*TEAM%s*([0-4])%s*/%s*4%s*$")
+                    if total then loadout.gameCount=tonumber(total) end
+                    if formation[(v.Text or ""):upper()] and activeNode(v) then
+                        local node=v.Parent
+                        for depth=1,3 do
+                            if not node or node==root then break end
+                            if cards[node] then break end
+                            local r=describe(node,"Hero",true)
+                            if r.name and r.level and attr(node,"Equipped","IsEquipped")~=false then cards[node]=r;break end
+                            node=node.Parent
+                        end
+                    end
+                end
+                if gui and (teamRow or (explicit and (attr(v,"HeroName","FighterName","HeroUID","FighterUID","Empty","IsEmpty")~=nil
+                    or tag(v):match("^hero") or tag(v):match("^fighter") or tag(v):match("slot")))) and activeNode(v) then
+                    local n=explicit or slot(attr(v,"SlotIndex","Slot") or tag(v):match("(%d+)$"))
+                    if n and attr(v,"Empty","IsEmpty")==true then vacant[n]=true end
+                    if attr(v,"Equipped")~=false and attr(v,"IsEquipped")~=false then
+                        local r=describe(v,"Hero",true)
+                        if r.name and r.name:upper()~="EMPTY" and not formation[r.name:upper()] then cards[v]=r end
+                    end
+                end
+                if gui and isVisible(v) then
                     if v:GetAttribute("InventoryType") then pcall(loadout.tradeCard,v) end
                     local k,parent=tag(v),tag(v.Parent)
                     if #trace<12 and (v:IsA("ImageLabel") or v:IsA("ImageButton")) and not labels[k] then
@@ -2981,15 +3107,12 @@ do
                     end
                     local t=hud and text(v)
                     local card=v
-                    local n=slot(attr(v,"TeamSlot","EquippedTeamSlot","ActiveTeamSlot"))
-                    local teamRow=parent=="equippedteam" or parent=="teamslots" or parent=="activefighters" or parent=="equippedheroes"
                     if t and t:upper():match("^[%d,.KM]+%s*/%s*[%d,.KM]+$") then
                         -- A HUD fighter card must also contain a level and name.
                         for i=1,4 do
                             card=card.Parent
                             if not card or card==root then break end
-                            local w=card.AbsoluteSize.X
-                            if w>0 and w<root.AbsoluteSize.X*.4 then
+                            if cards[card] then break else
                                 local r=describe(card,"Hero")
                                 if r.level and r.name and r.stats.HP then
                                     cards[card]=r
@@ -2997,9 +3120,6 @@ do
                                 end
                             end
                         end
-                    elseif teamRow or (n and (attr(v,"HeroName","FighterName","HeroUID","FighterUID") or k:match("^hero%d*$") or k:match("^fighter%d*$"))) then
-                        local r=describe(v,"Hero")
-                        if r.name and attr(v,"Equipped")~=false and attr(v,"IsEquipped")~=false then cards[v]=r end
                     end
                     -- Profile cards are evidence of appearance only, never team membership.
                     if not hud and not cards[v] and not gearKind(v) and not gearNumber(v,false) then
@@ -3087,31 +3207,7 @@ do
                     stage(kind=="Pet" and "lp" or "lb",rows)
                 elseif hud and #rows==0 then loadout.note(kind,"no visible active card or explicit empty count") end
             end
-            local ordered={}
-            for v in pairs(cards) do ordered[#ordered+1]=v end
-            table.sort(ordered,function(a,b)return a.AbsolutePosition.X<b.AbsolutePosition.X end)
-            for i,v in ipairs(ordered) do
-                local r=cards[v]
-                r.slot=slot(attr(v,"TeamSlot","EquippedTeamSlot","SlotIndex","Slot") or attr(v,"ActiveTeamSlot") or tag(v):match("(%d+)$"))
-                if not r.slot and hud and r.stats.HP then
-                    r.slot=i
-                    r.displayOnly=true
-                end
-                r.uid=uid(attr(v,"HeroUID","FighterUID","UnitUID","UID"))
-                if not r.slot or team[r.slot] or (r.uid and ids[r.uid]) then loadout.note("Team","missing or conflicting slot/UID");return end
-                team[r.slot]=r
-                if r.uid then ids[r.uid]=r end
-            end
-            local rows={}
-            for i=1,20 do if team[i] then rows[#rows+1]=team[i] end end
-            if #rows>0 then
-                stage("lt",rows)
-                local detail={}
-                for _,hero in ipairs(rows) do
-                    detail[#detail+1]="#"..hero.slot.." "..tostring(hero.icon or "no image").." / "..tostring(hero.rarity or "no rarity")
-                end
-                loadout.note("Team slots",table.concat(detail," • "))
-            elseif hud then loadout.note("Team","no verified HUD cards") end
+            if hud or next(cards) or next(vacant) then loadout.resolve(cards,vacant) end
             local nested={}
             for v,r in pairs(cards) do
                 for _,node in ipairs(v:GetDescendants()) do
@@ -3156,7 +3252,8 @@ do
         end
         -- Resolve the stable bag against this cycle's team, including atlas coordinates.
         function loadout.worn(wearers)
-            local team=loadout.cache.lt
+            local team={}
+            for _,r in ipairs(loadout.cache.lt or {}) do if not r.retained then team[#team+1]=r end end
             if not wearers or not team or #team==0 then return end
             local rows,portraits={},{}
             local candidates,conflicts=0,0
@@ -3237,7 +3334,7 @@ do
                 if panel~=hud and (k:find("hero",1,true) or k:find("pet",1,true) or k:find("beast",1,true) or k:find("gear",1,true) or k:find("equipment",1,true) or k:find("fighter",1,true) or k=="bagwindow") and isVisible(panel) then
                     if not loadout.opened[panel] or now>=loadout.opened[panel] then
                         loadout.scan(panel,false)
-                        loadout.opened[panel]=now+300
+                        loadout.opened[panel]=now+900
                     end
                 elseif loadout.opened[panel] and not isVisible(panel) then loadout.opened[panel]=nil
                 elseif depth>0 and (panel==hud or k=="windows" or k=="menus" or k=="panels" or k=="main" or k=="content" or k=="ui") and isVisible(panel) then
@@ -3320,11 +3417,12 @@ do
         config=nextConfig
         token=config and config.password or nil
         pending,nextSend={},0
+        loadout.report,loadout.cycle,loadout.previous,loadout.gameCount=nil,nil,nil,nil
         modeSync={}
         ui.modeChanged=true
         gearPending,lastGear,candidate=nil,nil,nil
         loadout.trade,loadout.nextInventoryProof=nil,nil
-        loadout.bag,loadout.size,loadout.shrink,loadout.observed=nil,nil,nil,{}
+        loadout.bag,loadout.observed=nil,{}
         loadout.profiles={}
         loadout.opened=setmetatable({},{__mode="k"})
         drops.state,drops.pending=nil,nil
@@ -3464,7 +3562,7 @@ do
                 while panel and panel.Parent and panel.Parent~=screen and panel.Parent~=hud do panel=panel.Parent end
                 if panel and panel~=hud and panel~=screen and not loadout.opened[panel] then
                     loadout.scan(panel,false)
-                    loadout.opened[panel]=now+300
+                    loadout.opened[panel]=now+900
                 end
                 s.heroesRead=true
             end
@@ -3499,23 +3597,37 @@ do
         if not ok then loadout.note("UI","panel scan failed") end
         if ui.itemMinutes>0 then pcall(sampleGear,hud) end
         local now,sync=os.clock(),modeSync
-        local regular=now>=nextSend
+        local untilInventory=ui.lastItems+900-os.time()
+        local align=nextSend>0 and ui.itemMinutes==15 and untilInventory>=0 and untilInventory<=20
+        local regular=now>=nextSend and (not state and not align or now>=nextSend+30)
         if sync.sending or (not regular and not ui.modeChanged) then return end
         if not regular and sync.revision==ui.modeRevision and now<(sync.retry or 0) then return end
         local signature,selection=mainSettings()
         ui.modeChanged=false
         sync.revision=ui.modeRevision
         if not regular and (not signature or signature==sync.sent) then return end
-        local parts={}
+        local parts,teamSent={}
         if regular then
-            nextSend=now+300
+            nextSend=now+900
             loadout.coverage=nil
+            -- Check existing team containers outside HUD once per regular sync.
+            local screen=at(playerGui,"RollBrawl")
+            if screen and hud and screen~=hud then
+                for _,v in ipairs(screen:GetDescendants()) do
+                    local k=v.Name:lower():gsub("[^a-z0-9]","")
+                    if k=="equippedteam" or k=="teamslots" or k=="equippedheroes" or k=="activefighters" then
+                        local p=v
+                        while p and p~=hud and p~=screen and p:GetAttribute("Active")~=false and not p.Name:lower():find("template") do p=p.Parent end
+                        if p==screen then loadout.scan(v,false) end
+                    end
+                end
+            end
             loadout.scan(hud,true)
             if loadout.observed.lt and loadout.bag then
                 local joined=pcall(loadout.worn,loadout.bag)
                 if not joined then loadout.note("Gear","join failed") end
             end
-            for i=1,2 do
+            for i=1,4 do
                 local filled,empty=0,0
                 for _,row in ipairs(loadout.observed.lg and loadout.cache.lg or {}) do
                     if row.gearSlot==i and not row.retained then
@@ -3524,8 +3636,10 @@ do
                 end
                 loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
             end
-            local diagnostics={version="7.9.61",bag=loadout.coverage,slots=loadout.observed.lg==true,
+            local diagnostics={version="7.9.62",bag=loadout.coverage,slots=loadout.observed.lg==true,
                 pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
+            for k,v in pairs(loadout.finishTeam()) do diagnostics[k]=v end
+            teamSent=diagnostics.sent
             local tradeOK,tradeBody=pcall(loadout.tradePayload)
             if tradeOK then parts.tv=tradeBody end
             loadout.trade=nil
@@ -3627,6 +3741,7 @@ do
             if not regular then return end
             if next(parts) then log("Loadout | Firebase PATCH • "..tostring(code or "failed")) end
             if code==200 then
+                if parts.lt then log("Team | Firebase accepted "..tostring(teamSent).."/4 rows") end
                 if snapshot==gearPending then gearPending=nil end
                 for part,value in pairs(parts) do if loadout.dirty[part]==value then loadout.dirty[part]=nil end end
                 if ledger==drops.pending then drops.pending=nil end
@@ -5132,7 +5247,7 @@ end
             e.questAt=0
             if e[key] then e.blocked=false;e.after=0 end
             if key=="quests" and not e.quests then e.transfer=nil;e.paused=nil end
-            qnote((e.quests or e.claim) and "Check queued • every 5 min" or "Quest checks off")
+            qnote((e.quests or e.claim) and "Check queued • every 60 min" or "Quest checks off")
             layout()
             savePreferences()
         end
@@ -5198,13 +5313,13 @@ end
         end
         function e.panelFailed(now,msg)
             ui.request=nil
-            e.after,e.questAt=now+300,now+300
+            e.after,e.questAt=now+300,now+3600
             e.questRaid,e.transfer,e.once=nil,nil,false
             ui.mainPending=ui.mainMode==1 or ui.mainMode==2
             solo.pending=ui.mainMode==3
             ui.mainAfter,solo.after=0,0
             note(msg.." • retry in 5 min")
-            qnote(msg.." • retry in 5 min")
+            qnote(msg.." • retry in 60 min")
         end
         local function questWindow(screen,list)
             local opener
@@ -5289,7 +5404,7 @@ end
         end
         local function endCheck(req,msg,now)
             ui.request=nil
-            e.questAt=now+300
+            e.questAt=now+3600
             if req.transfer and e.quests and msg==req.closing then
                 -- Re-read progress after the raid, since it can finish a daily.
                 e.transfer=now+150
@@ -5439,7 +5554,7 @@ end
                 e.lastProgress=progress;e.questRaid=true
                 req.quest=nil;req.tab=true;req.fromQuest=true
                 req.untilAt=now+20;req.nextAt=now+0.7
-                e.questAt=now+300
+                e.questAt=now+3600
                 qnote("Krampus • "..progress)
                 return
             end
@@ -5536,7 +5651,7 @@ end
                 end
                 if solo.recoverPlay(hud,now) then return end
                 ui.request={mode={"Pixelmas quests"},event=true,quest=true,inRaid=true,manual=e.manual,auto=true,untilAt=now+25,nextAt=0}
-                e.manual=nil;e.questAt=now+300
+                e.manual=nil;e.questAt=now+3600
                 qnote("Checking Pixelmas quests during raid")
                 return
             end
@@ -5587,7 +5702,7 @@ end
             end
             if due and not e.once then
                 ui.request={mode={"Pixelmas quests"},event=true,quest=true,manual=e.manual,auto=true,untilAt=now+25,nextAt=0}
-                e.manual=nil;e.questAt=now+300
+                e.manual=nil;e.questAt=now+3600
                 qnote("Checking Pixelmas quests")
                 return
             end
@@ -5671,7 +5786,7 @@ end
                     e.panelFailed(now,why)
                 else
                     if req.fromQuest and not req.sent then e.questRaid=nil end
-                    if req.quest or req.fromQuest then e.questAt=now+300;qnote(why.." • retry in 5 min") end
+                    if req.quest or req.fromQuest then e.questAt=now+3600;qnote(why.." • retry in 60 min") end
                     stop(why.." • Pixelmas closed")
                 end
                 return true
@@ -7006,12 +7121,12 @@ end
     local function finishRewards(run)
         rewards.run=nil
         if run.collect and rewards.on then
-            rewards.due=os.time()+3600
-            rewardNote("Checked "..run.checked.."/3  /  Next in 1h")
+            rewards.due=os.time()+18000
+            rewardNote("Checked "..run.checked.."/3  /  Next in 5h")
         elseif not rewards.on then rewards.status.Text="Off" end
         if run.codes and #run.codes>0 and codes.on then
-            codes.poll=os.clock()+60
-            codeNote("Incomplete / retry in 1m")
+            codes.poll=os.clock()+1800
+            codeNote("Incomplete / retry in 30m")
         end
         savePreferences()
     end
