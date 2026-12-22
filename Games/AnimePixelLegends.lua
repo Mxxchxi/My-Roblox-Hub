@@ -648,7 +648,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.64"
+    title.Text = "APL   /   V7.9.65"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -997,7 +997,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.64 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.65 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1910,7 +1910,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.64")
+gui:SetAttribute("APLVersion","7.9.65")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -2814,6 +2814,8 @@ do
                         local u=t:upper()
                         local raw=(n.Text or ""):gsub("<.->",""):upper()
                         if rarities[raw] then r.rarity=r.rarity or raw end
+                        local tier=raw:match("^%s*(%a+)%s+[%-|]%s+") or raw:match("^RARITY:%s*(%a+)$")
+                        if tier and rarities[tier] then r.rarity=r.rarity or tier end
                         if t=="ความลับ" then r.rarity=r.rarity or "Secret" end
                         if k=="name" or k=="namelabel" or k==kind:lower().."name" or kind=="Hero" and k=="fightername"
                             or gear and (k=="gearname" or k=="itemname") then r.name=r.name or cleanName(t) end
@@ -3080,9 +3082,17 @@ do
             end
             local profiles={}
             local trace,labels={},{}
+            local evidence={rarity=0,gear=0,pet=0,beast=0}
             for _,v in ipairs(nodes) do
                 local gui=v:IsA("GuiObject")
                 local visible=gui and isVisible(v)
+                if hud and gui then
+                    local k=tag(v)
+                    if k:find("rarity",1,true) then evidence.rarity=evidence.rarity+1 end
+                    if k:find("gearslot",1,true) or k:find("equipmentslot",1,true) then evidence.gear=evidence.gear+1 end
+                    if k:find("pet",1,true) then evidence.pet=evidence.pet+1 end
+                    if k:find("beast",1,true) then evidence.beast=evidence.beast+1 end
+                end
                 local parent=gui and tag(v.Parent)
                 local teamRow=parent=="equippedteam" or parent=="teamslots" or parent=="activefighters" or parent=="equippedheroes"
                 local explicit=gui and slot(attr(v,"TeamSlot","EquippedTeamSlot","ActiveTeamSlot"))
@@ -3218,6 +3228,9 @@ do
                     if loadout.observed[part] and ((r.uid and profiles[r.kind..":"..r.uid]) or (r.name and profiles[r.kind.."|"..r.name:upper()])) then changed=true end
                 end
                 if changed then stage(part,loadout.cache[part]) end
+            end
+            if hud then
+                loadout.note("HUD nodes","rarity "..evidence.rarity.." / gear slots "..evidence.gear.." / pet "..evidence.pet.." / beast "..evidence.beast.." (names only)")
             end
             loadout.note("Scan "..root.Name,"images "..table.concat(trace,","):sub(1,190).." / gear links "..#linked)
             for kind,set in pairs(pets) do
@@ -3643,7 +3656,7 @@ do
         ui.modeChanged=false
         sync.revision=ui.modeRevision
         if not regular and (not signature or signature==sync.sent) then return end
-        local parts,teamSent={}
+        local parts,teamSent,teamDetected={}
         if regular then
             nextSend=now+900
             loadout.coverage=nil
@@ -3673,7 +3686,7 @@ do
                 end
                 loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
             end
-            local diagnostics={version="7.9.64",bag=loadout.coverage,slots=loadout.observed.lg==true,
+            local diagnostics={version="7.9.65",bag=loadout.coverage,slots=loadout.observed.lg==true,
                 pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
             for k,v in pairs(loadout.finishTeam()) do diagnostics[k]=v end
             local function current(part)
@@ -3703,7 +3716,14 @@ do
                 or (loadout.coverage and loadout.coverage.unnumbered>0 and "missing explicit gear slot") or nil
             loadout.panelIssue=nil
             loadout.unslotted=nil
-            teamSent=diagnostics.sent
+            teamSent,teamDetected=diagnostics.sent,diagnostics.detected
+            local rarity=0
+            for _,hero in ipairs(current("lt")) do if not hero.retained and hero.rarity then rarity=rarity+1 end end
+            loadout.note("Current team","images "..pictures.."/"..teamDetected.." • rarity "..rarity.."/"..teamDetected)
+            for _,info in ipairs(diagnostics.teamSlots) do
+                loadout.note("Slot "..info.slot,info.status..(info.reason and " / "..info.reason or "")..(info.status=="Unknown" and info.observedAt and " / cached" or ""))
+            end
+            if diagnostics.errorReason then loadout.note("Scan issue",diagnostics.errorReason) end
             local tradeOK,tradeBody=pcall(loadout.tradePayload)
             if tradeOK then parts.tv=tradeBody end
             loadout.trade=nil
@@ -3811,7 +3831,7 @@ do
             loadout.syncResult=parts.lt and ("HTTP "..tostring(code or "failed")) or "loadout not acknowledged"
             if next(parts) then log("Loadout | Firebase PATCH • "..tostring(code or "failed")) end
             if code==200 then
-                if parts.lt then log("Team | Firebase accepted "..tostring(teamSent).."/4 rows") end
+                if parts.lt then log("Team | Firebase accepted "..tostring(teamSent).." rows • current "..teamDetected.."/4 • cached "..(teamSent-teamDetected)) end
                 if snapshot==gearPending then gearPending=nil end
                 for part,value in pairs(parts) do if loadout.dirty[part]==value then loadout.dirty[part]=nil end end
                 if ledger==drops.pending then drops.pending=nil end
@@ -6472,7 +6492,7 @@ end
         end
         local function advance(r,now)
             r.phase=({wait="quests",quests="board",board="boss",boss="close"})[r.phase] or "close"
-            r.tabAt=nil;r.tabWait=nil;r.nextAt=now+0.5
+            r.tabAt=nil;r.tabWait=nil;r.tabRetried=nil;r.nextAt=now+0.5
         end
         local function finish(r,now,msg)
             r.phase="close";r.reason=msg;r.deadline=now+5
@@ -6501,6 +6521,12 @@ end
                         local blocked=name:find("RESET",1,true) or name:find("BUY",1,true) or name:find("ROBUX",1,true)
                             or name:find("PAID",1,true) or name:find("PURCHASE",1,true) or name:find("PREMIUM",1,true)
                             or name:find("SHOP",1,true) or name:find("CLOSE",1,true)
+                        local parent=v.Parent
+                        while parent and parent~=root do
+                            local n=parent.Name:upper()
+                            if n:find("RESET",1,true) or n:find("ROBUX",1,true) or n:find("PURCHASE",1,true) or n:find("PAID",1,true) then blocked=true end
+                            parent=parent.Parent
+                        end
                         for _,detail in ipairs(scanText(v)) do
                             local x=detail.t
                             if x:find("RESET",1,true) or x:find("R$",1,true) or x:find("ROBUX",1,true) or x:find("VIP XP",1,true) then blocked=true end
@@ -6516,6 +6542,55 @@ end
             if not found.Active or not found.Interactable then return found,"disabled" end
             return found,"ready"
         end
+        -- A tab click is only a request. Resolve fresh visible content every tick.
+        local function guildContent(root,list)
+            local board,quests,title,duplicate=false,false,nil,false
+            local selected=root:GetAttribute("ActiveTab")
+            if type(selected)=="string" then selected=clean(selected:upper());selected=aliases[selected] or selected else selected=nil end
+            for _,line in ipairs(list) do
+                local t=clean(line.t)
+                if t=="SENT" or t=="ส่งแล้ว" or t=="WEEKLY QUESTS" or t=="FREE SLOT" or t=="QUEST TAKEN"
+                    or t=="เควสรายสัปดาห์" or t=="รับเควสแล้ว" or t:find("NEW BOARD",1,true) or t:find("กระดานใหม่",1,true) then board=true end
+                if t=="GUILD QUESTS AND MILESTONES" or t=="MILESTONES" or t=="ภารกิจกิลด์และเหตุการณ์สำคัญ" or t=="เหตุการณ์สำคัญ" then quests=true end
+                if t=="THE DAILY GUILD BOSS" or t=="บอสกิลด์ประจำวัน" then
+                    if title then duplicate=true end
+                    title=line.v
+                end
+            end
+            for _,name in ipairs({"BOARD","QUESTS","BOSS"}) do
+                local tab=find(list,root,name,name)
+                if tab and (tab:GetAttribute("Selected")==true or tab:GetAttribute("IsSelected")==true) then
+                    if selected and selected~=name then return "Conflict" end
+                    selected=name
+                end
+            end
+            if board then
+                if title or quests or selected and selected~="BOARD" then return "Board",nil,nil,true end
+                return "Board"
+            end
+            if quests then return "Quests",nil,nil,selected and selected~="QUESTS" end
+            if not title or duplicate or selected and selected~="BOSS" then return "Unknown" end
+            local panel=title.Parent
+            while panel and panel~=root do
+                local sub,tries,damage={},0,0
+                for _,line in ipairs(list) do
+                    if line.v:IsDescendantOf(panel) then
+                        local t=clean(line.t)
+                        if t=="BOARD" or t=="BOSS" or t=="QUESTS" or aliases[t] then return "Mixed" end
+                        sub[#sub+1]=line
+                        if t:match("^ATTEMPTS TODAY") or t:match("^ATTEMPTS LEFT") or t:find("ครั้งที่ลองวันนี้",1,true)
+                            or t:match("^ครั้งวันนี้") or t:match("^จำนวนครั้งที่เหลือ") then tries=tries+1 end
+                        if t:match("^DAMAGE TODAY") or t:match("^ความเสียหายวันนี้") then damage=damage+1 end
+                    end
+                end
+                if tries==1 and damage==1 then
+                    local fight=bossAction(sub,panel,false)
+                    if fight then return "Boss",panel,sub end
+                end
+                panel=panel.Parent
+            end
+            return "Boss incomplete"
+        end
         local function attempts(list,root)
             for _,line in ipairs(list) do
                 local t=clean(line.t):gsub(",","")
@@ -6527,7 +6602,7 @@ end
                         for _,v in ipairs(scanText(line.v.Parent)) do
                             local x,y=clean(v.t):match("^(%d+)%s*/%s*(%d+)$")
                             if x and y=="3" then
-                                if a and a~=x then return end
+                                if a then return end
                                 a,b=x,y
                             end
                         end
@@ -6646,7 +6721,7 @@ end
                 if state=="" and not root then return end
                 r.phase="boss";r.tabAt=nil;r.openAt=nil;r.first=nil;r.deadline=now+30;r.nextAt=now+2
                 r.inFight,r.left,r.closed,r.back=nil,nil,nil,nil
-                r.bossAt=nil;r.bossStatus=nil
+                r.bossAt=nil;r.bossStatus=nil;r.panelVerified=nil;r.tabRetried=nil;r.currentTab=nil
                 note("Rechecking boss attempts");return
             end
             if picker then
@@ -6673,7 +6748,7 @@ end
             if r.phase=="close" then
                 if not root then
                     log("Guild | Quest claims requested "..r.claims.." • Board slots filled "..r.slots.."/"..(r.sends or 0).." requested")
-                    g.finish(now,r.reason or ("Boss attempts used "..r.confirmed.." / "..r.fights.." requested"),r.reason and 300 or nil)
+                    g.finish(now,r.reason or r.tabFailure or ("Boss attempts used "..r.confirmed.." / "..r.fights.." requested"),r.reason and 300 or nil)
                     return
                 end
                 if not r.closeAt or now-r.closeAt>=2 then
@@ -6704,21 +6779,33 @@ end
             if r.phase=="quests" and not g.claim or r.phase=="board" and not g.board or r.phase=="boss" and not g.boss then advance(r,now);return end
             local quests=r.phase=="quests"
             local board=r.phase=="board"
-            local ready=quests and (has(list,"GUILD QUESTS AND MILESTONES") or has(list,"MILESTONES") or has(list,"ภารกิจกิลด์และเหตุการณ์สำคัญ") or has(list,"เหตุการณ์สำคัญ"))
-                or board and (has(list,"WEEKLY QUESTS") or has(list,"FREE SLOT") or has(list,"เควสรายสัปดาห์") or has(list,"รับเควสแล้ว"))
-                or r.phase=="boss" and (has(list,"THE DAILY GUILD BOSS") or has(list,"DAMAGE TODAY") or has(list,"บอสกิลด์ประจำวัน") or has(list,"ความเสียหายวันนี้") or bossAction(list,root,false) or bossAction(list,root,true))
-            if not ready then
+            local current,panel,content,conflict=guildContent(root,list)
+            if r.currentTab~=current then
+                log("Guild | Current tab: "..current);r.currentTab=current
+            end
+            local wanted=quests and "Quests" or board and "Board" or "Boss"
+            if current~=wanted or conflict then
                 r.tabWait=r.tabWait or now
-                if now-(r.tabAt or r.tabWait)>6 then
-                    note("Tab not confirmed • "..r.phase);advance(r,now)
-                elseif not r.tabAt then
+                if now-r.tabWait>6 then
+                    note(wanted.." tab unconfirmed")
+                    if r.phase=="boss" then
+                        r.tabFailure="Tab switch unconfirmed • Boss"
+                        log("Guild | "..r.tabFailure)
+                    end
+                    advance(r,now)
+                elseif current~="Boss incomplete" and (not r.tabAt or (now-r.tabAt>=3 and not r.tabRetried)) then
                     local tab=find(list,root,quests and "QUESTS" or board and "BOARD" or "BOSS",quests and "เควส" or board and "บอร์ด" or "บอส")
-                    if press(r,tab,"Guild tab • "..r.phase,now) then r.tabAt=now
+                    if press(r,tab,wanted.." tab requested",now) then
+                        r.tabRetried=r.tabAt~=nil;r.tabAt=now
                     else note("Tab missing or covered • "..r.phase);r.nextAt=now+0.5 end
                 end
                 return
             end
             r.tabWait=nil
+            if panel then
+                root,list=panel,content
+                if not r.panelVerified then log("Guild | Boss panel detected");r.panelVerified=true end
+            end
             if quests then
                 for _,line in ipairs(list) do
                     if line.t:match("^%+[%d,]+$") or clean(line.t)=="CLAIM" then
@@ -6769,7 +6856,7 @@ end
                 local loot,lootState=bossAction(list,root,true)
                 local fight,fightState=bossAction(list,root,false)
                 local left,total=attempts(list,root)
-                local status="Attempts "..(left and left.."/"..total or "?").." • FIGHT "..fightState.." • loot "..lootState
+                local status="Attempts: "..(left and left.."/"..total or "?").." • FIGHT "..fightState.." • loot "..lootState
                 if status~=r.bossStatus then log("Guild | "..status);r.bossStatus=status end
                 r.bossAt=r.bossAt or now
                 if left and r.previous and left<r.previous and (left>0 or now-r.bossAt>=2) then
