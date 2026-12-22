@@ -337,13 +337,25 @@ local function restart(t)
 end
 for _,t in ipairs({100,8000}) do
  restart(t)
- assert(g.status.Text=="Boss tab requested")
+ assert(g.status.Text=="Boss tab requested #1")
  boss.Visible=true
  step(t+3);step(t+5,"Boss");step(t+9)
  assert(ui.request.phase=="close" and ui.request.tabFailure=="Tab switch unconfirmed • Boss")
  assert(not ui.request.bossStatus and ui.request.fights==0)
  step(t+10,"Close");guild.Visible=false;step(t+11);assert(g.due==t+11+7200)
 end
+-- Replay the reported Board -> Boss timeout, then a confirmed recovery.
+restart(12000)
+step(12005,"Quests");step(12006);step(12009)
+assert(ui.request.tabFailure and ui.request.fights==0)
+step(12010,"Close");guild.Visible=false;step(12011)
+restart(14000)
+step(14005,"Quests")
+board.Visible=false;quests.Visible=true;step(14006,"Boss")
+assert(g.status.Text=="Boss tab requested #2" and ui.request.claims==0)
+quests.Visible=false;boss.Visible=true;tries.Text="ATTEMPTS TODAY: 0 / 3"
+step(14007);step(14009);step(14010,"Close");guild.Visible=false;step(14011)
+print("PASS Board stuck, bounded recovery via verified Quests, no extra fight")
 restart(16000)
 board.Visible=false;boss.Visible=true
 guild:SetAttribute("ActiveTab","Board")
