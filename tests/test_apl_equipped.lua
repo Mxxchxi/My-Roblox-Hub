@@ -460,3 +460,45 @@ do
  assert(d.inventory["Paid Gems"].icon=="802")
  print("PASS inventory stacks, missing, zero, duplicate and template")
 end
+do
+ local a=ui.manual
+ local main=a.resume.Parent
+ local function click(button) button.Activated:Fire() end
+ local function advance(dt)
+  tick=tick+dt
+  return a.paused(tick)
+ end
+ a.release()
+ click(a.resume)
+ assert(a.closeAt==tick+300 and a.status.Text==a.small.Text)
+ assert(advance(41))
+ click(a.status)
+ assert(a.closeAt==tick+559)
+ f.env.workspace.CurrentCamera.ViewportSize={X=320,Y=240}
+ click(main:FindFirstChild("Minimize"))
+ assert(a.bar.Visible and not main.Visible and a.scale.Scale*380<=312)
+ click(a.small)
+ assert(a.closeAt==tick+859 and a.small.Text==a.status.Text)
+ click(a.bar:FindFirstChild("Restore"))
+ assert(main.Visible and not a.bar.Visible and a.closeAt==tick+859)
+ click(a.resume)
+ assert(not a.paused(tick) and a.small.Text=="AUTO MODE")
+ click(main:FindFirstChild("Minimize"))
+ local close=m("TextButton","Close",obj(screen,"BagPanel"),"X")
+ click(a.toggle)
+ assert(a.window==close and a.closeAt==tick+300)
+ click(a.small)
+ close.Visible=false
+ assert(advance(1) and a.untilAt==tick+3)
+ assert(advance(2))
+ close.Visible=true
+ assert(advance(1) and a.window==close and a.closeAt==tick+596)
+ close.Visible=false
+ assert(advance(1) and advance(2.99) and not advance(.02))
+ click(a.toggle)
+ assert(advance(299) and not advance(1))
+ click(a.toggle)
+ click(a.toggle)
+ assert(not a.shown and not a.small.Interactable)
+ print("PASS Manual shared buttons, time, resize, menu reopen, idle and expiry")
+end
