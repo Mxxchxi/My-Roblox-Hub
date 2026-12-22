@@ -593,3 +593,34 @@ do
  print("PASS VIP shared 5h deadline, Manual interruption, codes-only cycle and OFF")
  print("PASS VIP opt-out/rejoin, exact free claim, variable amount, ambiguous result, locked and paid controls")
 end
+do
+ local panel=obj(screen,"Bag")
+ local first=obj(panel,"Item",{ItemName="Guild Loot Bag",Quantity=0})
+ local detail=obj(panel,"Detail",{ItemName="Guild Loot Bag",Quantity=0})
+ local icon=m("ImageLabel","ItemSprite",first)
+ icon.Image="rbxassetid://1485"
+ local rows=d.scanInventory(panel)
+ assert(rows["Guild Loot Bag"].qty==0 and d.inventory["Guild Loot Bag"].icon=="1485")
+ icon.Image=""
+ detail:SetAttribute("Quantity",2)
+ assert(not d.scanInventory(panel)["Guild Loot Bag"])
+ assert(d.inventory["Guild Loot Bag"].icon=="1485")
+ local stack=obj(panel,"Stack",{ItemName="Arena Ticket"})
+ m("ImageLabel","ItemIcon",stack).Image="rbxassetid://9876"
+ assert(not d.scanInventory(panel)["Arena Ticket"] and d.inventory["Arena Ticket"].icon=="9876")
+ local seen={}
+ local denied=true
+ f.env.request=function(req)
+  if req.Method=="PATCH" then
+   seen[#seen+1]=req.Body
+   if denied then return {StatusCode=401,Body='{"error":"Permission denied"}'} end
+  end
+  return {StatusCode=200,Body="test"}
+ end
+ tick=tick+900;ui.syncVault(root)
+ assert(#seen>0 and seen[#seen]:find("accounts/TestPlayer/items/Guild Loot Bag",1,true))
+ denied=false;seen={}
+ tick=tick+900;ui.syncVault(root)
+ assert(#seen>0 and seen[#seen]:find("accounts/TestPlayer/items/Guild Loot Bag",1,true))
+ print("PASS inventory duplicate detail, zero, conflict, missing image/count, 401 pending retry")
+end
