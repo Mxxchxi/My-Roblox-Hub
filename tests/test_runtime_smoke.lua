@@ -332,7 +332,7 @@ check('Stale APL build recovery, repeated stale='..tostring(stale),function()
     if stale then
         assert(current==old and f:loaderStatus():find('Old APL file',1,true),f:loaderStatus())
     else
-        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.68',f:loaderStatus())
+        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.69',f:loaderStatus())
     end
 end)
 end
@@ -1342,7 +1342,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.68 ready'))
+    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.69 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1391,7 +1391,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.68 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.69 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -2076,6 +2076,11 @@ check('Auto Rush diagnoses a missing Play button without pressing unrelated cont
     f:advance(135)
     f:button('LOG').Activated:Fire()
     local line=f.hub:FindFirstChild('AutoSummon'):FindFirstChild('Log'):FindFirstChild('Entry1').Text
+    -- VIP can log its availability just after Rush reports the timeout.
+    for i=2,5 do
+        if not line:find('VIP EXP |',1,true) then break end
+        line=f.hub:FindFirstChild('AutoSummon'):FindFirstChild('Log'):FindFirstChild('Entry'..i).Text
+    end
     assert(#f.clicks==0 and line:find('timeout') and line:find('PLAY missing'),line)
 end)
 check('Auto Rush handles stale Raid Boss HUD and both result dialogs before starting',function()

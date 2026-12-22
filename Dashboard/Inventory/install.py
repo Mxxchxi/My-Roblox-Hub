@@ -6,7 +6,7 @@ s=p.read_text()
 a=s.index('"<!doctype')
 h,n=json.JSONDecoder().raw_decode(s[a:])
 assert '7.9.66 · V39' in h
-h=h.replace('7.9.66 · V39','7.9.68 · V41').replace('content="7.9.64"','content="7.9.68"')
+h=h.replace('7.9.66 · V39','7.9.69 · V42').replace('content="7.9.64"','content="7.9.69"')
 h=h.replace("['ทั้งหมด','เพชร','อาหาร','วัตถุดิบ','อื่น ๆ']","['ทั้งหมด','เพชร','ไข่และถุง','วัตถุดิบ','ตั๋วและโทเคน','EXP']")
 h=h.replace('function picture(n,c){',Path(__file__).with_name('inventory.js').read_text()+'''
 function picture(n,c){
@@ -45,5 +45,5 @@ h=h.replace("visible=lines.filter(({item:r})=>","visible=lines.filter(({item:r})
 h=h.replace('<input id=item required maxlength=65>หมวดหมู่<select id=category>',"""<select id=item required>'+[...stockTypes.keys()].map(n=>'<option>'+n+'</option>').join('')+'</select>หมวดหมู่<select id=category disabled>""")
 h=h.replace("$('item').readOnly=!!r;$('category').selectedIndex=(r?.[1]||2)-1;", """$('item').disabled=!!r;$('item').onchange=()=>{$('category').selectedIndex=(stockTypes.get($('item').value)||0)-1};$('item').onchange();""")
 s=s[:a]+json.dumps(h,ensure_ascii=False)+s[a+n:]
-s=s.replace("'7.9.66'].includes","'7.9.66','7.9.67','7.9.68'].includes")
+s=s.replace("'7.9.66'].includes","'7.9.66','7.9.67','7.9.68','7.9.69'].includes")
 p.write_text(s)

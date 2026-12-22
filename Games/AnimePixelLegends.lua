@@ -33,7 +33,7 @@ local path = key .. ".txt"
 local read = type(readfile) == "function" and readfile or settings.readfile
 local write = type(writefile) == "function" and writefile or settings.writefile
 local function decode(raw)
-    if type(raw) ~= "string" or #raw > 825 then return end
+    if type(raw) ~= "string" or #raw > 831 then return end
     local baseGuild,gflags=raw:match("^(v1 .+) guild=([01][01][01])$")
     if baseGuild then raw=baseGuild end
     local priorWorld,autoWorld=raw:match("^(v1 .+) wb=([01])$")
@@ -100,6 +100,8 @@ local function decode(raw)
         raw=prior
         for token in attempts:gmatch("%w+") do sent[token]=true end
     end
+    local preVip,vip=raw:match("^(v1 .+) vip=([01])$")
+    if preVip then raw=preVip end
     local legacy,autoReward,rewardDue=raw:match("^(v1 .+) rewards=([01]),(%d+)$")
     if legacy then raw=legacy end
     local baseFood, due = raw:match("^(v1 .+) kitchen=(%d+)$")
@@ -124,7 +126,7 @@ local function decode(raw)
         if (tonumber(rewardDue) or 0)>0 then rewardDue=tonumber(rewardDue)+14400 end
         if tonumber(minutesItems)~=0 then minutesItems=15 end
     end
-    return {quality=quality,fps=fps,guild=gflags,autoWorld=autoWorld~="0",eventTier=tonumber(eventTier),quests=quests~="0",claim=claim~="0",itemMinutes=tonumber(minutesItems),lastItems=tonumber(lastItems),eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+    return {quality=quality,fps=fps,guild=gflags,autoWorld=autoWorld~="0",eventTier=tonumber(eventTier),quests=quests~="0",claim=claim~="0",itemMinutes=tonumber(minutesItems),lastItems=tonumber(lastItems),eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,vip=vip~="0",autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
 local verified, saved, source
@@ -375,10 +377,11 @@ ui.event.claimToggle=make("TextButton","EventClaim",ui.event.view,"")
 ui.event.check=make("TextButton","EventCheck",ui.event.view,"CHECK & CLAIM NOW")
 ui.event.qstatus=make("TextLabel","QuestStatus",ui.event.view,"Pixelmas quests  /  60 min")
 ui.event.hint=make("TextLabel","EventHint",ui.event.view,"Difficulty applies to Solo, Auto Event and Quests")
-local rewards={on=true,due=saved.rewardDue or 0}
+local rewards={on=true,vip=saved.vip~=false,due=saved.rewardDue or 0}
 rewards.tab=make("TextButton","RewardsTab",launcher,"REWARDS")
 rewards.view=make("Frame","RewardsPage",launcher)
 rewards.toggle=make("TextButton","AutoRewards",rewards.view,"")
+rewards.vipButton=make("TextButton","AutoVipExp",rewards.view,"")
 rewards.status=make("TextLabel","RewardStatus",rewards.view,rewards.on and "Queued" or "Daily / Quests / Achievements")
 local codes={on=saved.autoCode or false,sent=saved.sent or {},poll=0}
 codes.toggle=make("TextButton","AutoCodes",rewards.view,"")
@@ -677,7 +680,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.68"
+    title.Text = "APL   /   V7.9.69"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -802,8 +805,12 @@ local function layout()
     codes.toggle.Text=codes.on and "AUTO CODES   ON" or "AUTO CODES   OFF"
     codes.toggle.BackgroundColor3=codes.on and readyColor or skin[3]
     if codes.on then codes.toggle.TextColor3=rgb(17,24,35) end
-    place(rewards.toggle,6,22,w-32,44)
-    place(rewards.status,5,70,w-30,40)
+    place(rewards.toggle,6,7,w-32,40)
+    place(rewards.vipButton,6,93,w-32,40)
+    rewards.vipButton.Text=rewards.vip and "AUTO VIP EXP   ON" or "AUTO VIP EXP   OFF"
+    rewards.vipButton.BackgroundColor3=rewards.vip and readyColor or skin[3]
+    if rewards.vip then rewards.vipButton.TextColor3=rgb(17,24,35) end
+    place(rewards.status,5,48,w-30,40)
     rewards.toggle.Text=rewards.on and "AUTO REWARDS   ON" or "AUTO REWARDS   OFF"
     rewards.toggle.BackgroundColor3=rewards.on and readyColor or skin[3]
     if rewards.on then rewards.toggle.TextColor3=rgb(17,24,35) end
@@ -893,6 +900,7 @@ local function savePreferences()
     data = data .. string.format(" food=%d,%d,%d",food.index,food.craft and 1 or 0,food.eat and 1 or 0)
     data = data .. " kitchen=" .. tostring(food.due)
     data=data..string.format(" rewards=%d,%d",rewards.on and 1 or 0,rewards.due)
+    data=data..(rewards.vip and " vip=1" or " vip=0")
     local attempted={}
     for token in pairs(codes.sent) do attempted[#attempted+1]=token end
     table.sort(attempted)
@@ -1026,7 +1034,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.68 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.69 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1940,7 +1948,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.68")
+gui:SetAttribute("APLVersion","7.9.69")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -1959,6 +1967,7 @@ do
             m.status.Text,m.small.Text="","AUTO MODE"
         end
         if m.shown==paused then return end
+        if paused and rewards.run then rewards.run.interrupted=true end
         m.shown=paused
         m.status.Visible=paused
         m.small.Interactable=paused
@@ -3836,7 +3845,7 @@ do
                 end
                 loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
             end
-            local diagnostics={version="7.9.68",bag=loadout.coverage,slots=loadout.observed.lg==true,
+            local diagnostics={version="7.9.69",bag=loadout.coverage,slots=loadout.observed.lg==true,
                 pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
             for k,v in pairs(loadout.finishTeam()) do diagnostics[k]=v end
             local function current(part)
@@ -7458,8 +7467,158 @@ end
         savePreferences()
         codeNote(codes.on and "Queued" or "Off")
     end)
+    -- Only the precise free action in the VIP strip is eligible. Never press a
+    -- price, DETAILS, GIFT, or a generic claim elsewhere in the shop.
+    do
+        local function caption(b,tab)
+            if not b or not b:IsA("GuiButton") or not isVisible(b) then return "" end
+            local parts={}
+            local function add(v)
+                local t=rewardText(v)
+                if t~="" then parts[#parts+1]=t end
+            end
+            add(b)
+            for _,v in ipairs(b:GetDescendants()) do
+                if v:IsA("GuiButton") or v:IsA("TextBox") then return nil end
+                add(v)
+            end
+            local nodes=b:GetDescendants()
+            nodes[#nodes+1]=b
+            for _,v in ipairs(nodes) do
+                local key=navKey(v.Name)
+                for _,word in ipairs({"BUY","PURCHASE","GIFT","ROBUX","PRICE","PRODUCT","GAMEPASS","SUPERGEM","BUNDLE"}) do
+                    if not (tab and word=="BUNDLE") and key:find(word,1,true) then return nil end
+                end
+                if v:GetAttribute("ProductId") or v:GetAttribute("GamePassId") or v:GetAttribute("Price") then return nil end
+            end
+            return table.concat(parts," ")
+        end
+        local function shop(screen,list)
+            for _,r in ipairs(list) do
+                if r.t=="BUNDLES" then
+                    local p=r.v.Parent
+                    while p and p~=screen and p.Name~="HUD" do
+                        local lines=scanText(p)
+                        if has(lines,"SHOP") and has(lines,"GAMEPASSES") and has(lines,"SUPER GEMS") then
+                            return p,lines
+                        end
+                        p=p.Parent
+                    end
+                end
+            end
+        end
+        local function strip(root,lines)
+            local label
+            for _,r in ipairs(lines) do
+                if r.t=="VIP PROGRESS" then
+                    if label then return end
+                    label=r.v
+                end
+            end
+            local p=label and label.Parent
+            while p and p~=root do
+                local rows=scanText(p)
+                if has(rows,"BUNDLES") or has(rows,"GIFT") then return end
+                if has(rows,"DETAILS") and has(rows,"SUPER GEMS") then return p end
+                p=p.Parent
+            end
+        end
+        local function free(panel)
+            local claim,xp
+            for _,v in ipairs(panel:GetDescendants()) do
+                if v:IsA("GuiButton") and isVisible(v) then
+                    local raw=(caption(v) or ""):match("^CLAIM %+(%d[%d,]*) VIP XP$")
+                    local n=raw and numberFrom(raw)
+                    if n and n>0 then
+                        if claim then return end
+                        claim,xp=v,n
+                    end
+                end
+            end
+            if claim and claim.Active and claim.Interactable then return claim,xp end
+        end
+        local function note(text) log("VIP EXP | "..text) end
+        function rewards.vipTick(run,screen,now)
+            local function stop(msg)
+                if msg then note(msg) end
+                rewards.run=nil
+            end
+            local unknown=run.sent and "Claim unconfirmed" or "Not available"
+            if run.interrupted or ui.manual.shown or not screen then return stop(unknown) end
+            if inputBusy(true) then
+                if now>=run.limit then stop(unknown) end
+                return
+            end
+            local list=scanText(screen)
+            local root,lines=shop(screen,list)
+            if not run.open then
+                if root or not rewards.vip or now>=run.limit then return stop(unknown) end
+                local b=button(list,screen,"SHOP")
+                if caption(b)~="SHOP" or not rewardPress(b) then return stop(unknown) end
+                run.open=true
+                return
+            end
+            if not root then
+                if run.closed then return stop() end
+                if run.root or now>=run.limit then return stop(unknown) end
+                return
+            end
+            if run.root and root~=run.root then return stop(unknown) end
+            run.root=root
+            if run.closed then
+                if now>=run.closed+2 then stop("Shop close unconfirmed") end
+                return
+            end
+            local function finish(msg)
+                note(msg)
+                local x=button(lines,root,"X","×") or button(lines,root,"✕")
+                if not x then
+                    for _,v in ipairs(root:GetDescendants()) do
+                        local key=navKey(v.Name)
+                        if v:IsA("ImageButton") and isVisible(v) and (key=="CLOSE" or key=="CLOSEBUTTON" or key=="X")
+                            and (v.Parent==root or v.Parent.Parent==root) then
+                            if x then return stop("Shop close ambiguous") end
+                            x=v
+                        end
+                    end
+                end
+                local t=caption(x)
+                local icon=x and x:IsA("ImageButton") and t=="" and not x:GetAttribute("ProductId")
+                    and not x:GetAttribute("GamePassId") and not x:GetAttribute("Price")
+                if (icon or t=="X" or t=="×" or t=="✕") and rewardPress(x) then run.closed=now
+                else stop("Shop close unconfirmed") end
+            end
+            local panel=strip(root,lines)
+            if run.sent then
+                if panel==run.panel and run.sent:IsDescendantOf(panel) and caption(run.sent)=="CLAIMED" then
+                    return finish("+"..run.xp.." claimed")
+                end
+                if now>=run.verify then finish(unknown) end
+                return
+            end
+            if not rewards.vip or now>=run.limit then return finish(unknown) end
+            if not panel then
+                local tab=button(lines,root,"BUNDLES")
+                if not run.tab and caption(tab,true)=="BUNDLES" then
+                    run.tab=true
+                    rewardPress(tab)
+                end
+                return
+            end
+            local claim,xp=free(panel)
+            if not claim then
+                run.loaded=run.loaded or now
+                if now-run.loaded>=1 then finish(unknown) end
+                return
+            end
+            note("Claim available")
+            if not rewardPress(claim) then return finish("Claim unconfirmed") end
+            run.sent,run.panel,run.xp,run.verify=claim,panel,xp,now+4
+        end
+    end
     local function finishRewards(run)
         rewards.run=nil
+        if run.vipDue then rewards.due=os.time()+18000 end
         if run.collect and rewards.on then
             rewards.due=os.time()+18000
             rewardNote("Checked "..run.checked.."/3  /  Next in 5h")
@@ -7469,6 +7628,11 @@ end
             codeNote("Incomplete / retry in 30m")
         end
         savePreferences()
+        if run.vipDue and rewards.vip and not run.interrupted and not (run.root and isVisible(run.root)) then
+            local now=os.clock()
+            rewards.run={vipPhase=true,nextAt=now,limit=now+8}
+            log("VIP EXP | Checking")
+        end
     end
     local function endRewards(run,root)
         if not root or not isVisible(root) then finishRewards(run); return end
@@ -7493,6 +7657,10 @@ end
     local function rewardTick(hud,run,now)
         if now<run.nextAt then return end
         run.nextAt=now+0.8
+        if run.vipPhase then
+            if not hud or running(hud) or readResults(hud,true) then run.interrupted=true end
+            return rewards.vipTick(run,at(playerGui,"RollBrawl"),now)
+        end
         if now-run.started>55 then finishRewards(run); return end
         if inputBusy(true) then rewardNote("Waiting for game input"); return end
         if run.closing then endRewards(run,run.root); return end
@@ -7555,10 +7723,15 @@ end
         run.index=run.index+1
         run.since,run.sent,run.selected=nil,nil,nil
     end
+    rewards.vipButton.Activated:Connect(function()
+        rewards.vip=not rewards.vip
+        layout()
+        savePreferences()
+    end)
     rewards.toggle.Activated:Connect(function()
         rewards.on=not rewards.on
         rewards.due=0
-        if not rewards.on and not (rewards.run and rewards.run.codes) then
+        if not rewards.on and not (rewards.run and (rewards.run.codes or rewards.run.vipPhase)) then
             local run=rewards.run
             if run and run.root and isVisible(run.root) and not inputBusy(true) then
                 endRewards(run,run.root)
@@ -7571,7 +7744,7 @@ end
     end)
     function rewards.queue(hud,now,busy)
         if rewards.run then return true end
-        if not rewards.on and not codes.on then return false end
+        if not rewards.on and not codes.on and not rewards.vip then return false end
         local queue,locked,lv
         if codes.on and now>=codes.poll and hud then
             queue,locked,lv=promoQueue(hud)
@@ -7586,21 +7759,28 @@ end
         if rewards.on and left>0 then
             rewards.status.Text=string.format("Next check  %02d:%02d:%02d",math.floor(left/3600),math.floor(left/60)%60,left%60)
         end
-        if not queue and (not rewards.on or left>0) then return false end
+        if not queue and (not (rewards.on or rewards.vip) or left>0) then return false end
         if busy or not hud or now<(rewards.poll or 0) then return false end
         if rewards.on and left<=0 then rewards.status.Text="Queued / waiting for game" end
         rewards.poll=now+1
         if launch and cooldown==0 and gui:GetAttribute("SummonStep") and
             not (launch.nextAt and now>=launch.nextAt) then return false end
         if readResults(hud,true) or running(hud) or inputBusy(true) then return false end
-        rewards.run={started=now,nextAt=now,index=1,checked=0,collect=rewards.on and left<=0,codes=queue,level=lv}
+        rewards.run={started=now,nextAt=now,index=1,checked=0,vipDue=rewards.vip and left<=0,collect=rewards.on and left<=0,codes=queue,level=lv}
+        if not rewards.run.collect and not queue then finishRewards(rewards.run) end
         return true
     end
     function rewards.tick(hud,now)
         local ok,err=pcall(rewardTick,hud,rewards.run,now)
         if not ok then
             log("Rewards | "..tostring(err))
-            finishRewards(rewards.run)
+            if rewards.run and rewards.run.vipPhase then
+                log("VIP EXP | Claim unconfirmed")
+                rewards.run=nil
+            elseif rewards.run then
+                rewards.run.interrupted=true
+                finishRewards(rewards.run)
+            end
         end
     end
 
