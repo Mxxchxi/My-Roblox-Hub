@@ -502,3 +502,94 @@ do
  assert(not a.shown and not a.small.Interactable)
  print("PASS Manual shared buttons, time, resize, menu reopen, idle and expiry")
 end
+
+-- VIP tests replace only hit testing and input focus in the isolated client.
+do
+ local prefs={}
+ local function boot()
+  local z=preferencesFixture(prefs)
+  local source=read("Games/AnimePixelLegends.lua"):gsub("local function overButton%(button, x, y%)","local function overButton(button,x,y) if button then return true end")
+  source=source:gsub("local function inputBusy%(forFood%)","local function inputBusy(forFood) if forFood then return false end")
+  source=source:gsub("    local function endRewards%(run,root%)","    rewards.finishTest=finishRewards;local function endRewards(run,root)")
+  local r,h,u=assert(load(source.."\nreturn rewards,history,ui","@VIP","t",z.env))()
+  return r,h,u,z
+ end
+ local r,h,u,z=boot()
+ assert(r.vip)
+ r.vipButton.Activated:Fire()
+ r,h,u,z=boot()
+ assert(not r.vip)
+ r.vipButton.Activated:Fire()
+ r,h,u,z=boot()
+ assert(r.vip)
+ local screen=z.pg:FindFirstChild("RollBrawl")
+ local function node(kind,name,parent,label)
+  local v=z.makeFood(kind,name,parent,label)
+  v.AbsoluteSize={X=100,Y=30};v.AbsolutePosition={X=0,Y=0}
+  return v
+ end
+ local open=node("TextButton","Shop",screen,"SHOP")
+ local root=node("Frame","Store",screen)
+ node("TextLabel","Title",root,"SHOP")
+ local bundles=node("TextButton","Bundles",root,"BUNDLES")
+ node("TextButton","Gems",root,"SUPER GEMS")
+ node("TextButton","Passes",root,"GAMEPASSES")
+ local purchase=node("TextButton","Purchase",root,"R$ 1,599\n+1,599 VIP XP")
+ node("TextButton","Gift",root,"GIFT")
+ local x=node("TextButton","Close",root,"X")
+ local strip=node("Frame","Progress",root)
+ node("TextLabel","Heading",strip,"VIP PROGRESS")
+ node("TextLabel","Currency",strip,"SUPER GEMS")
+ node("TextButton","Details",strip,"DETAILS")
+ local claim=node("TextButton","Collect",strip,"")
+ local calls,bad=0,0
+ z.env.firesignal=function(signal)
+  if signal==open.Activated then root.Visible=true
+  elseif signal==bundles.Activated then return
+  elseif signal==x.Activated then root.Visible=false
+  elseif signal==claim.Activated then calls=calls+1
+  else bad=bad+1 end
+ end
+ local function scenario(text,result,confirm)
+  claim.Text=text
+  root.Visible=false
+  local run={limit=8}
+  r.run=run
+  for t=0,12 do
+   if not r.run then break end
+   r.vipTick(run,screen,t)
+   if run.sent and confirm then claim.Text="CLAIMED" end
+  end
+  assert(not root.Visible and not r.run and bad==0)
+  assert(h[#h]:find(result,1,true),h[#h])
+ end
+ scenario("CLAIM\n+75 VIP XP","+75 claimed",true)
+ scenario("CLAIM +1,250 VIP XP","+1250 claimed",true)
+ scenario("CLAIM +50 VIP XP","Claim unconfirmed")
+ assert(calls==3)
+ for _,t in ipairs({"CLAIMED","R$ 1,599 +1,599 VIP XP","GIFT","BUY","CLAIM +0 VIP XP","CLAIM +75 VIP XP R$ 99"}) do
+  scenario(t,"Not available")
+ end
+ claim.Interactable=false
+ scenario("CLAIM +75 VIP XP","Not available")
+ claim.Interactable=true
+ claim:SetAttribute("ProductId",42)
+ scenario("CLAIM +75 VIP XP","Not available")
+ assert(calls==3 and bad==0)
+ local now=os.time()
+ r.finishTest({vipDue=true,collect=true,checked=3})
+ assert(r.due>=now+18000 and r.due<=os.time()+18000 and r.run.vipPhase)
+ u.manual.resume.Activated:Fire()
+ assert(r.run.interrupted)
+ r.vipTick(r.run,screen,os.clock())
+ assert(not r.run and not root.Visible and calls==3)
+ u.manual.resume.Activated:Fire()
+ local due=r.due
+ r.finishTest({codes={},checked=0})
+ assert(not r.run and r.due==due)
+ r.vipButton.Activated:Fire()
+ r.finishTest({vipDue=true,collect=true,checked=3})
+ assert(not r.run)
+ print("PASS VIP shared 5h deadline, Manual interruption, codes-only cycle and OFF")
+ print("PASS VIP opt-out/rejoin, exact free claim, variable amount, ambiguous result, locked and paid controls")
+end
