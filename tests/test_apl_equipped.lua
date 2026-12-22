@@ -236,8 +236,9 @@ assert(#fresh()==0)
 d.cache.lt[2]=nil
 tiles[2]:SetAttribute("GearSlot",nil)
 assert(#fresh()==0,"bag SlotIndex cannot be used")
+assert(#d.unslotted==1 and d.unslotted[1].ownerSlot==2)
 tiles[2]:SetAttribute("GearSlot",3)
-assert(#fresh()==0,"out of range")
+assert(#fresh()==0 and #d.unslotted==0,"out of range")
 tiles[2]:SetAttribute("GearSlot",2)
 tiles[2]:SetAttribute("EquippedByUID","hero")
 d.cache.lt[1].icon=nil;d.cache.lt[1].rect=nil
@@ -410,4 +411,21 @@ do
  d.scan(panel,true)
  assert(d.detected==0 and d.report[1].reason=="duplicate UID")
  print("PASS hidden 4/4, partial 2/4, last-known after rejoin, explicit empty and UID conflicts")
+end
+
+do
+ local panel=obj(screen,"Animals")
+ panel.Visible=false
+ for i,kind in ipairs({"Pet","Beast"}) do
+  local container=obj(panel,"Equipped"..kind.."s")
+  local card=obj(container,kind.."1",{Level=12,Rarity="Rare",DisplayName="Active "..kind})
+  m("ImageLabel",kind.."Icon",card).Image="rbxassetid://"..(800+i)
+  obj(container,kind.."2",{Equipped=false,DisplayName="Inactive"})
+ end
+ d.scan(panel,false)
+ for i,k in ipairs({"lp","lb"}) do
+  local rows=d.cache[k]
+  assert(#rows==1 and rows[1].active and rows[1].icon==tostring(800+i) and rows[1].level==12 and rows[1].rarity=="Rare")
+ end
+ print("PASS hidden equipped animals, inactive inventory excluded")
 end
