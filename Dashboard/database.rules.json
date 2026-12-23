@@ -13,7 +13,7 @@
           },
           "items": {
             "$item": {
-              ".validate": "$item.matches(/^(Blue Gems|Beast Egg|Pet Egg|Paid Gems|Pity|TAIYAKI|ONIGIRI|DANGO|RAMEN|MEAT ON BONE|DELUXE SUSHI|FIRE CURRY|CELESTIAL SHAVED ICE|DRAGON BUN|COSMIC PARFAIT)$/) && newData.hasChildren(['v','t'])",
+              ".validate": "$item.matches(/^(Blue Gems|Beast Egg|Pet Egg|Paid Gems|Mythic Token|Guild Loot Bag|World Boss Loot Bag|Arena Ticket|Elemental Key|Crest Token|Ore|Large XP Scroll|Medium XP Scroll|Small XP Scroll|Pity|TAIYAKI|ONIGIRI|DANGO|RAMEN|MEAT ON BONE|DELUXE SUSHI|FIRE CURRY|CELESTIAL SHAVED ICE|DRAGON BUN|COSMIC PARFAIT)$/) && newData.hasChildren(['v','t'])",
               "t": {
                 ".validate": "newData.isNumber() && newData.val() == now"
               },
@@ -46,7 +46,7 @@
             },
             "items": {
               "$item": {
-                ".validate": "$item.matches(/^(Blue Gems|Beast Egg|Pet Egg|Paid Gems|Pity|TAIYAKI|ONIGIRI|DANGO|RAMEN|MEAT ON BONE|DELUXE SUSHI|FIRE CURRY|CELESTIAL SHAVED ICE|DRAGON BUN|COSMIC PARFAIT)$/) && newData.isNumber() && newData.val() >= 0 && newData.val() <= 9007199254740991 && newData.val() % 1 == 0"
+                ".validate": "$item.matches(/^(Blue Gems|Beast Egg|Pet Egg|Paid Gems|Mythic Token|Guild Loot Bag|World Boss Loot Bag|Arena Ticket|Elemental Key|Crest Token|Ore|Large XP Scroll|Medium XP Scroll|Small XP Scroll|Pity|TAIYAKI|ONIGIRI|DANGO|RAMEN|MEAT ON BONE|DELUXE SUSHI|FIRE CURRY|CELESTIAL SHAVED ICE|DRAGON BUN|COSMIC PARFAIT)$/) && newData.isNumber() && newData.val() >= 0 && newData.val() <= 9007199254740991 && newData.val() % 1 == 0"
               }
             },
             "$other": {
