@@ -670,3 +670,46 @@ do
  assert(clicks==4 and logs[#logs]:find("unconfirmed"))
  print("PASS trade receipt, gift, nested NICE, duplicate, Manual, close verification and retry bound")
 end
+
+do
+ local z=preferencesFixture({})
+ local src=read("Games/AnimePixelLegends.lua"):gsub("local function overButton%(button, x, y%)","local function overButton(button,x,y) if button then return true end")
+ src=src:gsub("local function inputBusy%(forFood%)","local function inputBusy(forFood) if forFood then return false end")
+ local app=assert(load(src.."\nreturn ui","@Bag","t",z.env))()
+ local a=app.manual
+ local root=z.pg:FindFirstChild("RollBrawl")
+ local make=z.makeFood
+ local panel=make("Frame","InventoryWindow",root)
+ make("TextLabel","Title",panel,"BAG")
+ make("TextButton","Tab",panel,"ALL")
+ make("TextButton","Eggs",panel,"EGGS & BAGS")
+ make("TextButton","Hatch",panel,"HATCH 10")
+ make("TextButton","Other",root,"X")
+ local x=make("ImageButton","CloseBag",panel)
+ x.AbsoluteSize={X=40,Y=40};x.AbsolutePosition={X=8,Y=8}
+ local calls=0
+ z.env.firesignal=function(signal) assert(signal==x.Activated);calls=calls+1 end
+ for i,b in ipairs({a.resume,a.toggle}) do
+  if i==2 then a.resume.Parent:FindFirstChild("Minimize").Activated:Fire() end
+  panel.Visible=true
+  b.Activated:Fire();b.Activated:Fire()
+  local now=os.clock()
+  assert(a.shown and a.paused(now) and calls==i)
+  assert(a.paused(now+0.5) and calls==i)
+  panel.Visible=false
+  assert(not a.paused(now+1) and a.small.Text=="AUTO MODE")
+ end
+ panel.Visible=true
+ local extra=make("TextButton","Another",panel,"X")
+ a.toggle.Activated:Fire()
+ assert(a.paused(a.closeAt))
+ local now=a.closeAt
+ assert(a.paused(now+1) and calls==2)
+ assert(a.paused(now+7) and a.shown and a.bag.failed)
+ extra.Visible=false
+ a.toggle.Activated:Fire()
+ assert(a.paused(os.clock()) and calls==3)
+ panel.Visible=false
+ assert(not a.paused(os.clock()))
+ print("PASS BAG resume: full, mini, timeout, duplicate X, no Hatch, retry and confirmed closure")
+end
