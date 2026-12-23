@@ -680,7 +680,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.71"
+    title.Text = "APL   /   V7.9.72"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -1034,7 +1034,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.71 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.72 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1948,7 +1948,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.71")
+gui:SetAttribute("APLVersion","7.9.72")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -1958,7 +1958,7 @@ do
         if paused then
             local seconds=math.max(0,math.ceil((m.closeAt or m.untilAt)-now))
             local clock=string.format("%02d:%02d",math.floor(seconds/60),seconds%60)
-            local status=m.closing and "Closing menu..." or m.window and ("Waiting for menu "..clock)
+            local status=m.bag and (m.bag.failed and "Close BAG or retry" or "Closing BAG...") or m.closing and "Closing menu..." or m.window and ("Waiting for menu "..clock)
                 or m.explicit and clock or ("Resuming in "..math.max(0,math.ceil(m.untilAt-now)).."s")
             local caption="MANUAL MODE\n"..status
             if m.status.Text~=caption then m.status.Text,m.small.Text=caption,caption end
@@ -1978,13 +1978,17 @@ do
     end
     function m.release()
         if m.shown then log("Manual | Automation resumed") end
+        m.bag=nil
         m.untilAt,m.poll,m.held,m.window=nil,nil,nil,nil
         m.closeAt,m.closing,m.retryAt,m.explicit=nil,nil,nil,nil
         ui.manualUntil=0
         display(false)
     end
     local function toggle()
-        if m.untilAt then return m.release() end
+        if m.untilAt then
+            if m.startBagClose(os.clock()) then return end
+            return m.release()
+        end
         local now=os.clock()
         m.untilAt,m.closeAt,m.explicit,m.poll=now+duration,now+duration,true,0
         m.paused(now)
@@ -2056,6 +2060,37 @@ do
         end
         if not closeOnly then return fallback end
     end
+    function m.startBagClose(now)
+        local panel=ui.visibleBag()
+        if not panel then return false end
+        m.bag={panel=panel,nextAt=now,deadline=now+6}
+        m.window,m.closing=panel,now
+        log("Manual | Closing BAG")
+        display(true,now)
+        return true
+    end
+    function m.checkBag(now)
+        local state=m.bag
+        if not isVisible(state.panel) then
+            local replacement=ui.visibleBag()
+            if replacement then state.panel=replacement
+            else
+                log("Manual | BAG closed")
+                m.release()
+                return false
+            end
+        end
+        if state.failed then return true end
+        if now>=state.deadline then
+            state.failed=true
+            log("Manual | BAG close unconfirmed • press RESUME to retry")
+            display(true,now)
+        elseif now>=state.nextAt and not inputBusy(true) then
+            state.nextAt=now+1.5
+            if ui.pressBagClose(state.panel) then log("Manual | BAG close requested") end
+        end
+        return true
+    end
     local function timeout(now)
         local screen=at(playerGui,"RollBrawl")
         if not m.closing then
@@ -2089,7 +2124,11 @@ do
     end
     function m.paused(now)
         if not m.untilAt then return false end
-        if (m.window or m.explicit) and m.closeAt and now>=m.closeAt then return timeout(now) end
+        if m.bag then return m.checkBag(now) end
+        if (m.window or m.explicit) and m.closeAt and now>=m.closeAt then
+            if not m.closing and m.startBagClose(now) then return true end
+            return timeout(now)
+        end
         if m.window and isVisible(m.window) then display(true,now);return true end
         if m.window or now>=(m.poll or 0) or now>=m.untilAt then
             m.poll=now+0.45
@@ -2104,7 +2143,10 @@ do
                 m.untilAt=now+idle
             end
         end
-        if not m.window and now>=m.untilAt then m.release();return false end
+        if not m.window and now>=m.untilAt then
+            if m.startBagClose(now) then return true end
+            m.release();return false
+        end
         display(true,now)
         return true
     end
@@ -3699,6 +3741,40 @@ do
         if not v or not isVisible(v) or not overButton(v,buttonCenter(v)) then return false end
         return pcall(firesignal,v.Activated,nil,1)
     end
+    function ui.visibleBag()
+        local screen=at(playerGui,"RollBrawl")
+        if not screen then return end
+        for _,r in ipairs(scanText(screen)) do
+            if r.t=="BAG" or r.t=="INVENTORY" or r.t=="กระเป๋า" or r.t=="คลัง" then
+                local p=r.v.Parent
+                while p and p~=screen and p.Name~="HUD" do
+                    local lines=scanText(p)
+                    if (has(lines,"ALL") or has(lines,"ทั้งหมด")) and
+                        (has(lines,"EGGS & BAGS") or has(lines,"ไข่และถุง") or has(lines,"KITCHEN") or has(lines,"ครัว")) then
+                        return p
+                    end
+                    p=p.Parent
+                end
+            end
+        end
+    end
+    function ui.pressBagClose(panel)
+        local found
+        for _,b in ipairs(panel:GetDescendants()) do
+            if b:IsA("GuiButton") and isVisible(b) then
+                local name=b.Name:lower():gsub("[ _%-]","")
+                local label=rewardText(b)
+                if label=="" then label=rewardText(at(b,"Label")) end
+                local named=name=="close" or name=="closebtn" or name=="closebutton" or name=="btnclose"
+                    or name=="x" or name=="xbutton" or name=="closebag" or name=="closeinventory"
+                if (label=="" and named) or label=="X" or label=="×" or label=="✕" or label=="CLOSE" or label=="ปิด" then
+                    if found then return false end
+                    found=b
+                end
+            end
+        end
+        return found and found.Active and found.Interactable and activateNav(found)
+    end
     local function idleInventory(hud,now,free)
         if not state and token and ui.itemMinutes>0 and not free and os.time()>=ui.lastItems+ui.itemMinutes*60 then
             loadout.scanResult="waiting for idle game"
@@ -3863,7 +3939,7 @@ do
                 end
                 loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
             end
-            local diagnostics={version="7.9.71",bag=loadout.coverage,slots=loadout.observed.lg==true,
+            local diagnostics={version="7.9.72",bag=loadout.coverage,slots=loadout.observed.lg==true,
                 pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
             for k,v in pairs(loadout.finishTeam()) do diagnostics[k]=v end
             local function current(part)
@@ -8084,7 +8160,9 @@ task.defer(function()
         -- input path (including timeout cleanup) while a player owns a menu.
         if compact and workspace.CurrentCamera then ui.manual.fit(workspace.CurrentCamera.ViewportSize) end
         local manualOK,paused=pcall(ui.manual.paused,os.clock())
-        if not manualOK then ui.manual.release() end
+        if not manualOK then
+            if ui.manual.bag then manualOK,paused=true,true else ui.manual.release() end
+        end
         if manualOK and not paused then
             local ok,receipt=pcall(ui.tradeReceipt,os.clock())
             paused=ok and receipt
