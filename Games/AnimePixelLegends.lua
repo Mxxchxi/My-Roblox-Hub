@@ -33,7 +33,9 @@ local path = key .. ".txt"
 local read = type(readfile) == "function" and readfile or settings.readfile
 local write = type(writefile) == "function" and writefile or settings.writefile
 local function decode(raw)
-    if type(raw) ~= "string" or #raw > 831 then return end
+    if type(raw) ~= "string" or #raw > 920 then return end
+    local priorUpgrade,up=raw:match("^(v1 .+) up=(%S*)$")
+    if priorUpgrade then raw=priorUpgrade end
     local baseGuild,gflags=raw:match("^(v1 .+) guild=([01][01][01])$")
     if baseGuild then raw=baseGuild end
     local priorWorld,autoWorld=raw:match("^(v1 .+) wb=([01])$")
@@ -116,7 +118,7 @@ local function decode(raw)
     raw=raw:match("^(v1 %a+ %d+ %d %a+ [01] [01]) %d+ [01]$") or raw
     local name, size, skin, tab, mini, opened = raw:match("^v1 (%a+) (%d+) ([1-5]) (%a+) ([01]) ([01])$")
     if not name or not pages[name] or not allowed[tonumber(size)] then return end
-    if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Rewards" and tab ~= "Crests" and tab ~= "Guild" and tab ~= "Events" and tab ~= "Overview" and tab ~= "Settings" then return end
+    if tab ~= "Play" and tab ~= "Summon" and tab ~= "Food" and tab ~= "Upgrade" and tab ~= "Rewards" and tab ~= "Crests" and tab ~= "Guild" and tab ~= "Events" and tab ~= "Overview" and tab ~= "Settings" then return end
     -- Migrate default intervals once, retaining elapsed time and custom values.
     if timing~="3" and (not interval or interval==290 or (not timing and interval==300)) then
         if (tonumber(due) or 0)>0 then due=math.max(0,tonumber(due)+(240-(interval or (timing and 290 or 300)))*60) end
@@ -126,7 +128,7 @@ local function decode(raw)
         if (tonumber(rewardDue) or 0)>0 then rewardDue=tonumber(rewardDue)+14400 end
         if tonumber(minutesItems)~=0 then minutesItems=15 end
     end
-    return {quality=quality,fps=fps,guild=gflags,autoWorld=autoWorld~="0",eventTier=tonumber(eventTier),quests=quests~="0",claim=claim~="0",itemMinutes=tonumber(minutesItems),lastItems=tonumber(lastItems),eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,vip=vip~="0",autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
+    return {up=up,quality=quality,fps=fps,guild=gflags,autoWorld=autoWorld~="0",eventTier=tonumber(eventTier),quests=quests~="0",claim=claim~="0",itemMinutes=tonumber(minutesItems),lastItems=tonumber(lastItems),eventAuto=eventAuto=="1",main=tonumber(main),world=tonumber(world),story=story,foodMinutes=interval,limits=limits,closeOwn=closeOwn=="1",gameDue=tonumber(gameDue),servings=tonumber(servings),resumeRaid=resumeRaid=="1",difficulty=tonumber(difficulty),phase=tonumber(phase),boss=tonumber(boss),repeatMode=tonumber(repeatMode),rush=autoRush=="1", minutes=tonumber(minutes),lastRush=tonumber(last),autoCode=autoCode=="1",sent=sent,vip=vip~="0",autoReward=autoReward=="1", rewardDue=tonumber(rewardDue), due=tonumber(due), dish=tonumber(dish), craft=craft=="1", eat=eat=="1", deadline=tonumber(deadline), restart=flag, name=name, size=tonumber(size), skin=tonumber(skin), tab=tab,
         mini=mini=="1", opened=opened=="1"}
 end
 local verified, saved, source
@@ -377,6 +379,56 @@ ui.event.claimToggle=make("TextButton","EventClaim",ui.event.view,"")
 ui.event.check=make("TextButton","EventCheck",ui.event.view,"CHECK & CLAIM NOW")
 ui.event.qstatus=make("TextLabel","QuestStatus",ui.event.view,"Pixelmas quests  /  60 min")
 ui.event.hint=make("TextLabel","EventHint",ui.event.view,"Difficulty applies to Solo, Auto Event and Quests")
+-- Read-only upgrade review. The game owns every spending and confirmation control.
+ui.up={scope=1,keep=0,minutes=15,due=0,types={"Small","Medium","Large"},allow={false,false,false}}
+do
+    local u=ui.up
+    local bits,scope,keep,mins,rarity=(saved.up or ""):match("^([01][01][01][01][01]),([123]),(%d+),(%d+),([%w_%-]*)$")
+    if bits and tonumber(keep)<=999999999 and tonumber(mins)>=1 and tonumber(mins)<=1440 then
+        u.level,u.awaken=bits:sub(1,1)=="1",bits:sub(2,2)=="1"
+        for i=1,3 do u.allow[i]=bits:sub(i+2,i+2)=="1" end
+        u.scope,u.keep,u.minutes,u.rarity=tonumber(scope),tonumber(keep),tonumber(mins),rarity:gsub("_"," ")
+    end
+    function u.encode()
+        local function bit(x) return x and "1" or "0" end
+        return bit(u.level)..bit(u.awaken)..bit(u.allow[1])..bit(u.allow[2])..bit(u.allow[3])
+            ..","..u.scope..","..u.keep..","..u.minutes..","..(u.rarity or ""):gsub(" ","_")
+    end
+    u.tab=make("TextButton","UpgradeTab",launcher,"UPGRADE")
+    u.view=make("Frame","UpgradePage",launcher)
+    local function add(k,x,y,w,h,text,kind)
+        local v=make(kind or "TextButton",k,u.view,text)
+        u[k]=v
+        v.Position=UDim2.fromOffset(x,y)
+        v.Size=UDim2.fromOffset(w,h)
+        if kind=="TextBox" then v.ClearTextOnFocus=false end
+    end
+    add("notice",5,1,330,21,"REVIEW ONLY  /  Confirm in game","TextLabel")
+    add("autoLevel",6,25,162,30,"")
+    add("autoAwaken",172,25,162,30,"")
+    add("filter",6,59,162,28,"")
+    add("tier",172,59,162,28,u.rarity or "","TextBox")
+    u.tier.PlaceholderText="Exact rarity"
+    for i,k in ipairs(u.types) do add(k,6+(i-1)*110,91,108,27,"") end
+    add("reserveLabel",6,121,96,26,"Keep / type","TextLabel")
+    add("reserve",104,121,70,26,tostring(u.keep),"TextBox")
+    add("intervalLabel",176,121,99,26,"Check (min)","TextLabel")
+    add("interval",276,121,58,26,tostring(u.minutes),"TextBox")
+    add("inspect",6,151,328,28,"CHECK OPEN HERO  /  REVIEW")
+    add("result",6,181,328,81,"Open Heroes or Level Up. No automatic spending.","TextLabel")
+    function u.paint(skin)
+        local function flag(v,t,on)
+            v.Text=t..(on and " ON" or " OFF")
+            v.BackgroundColor3=on and skin[5] or skin[3]
+            v.TextColor3=on and rgb(17,24,35) or skin[6]
+        end
+        flag(u.autoLevel,"Auto Level Up",u.level)
+        flag(u.autoAwaken,"Auto Awaken",u.awaken)
+        for i,k in ipairs(u.types) do flag(u[k],k,u.allow[i]) end
+        u.filter.Text="Scope / "..({"Equipped","Rarity","All"})[u.scope]
+        u.view.BackgroundColor3=ui.card.BackgroundColor3
+    end
+end
 local rewards={on=true,vip=saved.vip~=false,due=saved.rewardDue or 0}
 rewards.tab=make("TextButton","RewardsTab",launcher,"REWARDS")
 rewards.view=make("Frame","RewardsPage",launcher)
@@ -568,9 +620,9 @@ do
             v.TextColor3=styleIndex==1 and rgb(163,168,183) or skin[6]
         end
         ui.accent.BackgroundColor3=skin[5]
-        for i,v in ipairs({ui.home,summonTab,playTab,ui.crest.tab,ui.event.tab,ui.guild.tab,food.tab,rewards.tab,toggle,ui.settings}) do
-            local y=80+(i-1)*(wide and 33 or 25)
-            place(v,8,y,116,wide and 30 or 23)
+        for i,v in ipairs({ui.home,summonTab,playTab,ui.crest.tab,ui.event.tab,ui.guild.tab,food.tab,rewards.tab,ui.up.tab,toggle,ui.settings}) do
+            local y=80+(i-1)*(wide and 30 or 22)
+            place(v,8,y,116,wide and 27 or 20)
             local selected=(v==toggle and logOpen) or v.Name==active.."Tab"
             v.BackgroundTransparency=selected and 0 or 1
             v.BackgroundColor3=skin[4]
@@ -680,7 +732,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.73"
+    title.Text = "APL   /   V7.9.74"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -745,8 +797,8 @@ local function layout()
         c.limit.TextXAlignment=Enum.TextXAlignment.Left
     end
     place(panel,174,73,300,260)
-    for i,t in ipairs({ui.home,summonTab,playTab,ui.crest.tab,ui.event.tab,ui.guild.tab,food.tab,rewards.tab,toggle,ui.settings}) do
-        place(t,10,50+(i-1)*31,112,28)
+    for i,t in ipairs({ui.home,summonTab,playTab,ui.crest.tab,ui.event.tab,ui.guild.tab,food.tab,rewards.tab,ui.up.tab,toggle,ui.settings}) do
+        place(t,10,50+(i-1)*27,112,25)
         t.BackgroundTransparency=0.65
         if t.Name==activePage.."Tab" or (t==toggle and panel.Visible) then
             t.BackgroundTransparency=0
@@ -797,6 +849,9 @@ local function layout()
     food.hint.TextSize = 11
     place(food.timerLabel,0,224,210,30)
     place(food.timer,216,224,116,30)
+    ui.up.view.Visible=activePage=="Upgrade"
+    place(ui.up.view,154,70,340,266)
+    ui.up.paint(skin)
     place(rewards.view,154,70,340,266)
     rewards.view.BackgroundColor3=ui.card.BackgroundColor3
     place(playPage,154,58,340,290)
@@ -921,6 +976,7 @@ local function savePreferences()
     if not ui.world.on then data=data.." wb=0" end
     -- Missing flags default to ON. Persist explicit OFF choices, including 000.
     data=data.." guild="..(ui.guild.boss and "1" or "0")..(ui.guild.claim and "1" or "0")..(ui.guild.board and "1" or "0")
+    if ui.up.encode()~="00000,1,0,15," then data=data.." up="..ui.up.encode() end
     settings[key] = data
     if data == verified then
         settings[key .. "_pending"] = nil
@@ -1034,7 +1090,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.73 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.74 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1948,7 +2004,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.73")
+gui:SetAttribute("APLVersion","7.9.74")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -3671,6 +3727,249 @@ do
         log("Vault | Gear scan complete: "..count.." items / names "..named.."/"..count)
         log("Vault | Snapshot queued • "..#snapshot.."B")
     end
+    do
+        local u=ui.up
+        local function report(msg)
+            u.result.Text=msg
+            log("Upgrade | "..msg:gsub("\n"," / "))
+        end
+        local function changed()
+            u.due=0
+            u.result.Text="Settings changed. Recheck before using materials."
+            layout()
+            savePreferences()
+        end
+        u.tab.Activated:Connect(function() navigate("Upgrade",false) end)
+        u.autoLevel.Activated:Connect(function() u.level=not u.level;changed() end)
+        u.autoAwaken.Activated:Connect(function() u.awaken=not u.awaken;changed() end)
+        u.filter.Activated:Connect(function() u.scope=u.scope%3+1;changed() end)
+        for i,k in ipairs(u.types) do
+            u[k].Activated:Connect(function() u.allow[i]=not u.allow[i];changed() end)
+        end
+        for _,pair in ipairs({{"reserve","keep",0,999999999},{"interval","minutes",1,1440}}) do
+            local v,key=u[pair[1]],pair[2]
+            v.FocusLost:Connect(function()
+                local n=tonumber(v.Text:match("^%d+$") or "")
+                if n and n>=pair[3] and n<=pair[4] then u[key]=n;changed() end
+                v.Text=tostring(u[key])
+            end)
+        end
+        u.tier.FocusLost:Connect(function()
+            local t=u.tier.Text:upper():match("^%s*(.-)%s*$")
+            u.rarity=#t<=32 and t:match("^[%w %-]*$") or ""
+            u.tier.Text=u.rarity
+            changed()
+        end)
+        function u.plan(r)
+            if u.scope==1 and r.equipped~=true then return "Equipped status unverified or not equipped" end
+            if u.scope==2 and (not u.rarity or u.rarity=="" or r.rarity~=u.rarity) then return "Rarity missing or outside filter" end
+            if not r.lv or not r.cap or r.lv<1 or r.lv>r.cap then return "Level / cap unverified" end
+            if r.lv==r.cap then
+                if not u.awaken then return "Max level" end
+                if r.finished then return "Already awakened or no further form" end
+                if not r.cost or not r.req then return "Open Heroes to verify awakening requirements" end
+                return r.cost.." / "..r.req.."\n"..(r.ready and "Review all costs and confirm in game" or "Not ready or requirements unverified")
+            end
+            if not u.level then return "Level check OFF" end
+            if not r.need or r.need<=0 then return "Open LEVEL UP to verify XP" end
+            local best,over,qty,total=nil,nil,nil,0
+            for i,k in ipairs(u.types) do
+                local row=r[k]
+                if u.allow[i] and row and row.xp and row.xp>0 and row.have then
+                    local available=math.max(0,row.have-u.keep)
+                    total=total+available*row.xp
+                    local n=math.ceil(r.need/row.xp)
+                    local waste=n*row.xp-r.need
+                    if available>=n and (not over or waste<over or waste==over and n<qty) then
+                        best,over,qty=k,waste,n
+                    end
+                end
+            end
+            if total<r.need then return "Insufficient verified XP above reserve" end
+            if not best then return "Mixed scrolls required / review manually" end
+            return "Next level: "..r.need.." XP / "..best.." x"..qty.."\nUse one, then recheck in game"
+        end
+        local function number(s) return tonumber((s:gsub(",",""))) end
+        local function readPanel(panel)
+            local r={panel=panel}
+            local function put(key,v)
+                if v==nil then return end
+                if r[key]~=nil and r[key]~=v then r.conflict=true end
+                r[key]=v
+            end
+            local names={}
+            for _,line in ipairs(scanText(panel)) do
+                local t,v=line.t,line.v
+                local k=v.Name:lower()
+                local lv,cap=t:match("^LV%.?%s*(%d+)%s*/%s*(%d+)$")
+                if lv then put("lv",tonumber(lv));put("cap",tonumber(cap)) end
+                local x,y=t:match("^([%d,]+)%s*/%s*([%d,]+)%s*XP$")
+                if x and number(y) and number(x) then put("need",number(y)-number(x)) end
+                if t=="REMOVE" then r.remove=true end
+                if t=="SWAP IN" or t=="ADD TO TEAM" then r.swap=true end
+                if t=="AWAKENING" then r.awakePanel=true end
+                if t=="AWAKENED!" or t:find("NOTHING TO AWAKEN",1,true) then r.finished=true end
+                if t=="AWAKEN" and v:IsA("GuiButton") and v.Active and v.Interactable then r.button=true end
+                if k=="rarity" or k=="raritylabel" then put("rarity",t) end
+                if k=="heroname" or k=="fightername" or k=="namelabel" then put("name",t) end
+                if t:match("^[A-Z][A-Z '%-]+$") and not t:find("XP SCROLL",1,true) and t~="X" and t~="CLOSE" then names[t]=true end
+                local label,a,b=t:match("^([A-Z][A-Z '%-]*)%s+([%d,]+)%s*/%s*([%d,]+)$")
+                if label and label~="LV" and number(a) and number(b) then
+                    if label=="LEVEL" then put("req",t);r.met=number(a)>=number(b) and number(a)==r.lv
+                    else
+                        r.cost=(r.cost and r.cost.." + " or "")..t
+                        r.enough=r.enough~=false and number(a)>=number(b) and number(b)>0
+                    end
+                end
+                for _,kind in ipairs(u.types) do
+                    if t==kind:upper().." XP SCROLL" then
+                        local row=v.Parent
+                        while row and row~=panel do
+                            local xp,have,count=nil,nil,0
+                            for _,l in ipairs(scanText(row)) do
+                                if l.t:match("XP SCROLL$") then count=count+1 end
+                                local gain=l.t:match("^%+([%d,]+)%s*XP$")
+                                local held=l.t:match("^YOU HAVE%s*:?%s*([%d,]+)$")
+                                if gain then xp=merge(xp,number(gain)) end
+                                if held then have=merge(have,number(held)) end
+                            end
+                            if count~=1 then break end
+                            if xp and have then put(kind,{xp=xp,have=have});break end
+                            row=row.Parent
+                        end
+                    end
+                end
+            end
+            if not r.lv or not (r.awakePanel or r.Small or r.Medium or r.Large) then return end
+            local hero=panel:GetAttribute("HeroName") or panel:GetAttribute("FighterName")
+            if type(hero)=="string" then put("name",hero:upper()) end
+            if not r.name and next(names) and not next(names,next(names)) then r.name=next(names) end
+            local tier=panel:GetAttribute("Rarity")
+            if type(tier)=="string" then put("rarity",tier:upper()) end
+            r.uid=panel:GetAttribute("HeroUID") or panel:GetAttribute("FighterUID")
+            if r.uid=="" or tostring(r.uid)=="0" then r.uid=nil end
+            r.equipped=not r.swap and (r.remove or panel:GetAttribute("Equipped")==true)
+            r.ready=r.met and r.enough and r.button
+            return r
+        end
+        -- Review only instantiated cards. Missing or conflicting IDs cannot be
+        -- joined by portrait, rarity or roster position.
+        local function roster(screen)
+            local byId={}
+            for _,card in ipairs(screen:GetDescendants()) do
+                if card:IsA("GuiObject") and isVisible(card) and not card.Name:lower():find("template") then
+                    local id=card:GetAttribute("HeroUID") or card:GetAttribute("FighterUID")
+                    local name=card:GetAttribute("HeroName") or card:GetAttribute("FighterName")
+                    local lv=tonumber(card:GetAttribute("Level"))
+                    if id and tostring(id)~="" and tostring(id)~="0" and type(name)=="string" and name~="" and lv then
+                        local cap=tonumber(card:GetAttribute("MaxLevel"))
+                        local tier=card:GetAttribute("Rarity")
+                        local equipped=card:GetAttribute("Equipped")
+                        local k=tostring(id)
+                        local old=byId[k]
+                        if not old then
+                            old={name=name:upper(),lv=lv}
+                            byId[k]=old
+                        end
+                        if old.name~=name:upper() or old.lv~=lv then old.conflict=true end
+                        if cap then old.cap=merge(old.cap,cap) end
+                        if type(tier)=="string" then old.rarity=merge(old.rarity,tier:upper()) end
+                        if type(equipped)=="boolean" then
+                            if old.equipped~=nil and old.equipped~=equipped then old.conflict=true end
+                            old.equipped=equipped
+                        end
+                    end
+                end
+            end
+            local count=0
+            for _,r in pairs(byId) do
+                if not r.conflict and (u.scope==3 or u.scope==1 and r.equipped or
+                    u.scope==2 and u.rarity and u.rarity~="" and r.rarity==u.rarity) then
+                    count=count+1
+                    log("Upgrade | "..r.name.." • "..r.lv.."/"..tostring(r.cap or "?").." • "..u.plan(r))
+                end
+            end
+            return byId,count
+        end
+        function u.review(screen)
+            if not u.level and not u.awaken then return report("Both checks OFF") end
+            if not screen then return report("Waiting for Heroes") end
+            local cards,count=roster(screen)
+            local result,detail,visited=nil,nil,{}
+            for _,line in ipairs(scanText(screen)) do
+                if line.t:match("^LV%.?%s*%d+%s*/%s*%d+$") then
+                    local p=line.v.Parent
+                    while p and p~=screen and not visited[p] do
+                        visited[p]=true
+                        local r=readPanel(p)
+                        if r then
+                            if r.awakePanel then
+                                if detail then return report("Ambiguous hero selection") end
+                                detail=r
+                            else
+                                if result then return report("Ambiguous XP panel") end
+                                result=r
+                            end
+                            break
+                        end
+                        p=p.Parent
+                    end
+                end
+            end
+            local r=result or detail
+            if not r then return report(count.." verified matches / see Log. Open Heroes or LEVEL UP.") end
+            if r.conflict or not r.name or r.name=="" then return report("Hero or level ambiguous / skipped") end
+            if result and detail and not detail.conflict and detail.name==r.name and detail.lv==r.lv and detail.cap==r.cap
+                and (not r.uid or not detail.uid or r.uid==detail.uid) then
+                r.equipped=detail.equipped
+                r.rarity=r.rarity or detail.rarity
+                r.uid=r.uid or detail.uid
+            end
+            local card=r.uid and cards[tostring(r.uid)]
+            if card then
+                if card.conflict or card.name~=r.name or card.lv~=r.lv or card.cap==false or card.cap and card.cap~=r.cap
+                    or card.equipped==false and r.equipped or card.equipped and r.swap then return report("Conflicting hero state / recheck") end
+                r.equipped=r.equipped or card.equipped
+                r.rarity=r.rarity or card.rarity
+            end
+            local prev=u.previous
+            if prev and prev.uid and prev.uid==r.uid then
+                if prev.name~=r.name then
+                    log("Upgrade | Form changed • "..prev.name.." > "..r.name.." / verify Awaken in game")
+                elseif r.lv>prev.lv then log("Upgrade | Level observed • "..r.name.." "..prev.lv.." > "..r.lv) end
+                for _,k in ipairs(u.types) do
+                    if prev[k] and r[k] and prev[k].have>r[k].have then
+                        log("Upgrade | "..k.." scroll balance decreased by "..(prev[k].have-r[k].have))
+                    end
+                end
+            end
+            u.previous=r
+            for _,k in ipairs(u.types) do
+                if r[k] and r[k].have then ui.observeQty(k.." XP Scroll",r[k].have) end
+            end
+            if detail and not detail.conflict then
+                local root=detail.panel
+                while root.Parent and root.Parent~=screen and root.Parent.Name~="HUD" do root=root.Parent end
+                loadout.scan(root,false)
+            end
+            report(r.name.."  /  Lv "..r.lv.." / "..r.cap.."\n"..u.plan(r))
+        end
+        function u.check(now)
+            u.due=now+u.minutes*60
+            local ok=pcall(u.review,at(playerGui,"RollBrawl"))
+            if not ok then report("Panel unreadable / skipped") end
+            if u.level or u.awaken then log("Upgrade | Next review in "..u.minutes.." min") end
+        end
+        function u.tick(hud,now)
+            if not (u.level or u.awaken) or now<u.due or now<(u.retry or 0) then return end
+            u.retry=now+10
+            local state=rewardText(at(hud,"panel","Label"))
+            if ui.solo.raidTitle(state) or state:find("BOSS RUSH",1,true) or ui.rush.phase~=0 or ui.world.active
+                or ui.event.active or running(hud) or readResults(hud,true) then return end
+            u.check(now)
+        end
+        u.inspect.Activated:Connect(function() u.check(os.clock()) end)
+    end
     local function sampleGear(hud)
         local now=os.clock()
         if now<nextGear then return end
@@ -4056,7 +4355,7 @@ do
                 end
                 loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
             end
-            local diagnostics={version="7.9.73",bag=loadout.coverage,slots=loadout.observed.lg==true,
+            local diagnostics={version="7.9.74",bag=loadout.coverage,slots=loadout.observed.lg==true,
                 pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
             for k,v in pairs(loadout.finishTeam()) do diagnostics[k]=v end
             local function current(part)
@@ -8444,6 +8743,9 @@ task.defer(function()
         end -- idle inventory navigation
         end -- manual menu guard
         local roll = at(hud, "Roll", "panel")
+        if manualOK and not paused and (ui.up.level or ui.up.awaken) and os.clock()>=ui.up.due
+            and not ui.request and not rewards.run and not ui.checkingItems and not food.entered
+            and not ui.crest.run and not ui.guild.run and not ui.event.run and hud then pcall(ui.up.tick,hud,os.clock()) end
         pcall(ui.syncVault,hud,roll)
         updateMeter(roll)
         if ui.quote.Visible and hud then
