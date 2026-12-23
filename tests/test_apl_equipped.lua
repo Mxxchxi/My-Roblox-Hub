@@ -346,36 +346,50 @@ ui.chooseMain(0);flush();assertMode("OFF","Siege Golem")
 assert(#sentPatches==8)
 ui.chooseMain(0);flush();assert(#sentPatches==8)
 print("PASS mode selection, boss switch, difficulty, Rush, OFF, rejoin, account isolation")
--- The old database may reject a new extension. Retry only the original payload.
-local calls=0
-f.env.request=function(req)
- if req.Method=="PATCH" then
-  calls=calls+1
-  if req.Body:find("__pm__",1,true) then return {StatusCode=403} end
-  assert(req.Body:find("accounts/TestPlayer/seen",1,true))
- end
- return {StatusCode=200,Body="test"}
-end
-tick=tick+900;ui.syncVault(root)
-assert(calls==3)
-flush();assert(calls==3)
-print("PASS original inventory delivery when settings path rejected")
-local fallback=0
-f.env.request=function(req)
- if req.Method=="PATCH" then
-  fallback=fallback+1
-  if req.Body:find("__tv__",1,true) then return {StatusCode=403} end
-  assert(req.Body:find("accounts/TestPlayer/seen",1,true))
-  assert(req.Body:find("__pm__",1,true))
- end
- return {StatusCode=200,Body="test"}
-end
-tick=tick+900;ui.syncVault(root)
-assert(fallback==2)
-print("PASS inventory and play sync if trade metadata denied")
-
+-- Simulate legacy allowlist. Check receipts outside pcall, not inside the transport.
 do
- local old=f.env.request
+ local paths={}
+ local reject="__pm__"
+ f.env.request=function(req)
+  if req.Method=="PATCH" then
+   paths[#paths+1]=req.Body
+   if req.Body:find(reject,1,true) then return {StatusCode=403} end
+  end
+  return {StatusCode=200,Body="test"}
+ end
+ ui.observeQty("Blue Gems",100)
+ tick=tick+900;ui.syncVault(root)
+ assert(#paths>=3 and paths[#paths]:find("accounts/TestPlayer/items/Blue Gems",1,true))
+ local n=#paths;flush();assert(#paths==n)
+ reject="__tv__";paths={}
+ ui.observeQty("Blue Gems",101)
+ tick=tick+900;ui.syncVault(root)
+ assert(d.dirty.tv and paths[#paths]:find("accounts/TestPlayer/items/Blue Gems",1,true))
+ assert(paths[2]:find("__pm__",1,true))
+ reject="/items/Ore";paths={}
+ local names={"Beast Egg","Pet Egg","Mythic Token","Guild Loot Bag","World Boss Loot Bag","Arena Ticket","Elemental Key","Crest Token","Ore","Large XP Scroll","Medium XP Scroll","Small XP Scroll"}
+ for i,name in ipairs(names) do ui.observeQty(name,i) end
+ local rows={}
+ for i=1,34 do rows[i]={item="Blade",rank="A",pct=80,uid="test"..i,icon="888:0:0"} end
+ local function gear()
+  for i=1,2 do ui.observeGear(serial({count=34,rows=rows}),34,34,{},rows) end
+ end
+ tick=tick+900;gear();ui.syncVault(root)
+ assert(d.lastGearSync==1800000000+tick and d.inventorySync~=d.lastGearSync and not d.dirty.tv)
+ assert(paths[2]:find("/gear",1,true) and not paths[2]:find("/items/",1,true))
+ assert(paths[#paths]:find("Beast Egg",1,true) and not paths[#paths]:find("Ore",1,true))
+ reject="never-reject-fixture";paths={}
+ for i=1,3 do
+  if i>1 then for j,name in ipairs(names) do ui.observeQty(name,j) end end
+  tick=tick+900;gear();ui.syncVault(root)
+  assert(#paths==i and d.inventorySync==1800000000+tick and d.lastGearSync==d.inventorySync)
+  assert(paths[i]:find("accounts/TestPlayer/items/Ore",1,true))
+  assert(paths[i]:find("history/TestPlayer/",1,true))
+  if i==1 then assert(not paths[i]:find("items/Beast Egg",1,true)) end
+ end
+ print("PASS isolated mode, trade, gear 34 and inventory 12, retained rejects, three cycles")
+end
+do
  local rows={{item="Blade",rank="A",pct=85,uid="one",level=1},{item="Blade",rank="A",pct=85,uid="two",level=1}}
  local function sample()
   ui.observeGear(serial({count=#rows,rows=rows}),#rows,#rows,{},rows)
@@ -406,9 +420,14 @@ do
  local stamp=d.pendingAt
  assert(stamp==first+2700 and d.lastSyncedScan==first+1800)
  ui.observeGear(nil)
- f.env.request=old
+ f.env.request=function() return {StatusCode=200,Body="test"} end
  tick=tick+900;ui.syncVault(root)
  assert(d.lastSyncedScan==stamp and not d.pendingAt)
+ local team=d.cache.lt
+ d.cache.lt={{slot=1,name="Example",level=15,observedAt=f.env.os.time()}}
+ ui.up.scope=1;ui.up.level=true;ui.up.review(obj(screen,"Blank"))
+ assert(ui.up.result.Text:find("1 verified matches"),ui.up.result.Text)
+ d.cache.lt=team;ui.up.level=false
  print("PASS same rolls, unchanged scan, upgrade, sale, token renewal and independent gear retry")
 end
 
@@ -656,7 +675,7 @@ do
   return {StatusCode=200,Body="test"}
  end
  tick=tick+900;ui.syncVault(root)
- assert(#seen>0 and seen[#seen]:find("accounts/TestPlayer/items/Guild Loot Bag",1,true))
+ assert(#seen>0 and table.concat(seen):find("accounts/TestPlayer/items/Guild Loot Bag",1,true))
  denied=false;seen={}
  tick=tick+900;ui.syncVault(root)
  assert(#seen>0 and seen[#seen]:find("accounts/TestPlayer/items/Guild Loot Bag",1,true))
@@ -808,6 +827,8 @@ do
  assert(u.result.Text:find("1 verified matches") and u.due==3020,u.result.Text)
  u.tick(screen:FindFirstChild("HUD"),2012)
  assert(u.due==3020)
+ u.check(2015);assert(u.due==3020)
+ u.busy=true;u.check(3030);assert(u.due==3020);u.busy=false
  assert(clicks==0)
  print("PASS Upgrade review defaults, persistence, reserve, scope, dynamic XP and cap, medals, no spending")
 end
