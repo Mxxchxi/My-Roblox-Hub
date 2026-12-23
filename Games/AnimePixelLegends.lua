@@ -680,7 +680,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.72"
+    title.Text = "APL   /   V7.9.73"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -1034,7 +1034,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.72 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.73 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1948,7 +1948,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.72")
+gui:SetAttribute("APLVersion","7.9.73")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -2586,7 +2586,7 @@ do
         end
         if not header then return end
         loadout.scanAt=os.time()
-        if count>100 then loadout.scanIssue="gear bag exceeds scanner limit";return end
+        if count>500 then loadout.scanIssue="gear bag exceeds scanner limit";return end
         local root=header.Parent
         while root and root~=screen do
             local found=false
@@ -2596,18 +2596,21 @@ do
             if found then break end
             root=root.Parent
         end
-        if not root or root==screen then return end
+        if not root or root==screen then loadout.scanIssue="gear panel not verified";return end
+        local ids={}
         local items,seen,wearers={},{},{}
         for _,o in ipairs(root:GetDescendants()) do
-            local pct=(visibleText(o) or ""):match("^%s*(%d+)%s*%%%s*$")
+            local pct=(visibleText(o) or ""):gsub("<.->",""):match("^%s*(%d+%.?%d*)%s*%%%s*$")
             if pct and tonumber(pct)<=100 then
                 local tile=o
                 while tile and tile~=root do
+                    if tile:GetAttribute("GearUID") or tile:GetAttribute("GearName") or tile:GetAttribute("GearRarity") then break end
+                    if not tile:IsA("GuiObject") then break end
                     local size=tile.AbsoluteSize
-                    if size.Y>0 and size.X/size.Y>0.78 and size.X/size.Y<1.28 and size.X>o.AbsoluteSize.X*1.25 then break end
+                    if size and o.AbsoluteSize and size.Y>0 and size.X/size.Y>0.78 and size.X/size.Y<1.28 and size.X>o.AbsoluteSize.X*1.25 then break end
                     tile=tile.Parent
                 end
-                if tile and tile~=root and not seen[tile] then
+                if tile and tile~=root and tile:IsA("GuiObject") and not seen[tile] then
                     seen[tile]=true
                     local row={pct=tonumber(pct),hero=cleanName(tile:GetAttribute("HeroName") or tile:GetAttribute("FighterName")),item=cleanName(tile:GetAttribute("GearName") or tile:GetAttribute("ItemName"))}
                     row.kind=cleanName(tile:GetAttribute("GearType") or tile:GetAttribute("SlotType") or tile:GetAttribute("EquipmentType"))
@@ -2672,6 +2675,17 @@ do
                         end
                     end
                     if row.rank then
+                        local id=evidence("GearUID","InstanceUID")
+                        if id==false then loadout.scanIssue="conflicting gear IDs";return end
+                        if id and #id<=80 and id:match("^[%w_%-]+$") and id~=tostring(row.icon):match("^(%d+)") then
+                            if ids[id] then loadout.scanIssue="duplicate gear UID";return end
+                            ids[id]=true
+                            row.uid=id
+                        end
+                        local flag=tile:GetAttribute("Equipped")
+                        local other=tile:GetAttribute("IsEquipped")
+                        if flag==nil then flag=other end
+                        if type(flag)=="boolean" and (other==nil or flag==other) and (flag or not (who or row.face or owner or where)) then row.equipped=flag end
                         row.matched=match
                         items[#items+1]=row
                         if faceConflict then row.face=nil;row.faceSize=nil end
@@ -2701,10 +2715,11 @@ do
             elseif r.matched then
                 r.item=r.matched
                 named=named+1
-            elseif not r.item and learned[r.icon] then
-                r.item=learned[r.icon]
-                named=named+1
+            else
+                r.item=r.item or learned[r.icon] or nil
+                if r.item then named=named+1 end
             end
+            if not r.icon and not r.item then loadout.scanIssue="gear identity unreadable";return end
             r.matched=nil
             -- Only use the scanner's resolved row after the full bag count is verified.
             if tradeTiles[r] then pcall(loadout.tradeCard,tradeTiles[r],r) end
@@ -2735,7 +2750,8 @@ do
             if names[r.face]==false and not (r.owner or r.ownerSlot or type(wearers[r])=="string") then wearers[r]=nil end
             r.hero=r.hero or names[r.face] or nil
         end
-        return game:GetService("HttpService"):JSONEncode({count=count,rows=items}),named,count,wearers
+        local body=count==0 and '{"count":0,"rows":[]}' or game:GetService("HttpService"):JSONEncode({count=count,rows=items})
+        return body,named,count,wearers,items
     end
     -- Only accept exact inventory identities and counts. Never infer missing stacks.
     local inventoryNames={
@@ -3596,6 +3612,65 @@ do
             panels(screen,3)
         end
     end
+    -- Compare multisets without reordering the rows used by image matching.
+    function loadout.snapshotKeys(rows)
+        local keys,ids={},{}
+        for _,r in ipairs(rows) do
+            local k=r.uid and "uid:"..r.uid or table.concat({"roll",r.icon or r.item,r.rank,r.pct},"|")
+            local fields={}
+            for name,v in pairs(r) do
+                fields[#fields+1]=name.."="..(type(v)=="table" and table.concat(v,",") or tostring(v))
+            end
+            table.sort(fields)
+            local sig=table.concat(fields,"\31")
+            keys[#keys+1]=sig
+            ids[k]=ids[k] or {}
+            ids[k][sig]=(ids[k][sig] or 0)+1
+        end
+        table.sort(keys)
+        return table.concat(keys,"\30"),ids
+    end
+    function loadout.diffGear(old,new)
+        local added,removed,updated=0,0,0
+        for k,group in pairs(old) do
+            local left,right=0,0
+            for sig,n in pairs(group) do left=left+math.max(0,n-((new[k] or {})[sig] or 0)) end
+            for sig,n in pairs(new[k] or {}) do right=right+math.max(0,n-(group[sig] or 0)) end
+            updated=updated+math.min(left,right)
+            added=added+math.max(0,right-left)
+            removed=removed+math.max(0,left-right)
+        end
+        for k,group in pairs(new) do
+            if not old[k] then for _,n in pairs(group) do added=added+n end end
+        end
+        log("Vault | Snapshot added: "..added.." / removed: "..removed.." / updated: "..updated)
+    end
+    local function observeGear(value,named,count,wearers,items)
+        if not value then candidate=nil;return end
+        local fingerprint,groups=loadout.snapshotKeys(items)
+        if candidate~=fingerprint then
+            candidate=fingerprint
+            loadout.scanIssue="waiting for second full gear read"
+            return
+        end
+        local at=os.time()
+        local snapshot='{"at":'..at..',"bag":'..value..'}'
+        if #snapshot>31000 then loadout.scanIssue="gear payload too large: "..#snapshot;return end
+        loadout.bag=wearers
+        loadout.scanIssue=nil
+        if fingerprint==lastGear and loadout.stableAt and at-loadout.stableAt<900 and not loadout.awaitGear then return end
+        local ok=pcall(drops.observe,{count=count,rows=items},at,ui.itemMinutes)
+        if not ok then log("Vault | Drop observation skipped") end
+        if loadout.groups then loadout.diffGear(loadout.groups,groups) end
+        loadout.groups=groups
+        loadout.stableAt=at
+        loadout.awaitGear=nil
+        lastGear=fingerprint
+        gearPending=snapshot
+        loadout.pendingAt,loadout.pendingCount=at,count
+        log("Vault | Gear scan complete: "..count.." items / names "..named.."/"..count)
+        log("Vault | Snapshot queued • "..#snapshot.."B")
+    end
     local function sampleGear(hud)
         local now=os.clock()
         if now<nextGear then return end
@@ -3613,26 +3688,9 @@ do
         end
         sampleInventory(screen,nodes)
         pcall(inspectEquipment,screen,nodes)
-        local value,named,count,wearers=readGear(screen,nodes)
+        local value,named,count,wearers,items=readGear(screen,nodes)
         saveNames()
-        if value and #value>=31000 then loadout.scanIssue="bag payload too large"
-        elseif value and value~=candidate then loadout.scanIssue="waiting for stable bag" end
-        if value and value==candidate and #value<31000 then
-            if value~=lastGear or not drops.state or os.time()-drops.state.at>=60 then
-                local ok=pcall(function()
-                    drops.observe(game:GetService("HttpService"):JSONDecode(value),os.time(),ui.itemMinutes)
-                end)
-                if not ok and not drops.failed then drops.failed=true;log("Vault | Drop observation skipped") end
-            end
-            loadout.bag=wearers
-            loadout.stableAt=os.time()
-            loadout.scanIssue=nil
-            if value==lastGear then return end
-            lastGear=value
-            gearPending='{"at":'..os.time()..',"bag":'..value..'}'
-            log("Vault | Gear snapshot queued / names "..named.."/"..count)
-        end
-        candidate=value
+        observeGear(value,named,count,wearers,items)
     end
     -- Persisted selections only. Interruptions (Rush, events, food) never choose this value.
     local function mainSettings()
@@ -3651,6 +3709,35 @@ do
     local config,generation=nil,0
     local function status(msg)
         ui.vault.PlaceholderText="APL Vault / "..msg
+    end
+    -- Persist failed deliveries only. Never checkpoint credentials or an inferred scan time.
+    function loadout.checkpoint(clear)
+        local file=key.."_vault_pending.json"
+        if clear and not loadout.savedQueue then return end
+        loadout.savedQueue=true
+        local ok=pcall(function()
+            local value=clear and "{}" or game:GetService("HttpService"):JSONEncode({
+                account=player.Name,url=config.url,items=pending,gear=gearPending})
+            write(file,value)
+        end)
+        if ok then loadout.savedQueue=not clear else log("Vault | Local retry checkpoint unavailable") end
+    end
+    function loadout.restoreQueue()
+        local http=game:GetService("HttpService")
+        local q=http:JSONDecode(read(key.."_vault_pending.json"))
+        if type(q)~="table" or q.account~=player.Name or q.url~=config.url then return end
+        loadout.savedQueue=true
+        if type(q.items)=="table" then
+            for k,v in pairs(q.items) do
+                if type(k)=="string" and #k<=80 and not k:find("[%.%$#%[%]/%c]") then ui.observeQty(k,v) end
+            end
+        end
+        if type(q.gear)~="string" or #q.gear>31000 then return end
+        local g=http:JSONDecode(q.gear)
+        if type(g.at)~="number" or g.at<=0 or g.at>os.time() or type(g.bag.rows)~="table" or #g.bag.rows~=g.bag.count then return end
+        gearPending=q.gear
+        loadout.pendingAt,loadout.pendingCount=g.at,g.bag.count
+        log("Vault | Restored pending gear • scanned "..g.at)
     end
     local function setKey(raw,save)
         raw=raw:match("^%s*(.-)%s*$")
@@ -3675,6 +3762,9 @@ do
         modeSync={}
         ui.modeChanged=true
         gearPending,lastGear,candidate=nil,nil,nil
+        loadout.groups,loadout.pendingAt,loadout.pendingCount=nil,nil,nil
+        loadout.lastGearSync,loadout.lastSyncedScan=nil,nil
+        loadout.scanAt,loadout.stableAt,loadout.awaitGear,loadout.scanIssue=nil,nil,nil,nil
         loadout.trade,loadout.nextInventoryProof=nil,nil
         loadout.bag,loadout.observed=nil,{}
         loadout.profiles={}
@@ -3682,6 +3772,7 @@ do
         drops.state,drops.pending=nil,nil
         loadout.last,loadout.dirty,loadout.cache,loadout.notes={},{},{},{}
         status(token and "Paired / OFF to clear" or "Paste pairing from Dashboard")
+        if save and not token then loadout.savedQueue=true;loadout.checkpoint(true) end
         if save and not pcall(write,pathVault,raw) then log("Vault | Key change not saved") end
     end
     local ok,old=pcall(read,pathVault)
@@ -3694,6 +3785,7 @@ do
     function ui.observeQty(n,v)
         if token and type(v)=="number" and v>=0 and v<=9007199254740991 and v%1==0 then pending[n]=v end
     end
+    if token then pcall(loadout.restoreQueue) end
     -- Pairing is stored locally; no Firebase configuration or credentials in git.
     -- Persist the start of each attempt, including interrupted scans.
     local state,checkAt=nil,os.clock()+12
@@ -3710,6 +3802,12 @@ do
         ui.itemBox.Text=tostring(ui.itemMinutes)
     end)
     local function stopScan(now,reason)
+        if state and loadout.awaitGear then
+            loadout.scanIssue=reason.." / "..(loadout.scanIssue or "gear not observed")
+            log("Vault | Gear scan failed • "..loadout.scanIssue.." • existing data retained")
+            loadout.awaitGear=nil
+            candidate=nil
+        end
         loadout.scanResult=reason
         state=nil
         checkAt=now+1
@@ -3809,12 +3907,16 @@ do
             loadout.scanResult="scan started"
             ui.lastItems=os.time()
             savePreferences()
-            log("Vault | Checking Bag")
+            candidate=nil
+            loadout.awaitGear=true
+            loadout.scanAt=ui.lastItems
+            loadout.bag,loadout.scanIssue=nil,nil
+            log("Vault | Inventory scan started")
             return true
         end
         local s=state
         local age=now-s.since
-        if age>8 then s.cancel=s.cancel or ("Timeout / "..s.step) end
+        if age>(s.step=="gear" and 14 or 8) then s.cancel=s.cancel or ("Timeout / "..s.step) end
         local function move(step) s.step,s.since,s.retry=step,now,nil;return true end
         -- Only dismiss windows reached by this scan. Wait for disappearance
         -- before opening another window, even if activation returned success.
@@ -3849,7 +3951,17 @@ do
             if bag and age>=4 then
                 if not s.sampled then
                     local panel=itemPanel(bag,screen)
-                    if panel then loadout.scanInventory(panel) else loadout.note("BAG ALL","inventory panel unavailable") end
+                    if panel then
+                        local rows=loadout.scanInventory(panel)
+                        if not next(rows) and age<7 then return true end
+                        local n=0
+                        for _,row in pairs(rows) do if row then n=n+1 end end
+                        log("Vault | BAG ALL • "..n.." quantities • unread retained")
+                    else
+                        if age<7 then return true end
+                        loadout.note("BAG ALL","inventory panel unavailable")
+                        log("Vault | Inventory panel unavailable • existing data retained")
+                    end
                     s.sampled=true
                 end
                 closeOwned(bag)
@@ -3869,8 +3981,8 @@ do
                 end
                 s.heroesRead=true
             end
-            if activateNav(tab) then return move("gear") end
-        elseif s.step=="gear" and gear and age>=5 then
+            if activateNav(tab) then candidate=nil;nextGear=now+0.5;return move("gear") end
+        elseif s.step=="gear" and gear and not loadout.awaitGear and age>=2 then
             closeOwned(gear)
             return move("done")
         elseif s.step=="done" then
@@ -3898,11 +4010,15 @@ do
         if roll and isVisible(roll) then ui.observeQty("Pity",readPity(roll)) end
         local ok=pcall(loadout.panels,hud)
         if not ok then loadout.note("UI","panel scan failed") end
-        if ui.itemMinutes>0 and not pcall(sampleGear,hud) then loadout.scanIssue="gear scanner error" end
+        if ui.itemMinutes>0 and not pcall(sampleGear,hud) then
+            candidate=nil
+            loadout.scanIssue="gear scanner error"
+        end
         local now,sync=os.clock(),modeSync
         local untilInventory=ui.lastItems+900-os.time()
-        local align=nextSend>0 and ui.itemMinutes==15 and untilInventory>=0 and untilInventory<=20
-        local regular=now>=nextSend and (not state and not align or now>=nextSend+30)
+        local align=ui.itemMinutes==15 and untilInventory<=20 and not gearPending and now>=nextSend
+        if (align or state) and now>=nextSend then sync.waitSince=sync.waitSince or now else sync.waitSince=nil end
+        local regular=now>=nextSend and (not state and not align or now-(sync.waitSince or now)>=45)
         if sync.sending or (not regular and not ui.modeChanged) then return end
         if not regular and sync.revision==ui.modeRevision and now<(sync.retry or 0) then return end
         local signature,selection=mainSettings()
@@ -3912,6 +4028,7 @@ do
         local parts,teamSent,teamDetected={}
         if regular then
             nextSend=now+900
+            sync.waitSince=nil
             loadout.coverage=nil
             -- Check existing team containers outside HUD once per regular sync.
             local screen=at(playerGui,"RollBrawl")
@@ -3939,7 +4056,7 @@ do
                 end
                 loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
             end
-            local diagnostics={version="7.9.72",bag=loadout.coverage,slots=loadout.observed.lg==true,
+            local diagnostics={version="7.9.73",bag=loadout.coverage,slots=loadout.observed.lg==true,
                 pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
             for k,v in pairs(loadout.finishTeam()) do diagnostics[k]=v end
             local function current(part)
@@ -3962,10 +4079,15 @@ do
             diagnostics.unslotted=loadout.unslotted
             diagnostics.lastScan=loadout.scanAt
             diagnostics.stableAt=loadout.stableAt
+            diagnostics.gearAttempt=loadout.scanAt
+            diagnostics.gearSnapshotAt=loadout.pendingAt
+            diagnostics.gearSyncedAt=loadout.lastSyncedScan
+            diagnostics.gearLastSync=loadout.lastGearSync
+            diagnostics.gearIssue=loadout.scanIssue or (loadout.awaitGear and "scan pending" or nil)
             diagnostics.attempt=ui.lastItems
             diagnostics.scanResult=loadout.scanResult
             diagnostics.previousSync=loadout.syncResult
-            diagnostics.errorReason=loadout.panelIssue or loadout.scanIssue or (not loadout.bag and "no stable bag this cycle")
+            diagnostics.errorReason=loadout.panelIssue or loadout.scanIssue or (not loadout.stableAt and "no verified gear scan yet")
                 or (loadout.coverage and loadout.coverage.unnumbered>0 and "missing explicit gear slot") or nil
             loadout.panelIssue=nil
             loadout.unslotted=nil
@@ -3997,6 +4119,10 @@ do
             local report={}
             for _,key in ipairs({"lt","lg","lp","lb"}) do
                 local value=loadout.dirty[key]
+                if key=="lt" and value and not gearPending then
+                    value=value:gsub('"gearSnapshotAt":%d+,',''):gsub(',"gearSnapshotAt":%d+','')
+                    loadout.dirty[key]=value
+                end
                 if loadout.observed[key] and loadout.cache[key] then
                     local body=loadout.encode(loadout.cache[key],loadout.last[key],key=="lt" and diagnostics or nil)
                     if #body>31000 and key=="lt" then
@@ -4018,6 +4144,8 @@ do
         local post=request or http_request or settings.request
         if type(post)~="function" then status("HTTP unavailable") return end
         local data,current,currentConfig,currentGeneration=regular and pending or {},token,config,generation
+        local gearAccepted,partial=false,false
+        local snapshotAt,snapshotCount=loadout.pendingAt,loadout.pendingCount
         local snapshot,ledger
         if regular then snapshot,ledger=gearPending,drops.pending;pending={} end
         sync.sending=true
@@ -4026,13 +4154,17 @@ do
             local sent,res=pcall(function()
                 local http=game:GetService("HttpService")
                 local headers={["Content-Type"]="application/json"}
+                local function authenticate()
                 local auth=post({Url="https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key="..currentConfig.webKey,
                     Method="POST",Headers=headers,Body=http:JSONEncode({email="sender@apl.invalid",password=current,returnSecureToken=true})})
                 if not auth or tonumber(auth.StatusCode or auth.Status)~=200 then
                     log("Vault | Firebase sign-in failed • HTTP "..tostring(auth and (auth.StatusCode or auth.Status) or "unavailable"))
-                    return auth
+                    return nil,auth
                 end
-                local id=http:JSONDecode(auth.Body).idToken
+                return http:JSONDecode(auth.Body).idToken
+                end
+                local id,err=authenticate()
+                if not id then return err end
                 if type(id)~="string" or generation~=currentGeneration or not gui.Parent then return end
                 local stamp={[".sv"]="timestamp"}
                 local update={["accounts/"..player.Name.."/seen"]=stamp}
@@ -4042,7 +4174,9 @@ do
                     update["accounts/"..player.Name.."/items/"..name]={v=value,t=stamp}
                 end
                 if next(data) then update["history/"..player.Name.."/"..slot]={seen=stamp,items=data} end
+                local renewed,expired=false,false
                 local function patch()
+                    if expired or generation~=currentGeneration or not gui.Parent then return end
                     local response=post({Url=currentConfig.url.."/apl.json?auth="..http:UrlEncode(id),Method="PATCH",
                         Headers=headers,Body=http:JSONEncode(update)})
                     if response and tonumber(response.StatusCode or response.Status)==401 then
@@ -4050,6 +4184,15 @@ do
                         local reason=why:find("permission denied",1,true) and "permission denied"
                             or why:find("expired",1,true) and "token expired" or "authorization rejected"
                         log("Vault | Firebase PATCH 401 • "..reason)
+                        if reason=="token expired" or why:find("invalid token",1,true) or why:find("invalid auth",1,true) then
+                            expired=true
+                            if not renewed then
+                                renewed=true
+                                id=authenticate()
+                                if type(id)=="string" then expired=false;return patch() end
+                            end
+                            return nil
+                        end
                     end
                     return response
                 end
@@ -4065,6 +4208,7 @@ do
                 local code=result and tonumber(result.StatusCode or result.Status)
                 if parts.tv and (code==400 or code==401 or code==403) then
                     update[partPath("tv")]=nil
+                    partial=true
                     parts.tv=nil
                     log("Vault | Trade metadata rejected • retrying original sync")
                     result=patch()
@@ -4074,6 +4218,7 @@ do
                 if selection and (code==400 or code==401 or code==403) then
                     log("Vault | Main settings rejected HTTP "..code)
                     if not regular then return result end
+                    partial=true
                     update[modePath]=nil
                     result=patch()
                     code=result and tonumber(result.StatusCode or result.Status)
@@ -4086,8 +4231,23 @@ do
                     update[path]=nil
                     ledger=nil
                     log("Vault | Extended sync denied • retrying inventory only")
+                    partial=true
+                    result=patch()
+                    code=result and tonumber(result.StatusCode or result.Status)
+                end
+                if snapshot and next(data) and (code==400 or code==401 or code==403) then
+                    partial=true
+                    local original=update
+                    local base="accounts/"..player.Name
+                    update={[base.."/gear"]=snapshot,[base.."/seen"]=stamp}
+                    local gearResult=patch()
+                    gearAccepted=gearResult and tonumber(gearResult.StatusCode or gearResult.Status)==200
+                    log("Vault | Gear-only PATCH • "..tostring(gearResult and (gearResult.StatusCode or gearResult.Status) or "failed"))
+                    update=original
+                    update[base.."/gear"]=nil
                     return patch()
                 end
+                gearAccepted=snapshot and code==200
                 return result
             end)
             if generation~=currentGeneration or not gui.Parent then return end
@@ -4103,6 +4263,13 @@ do
                 end
             end
             if not regular then return end
+            if gearAccepted then
+                loadout.lastGearSync,loadout.lastSyncedScan=os.time(),snapshotAt
+                log("Vault | Firebase accepted: "..tostring(snapshotCount).." items • Last successful gear sync: "..loadout.lastGearSync)
+                if snapshot==gearPending then gearPending=nil;loadout.pendingAt,loadout.pendingCount=nil,nil end
+            elseif snapshot then
+                log("Vault | Gear pending • snapshot retained")
+            end
             loadout.syncResult=parts.lt and ("HTTP "..tostring(code or "failed")) or "loadout not acknowledged"
             if next(data) then
                 local total=0
@@ -4112,14 +4279,15 @@ do
             if next(parts) then log("Loadout | Firebase PATCH • "..tostring(code or "failed")) end
             if code==200 then
                 if parts.lt then log("Team | Firebase accepted "..tostring(teamSent).." rows • current "..teamDetected.."/4 • cached "..(teamSent-teamDetected)) end
-                if snapshot==gearPending then gearPending=nil end
+
                 for part,value in pairs(parts) do if loadout.dirty[part]==value then loadout.dirty[part]=nil end end
                 if ledger==drops.pending then drops.pending=nil end
-                status("Synced / OFF to clear")
+                status((partial or gearPending) and "Partial / pending" or "Synced / OFF to clear")
             else
                 for k,v in pairs(data) do if pending[k]==nil then pending[k]=v end end
                 status("Retry / "..tostring(code or "HTTP"))
             end
+            loadout.checkpoint(code==200 and not gearPending)
         end)
     end
 end
