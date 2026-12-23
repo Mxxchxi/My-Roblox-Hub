@@ -680,7 +680,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.70"
+    title.Text = "APL   /   V7.9.71"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -1034,7 +1034,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.70 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.71 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1948,7 +1948,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.70")
+gui:SetAttribute("APLVersion","7.9.71")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -3863,7 +3863,7 @@ do
                 end
                 loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
             end
-            local diagnostics={version="7.9.70",bag=loadout.coverage,slots=loadout.observed.lg==true,
+            local diagnostics={version="7.9.71",bag=loadout.coverage,slots=loadout.observed.lg==true,
                 pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
             for k,v in pairs(loadout.finishTeam()) do diagnostics[k]=v end
             local function current(part)
@@ -4251,6 +4251,79 @@ end
         if not obj or not obj:IsA("GuiButton") or not obj.Active or not obj.Interactable or not isVisible(obj)
             or obj.AbsoluteSize.X<8 or obj.AbsoluteSize.Y<8 or not overButton(obj,buttonCenter(obj)) then return false end
         return pcall(firesignal,obj.Activated,nil,1)
+    end
+    -- Dismiss only a completed trade receipt, never a trade offer or confirmation.
+    do
+        local titles,active,nextCheck={},nil,0
+        local pending=setmetatable({},{__mode="k"})
+        local function watch(v)
+            if (v:IsA("TextLabel") or v:IsA("TextButton")) and not v:IsDescendantOf(gui) then
+                pending[v]=2
+            end
+        end
+        for _,v in ipairs(playerGui:GetDescendants()) do watch(v) end
+        local added=playerGui.DescendantAdded:Connect(watch)
+        gui.Destroying:Connect(function() added:Disconnect() end)
+        local function receiptButton(title)
+            local panel=title.Parent
+            while panel and panel~=playerGui and not panel:IsA("LayerCollector") and panel.Name~="HUD" do
+                local list=scanText(panel)
+                if has(list,"YOU GOT:") and has(list,"NICE!") then
+                    if has(list,"PIXELMAS") or has(list,"ACCEPT") or has(list,"CONFIRM") then return end
+                    local b=button(list,panel,"NICE!")
+                    if not b or b:IsA("TextButton") and rewardText(b)~="" and rewardText(b)~="NICE!" then return end
+                    for _,line in ipairs(list) do
+                        if line.v:IsDescendantOf(b) and line.t~="NICE!" then return end
+                    end
+                    return b
+                end
+                panel=panel.Parent
+            end
+        end
+        local function complete(v)
+            return v and v:IsDescendantOf(playerGui) and rewardText(v)=="TRADE COMPLETE!"
+        end
+        function ui.tradeReceipt(now)
+            if ui.manual.shown or now<nextCheck then return active~=nil end
+            nextCheck=now+0.5
+            if active and not complete(active.title) then
+                log("Trade | Receipt closed")
+                active=nil
+            end
+            if not active then
+                for v,tries in pairs(pending) do
+                    if (v.Text or ""):upper():find("TRADE COMPLETE!",1,true) then
+                        titles[v]=true
+                        pending[v]=nil
+                    else pending[v]=tries>1 and tries-1 or nil end
+                end
+                for title in pairs(titles) do
+                    if not title:IsDescendantOf(playerGui) then titles[title]=nil end
+                    if complete(title) and receiptButton(title) then
+                        active={title=title,attempts=0}
+                        log("Trade | Receipt detected")
+                        break
+                    end
+                end
+            end
+            if not active then return false end
+            if active.attempts>=3 then
+                if not active.warned then
+                    active.warned=true
+                    log("Trade | Receipt close unconfirmed • press NICE!")
+                end
+                return true
+            end
+            if not inputBusy(true) then
+                local b=receiptButton(active.title)
+                nextCheck=now+1
+                if b and rewardPress(b) then
+                    active.attempts=active.attempts+1
+                    log("Trade | NICE! requested")
+                end
+            end
+            return true
+        end
     end
     do
         local c=ui.crest
@@ -8012,6 +8085,10 @@ task.defer(function()
         if compact and workspace.CurrentCamera then ui.manual.fit(workspace.CurrentCamera.ViewportSize) end
         local manualOK,paused=pcall(ui.manual.paused,os.clock())
         if not manualOK then ui.manual.release() end
+        if manualOK and not paused then
+            local ok,receipt=pcall(ui.tradeReceipt,os.clock())
+            paused=ok and receipt
+        end
         if not (manualOK and paused) then
         local ready, waiting = pcall(collectWelcome, hud)
         -- Yield only before launch or between confirmed rounds. Never interrupt

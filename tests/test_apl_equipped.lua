@@ -624,3 +624,49 @@ do
  assert(#seen>0 and seen[#seen]:find("accounts/TestPlayer/items/Guild Loot Bag",1,true))
  print("PASS inventory duplicate detail, zero, conflict, missing image/count, 401 pending retry")
 end
+
+do
+ local z=preferencesFixture({})
+ local src=read("Games/AnimePixelLegends.lua"):gsub("local function overButton%(button, x, y%)","local function overButton(button,x,y) if button then return true end")
+ src=src:gsub("local function inputBusy%(forFood%)","local function inputBusy(forFood) if forFood then return false end")
+ local app,logs=assert(load(src.."\nreturn ui,history","@Receipt","t",z.env))()
+ local root=z.pg:FindFirstChild("RollBrawl")
+ local make=z.makeFood
+ local back=make("Frame","Background",root)
+ make("TextLabel","Event",back,"PIXELMAS")
+ make("TextButton","Other",back,"NICE!")
+ local panel=make("Frame","Receipt",root)
+ local title=make("TextLabel","Title",panel,"TRADE COMPLETE!")
+ z.pg.DescendantAdded:Fire(title)
+ local caption=make("TextLabel","Message",panel,"YOU GOT:")
+ make("TextLabel","Gift",panel,"NOTHING (A GIFT FROM YOU!)")
+ local nice=make("ImageButton","Ok",panel)
+ nice.AbsoluteSize={X=80,Y=22};nice.AbsolutePosition={X=4,Y=6}
+ make("TextLabel","Caption",nice,"NICE!")
+ local clicks=0
+ z.env.firesignal=function(signal)
+  assert(signal==nice.Activated)
+  clicks=clicks+1
+ end
+ title.Text="CONFIRM TRADE"
+ assert(not app.tradeReceipt(1))
+ title.Text="TRADE COMPLETE!"
+ caption.Visible=false
+ assert(not app.tradeReceipt(2))
+ caption.Visible=true
+ local duplicate=make("TextButton","Duplicate",panel,"NICE!")
+ assert(not app.tradeReceipt(3))
+ duplicate.Visible=false
+ app.manual.shown=true
+ app.tradeReceipt(4)
+ assert(clicks==0)
+ app.manual.shown=false
+ assert(app.tradeReceipt(5) and clicks==1 and logs[#logs]:find("requested"))
+ assert(app.tradeReceipt(5.1) and clicks==1)
+ panel.Visible=false
+ assert(not app.tradeReceipt(6) and logs[#logs]:find("Receipt closed") and back.Visible)
+ panel.Visible=true
+ for t=7,14 do assert(app.tradeReceipt(t)) end
+ assert(clicks==4 and logs[#logs]:find("unconfirmed"))
+ print("PASS trade receipt, gift, nested NICE, duplicate, Manual, close verification and retry bound")
+end

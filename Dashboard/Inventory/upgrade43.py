@@ -24,9 +24,9 @@ h=h.replace('</style>','''#stockDialog{box-sizing:border-box;width:min(550px,95v
 </style>''',1)
 h=h.replace('rows.filter(r=>(!cat','rows.filter(r=>!hiddenStock.has(r[0])&&(!cat').replace('orderAtStart=orderEpoch','stockStart=stockEpoch,orderAtStart=orderEpoch').replace('cloud=data.accounts;','acceptStock(data.itemVisibility,stockStart);cloud=data.accounts;')
 h=h.replace('if(!stockName(n))continue','if(!stockName(n)||!Number.isSafeInteger(item?.v)||item.v<0)continue')
-h=h.replace('7.9.69 · V42','7.9.70 · V43').replace('content="7.9.69"','content="7.9.70"')
+h=h.replace('7.9.69 · V42','7.9.71 · V44').replace('content="7.9.69"','content="7.9.71"')
 s=s[:a]+json.dumps(h,ensure_ascii=False)+s[a+n:]
-s=s.replace("'7.9.69'].includes","'7.9.69','7.9.70'].includes")
+s=s.replace("'7.9.69'].includes","'7.9.69','7.9.70','7.9.71'].includes")
 s=s.replace('function accountOrder(req,env){','function accountOrder(req,env,items=false){').replace("const key='__tq__'+scope","const key='__tq__'+(items?(await mac('visibility|'+scope)).slice(0,20):scope)")
 s=s.replace('function orderPost(req,env,url,auth,reply){','function orderPost(req,env,url,auth,reply,items=false){').replace('const {key,read,mac}=await accountOrder(req,env)','const {key,read,mac}=await accountOrder(req,env,items)')
 s=s.replace('names.some(n=>typeof n', 'names.some(n=>typeof n').replace('||!/^[a-z0-9_]{1,20}$/.test(n)', '||(items?!'+json.dumps(list(icons))+'.includes(n):!/^[a-z0-9_]{1,20}$/.test(n))')
