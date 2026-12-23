@@ -751,3 +751,63 @@ do
  assert(not a.paused(os.clock()))
  print("PASS BAG resume: full, mini, timeout, duplicate X, no Hatch, retry and confirmed closure")
 end
+
+do
+ local store={}
+ local function boot()
+  local f=preferencesFixture(store)
+  local u=assert(load(read('Games/AnimePixelLegends.lua').."\nreturn ui.up","@Upgrade","t",f.env))()
+  return u,f
+ end
+ local u,f=boot()
+ assert(not u.level and not u.awaken and u.minutes==15 and u.scope==1)
+ u.tab.Activated:Fire()
+ assert(u.view.Visible)
+ u.autoLevel.Activated:Fire();u.autoAwaken.Activated:Fire();u.Small.Activated:Fire()
+ u.reserve.Text="5";u.reserve.FocusLost:Fire()
+ u.interval.Text="17";u.interval.FocusLost:Fire()
+ u,f=boot()
+ assert(u.level and u.awaken and u.allow[1] and not u.allow[2] and u.keep==5 and u.minutes==17 and u.view.Visible)
+ local screen=f.pg:FindFirstChild("RollBrawl")
+ local make=f.makeFood
+ local modal=make("Frame","LevelPanel",screen)
+ make("TextLabel","Title",modal,"ASHEN KNIGHT COMMANDER")
+ make("TextLabel","Level",modal,"LV 1 / 60")
+ make("TextLabel","Bar",modal,"0 / 30 XP")
+ local stack=make("Frame","Stack",modal)
+ make("TextLabel","Name",stack,"SMALL XP SCROLL")
+ make("TextLabel","Gain",stack,"+300 XP")
+ local stock=make("TextLabel","Count",stack,"YOU HAVE 9,999")
+ local clicks=0
+ make("TextButton","Spend",stack,"USE 1").Activated:Connect(function() clicks=clicks+1 end)
+ u.check(20)
+ assert(u.due==1040 and u.result.Text:find("Equipped status"),u.result.Text)
+ u.filter.Activated:Fire()
+ u.check(21);assert(u.result.Text:find("Rarity missing"))
+ u.filter.Activated:Fire()
+ u.check(22);assert(u.result.Text:find("Small x1"),u.result.Text)
+ stock.Text="YOU HAVE 5";u.check(23);assert(u.result.Text:find("Insufficient"))
+ modal.Visible=false
+ local detail=make("Frame","Hero",screen)
+ make("TextLabel","HeroName",detail,"SORCERER KING")
+ make("TextLabel","Level",detail,"Lv.60 / 60")
+ make("TextLabel","Title",detail,"AWAKENING")
+ make("TextLabel","Requirement",detail,"LEVEL 60/60")
+ local medal=make("TextLabel","Medal",detail,"MEDAL 1/1")
+ local awaken=make("TextButton","Awaken",detail,"AWAKEN")
+ awaken.Active=true;awaken.Interactable=true
+ awaken.Activated:Connect(function() clicks=clicks+1 end)
+ u.check(24);assert(u.result.Text:find("Review all costs"),u.result.Text)
+ medal.Text="MEDAL 0/1";u.check(25);assert(u.result.Text:find("Not ready"))
+ assert(u.plan({lv=70,cap=95,need=301,Small={xp=300,have=7}}):find("Small x2"))
+ detail.Visible=false
+ local card=make("Frame","Unit",screen)
+ for k,v in pairs({HeroUID="A",HeroName="Alpha",Rarity="Mythic",Level=20,MaxLevel=65,Equipped=true}) do card:SetAttribute(k,v) end
+ u.scope=2;u.rarity="MYTHIC"
+ u.tick(screen:FindFirstChild("HUD"),2000)
+ assert(u.result.Text:find("1 verified matches") and u.due==3020,u.result.Text)
+ u.tick(screen:FindFirstChild("HUD"),2012)
+ assert(u.due==3020)
+ assert(clicks==0)
+ print("PASS Upgrade review defaults, persistence, reserve, scope, dynamic XP and cap, medals, no spending")
+end
