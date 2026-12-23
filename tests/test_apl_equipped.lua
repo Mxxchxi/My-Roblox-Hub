@@ -124,7 +124,7 @@ do
 end
 local files={}
 local f=preferencesFixture(files)
-local ui=assert(load((read('Games/AnimePixelLegends.lua'):gsub("    local function sampleGear%(hud%)","    ui.readBag=readGear;ui.debugLoad=loadout;local function sampleGear(hud)")).."\nreturn ui","@Games/AnimePixelLegends.lua","t",f.env))()
+local ui=assert(load((read('Games/AnimePixelLegends.lua'):gsub("    local function sampleGear%(hud%)","    ui.observeGear=observeGear;ui.readBag=readGear;ui.debugLoad=loadout;local function sampleGear(hud)")).."\nreturn ui","@Games/AnimePixelLegends.lua","t",f.env))()
 local m,b=f.makeFood,f.foodButton
 local screen=f.pg:FindFirstChild('RollBrawl')
 local hud=screen:FindFirstChild('HUD')
@@ -373,6 +373,44 @@ end
 tick=tick+900;ui.syncVault(root)
 assert(fallback==2)
 print("PASS inventory and play sync if trade metadata denied")
+
+do
+ local old=f.env.request
+ local rows={{item="Blade",rank="A",pct=85,uid="one",level=1},{item="Blade",rank="A",pct=85,uid="two",level=1}}
+ local function sample()
+  ui.observeGear(serial({count=#rows,rows=rows}),#rows,#rows,{},rows)
+ end
+ local function cycle()
+  tick=tick+900;sample();sample();ui.syncVault(root)
+ end
+ local calls,login=0,0
+ f.env.request=function(req)
+  if req.Method=="PATCH" then
+   calls=calls+1
+   if calls==1 then return {StatusCode=401,Body="Auth token expired"} end
+   assert(req.Body:find("accounts/TestPlayer/gear",1,true))
+  else login=login+1 end
+  return {StatusCode=200,Body="test"}
+ end
+ cycle();assert(login==2 and calls==2 and not d.pendingAt)
+ local first=d.lastSyncedScan
+ cycle();assert(d.lastSyncedScan==first+900 and d.pendingAt==nil)
+ rows[1].level=2;rows[2].uid="new"
+ cycle();assert(d.lastSyncedScan==first+1800)
+ f.env.request=function(req)
+  if req.Method=="PATCH" and req.Body:find("accounts/TestPlayer/gear",1,true) then return {StatusCode=401,Body="Permission denied"} end
+  return {StatusCode=200,Body="test"}
+ end
+ rows[2]=nil
+ ui.observeQty("Ore",123);cycle()
+ local stamp=d.pendingAt
+ assert(stamp==first+2700 and d.lastSyncedScan==first+1800)
+ ui.observeGear(nil)
+ f.env.request=old
+ tick=tick+900;ui.syncVault(root)
+ assert(d.lastSyncedScan==stamp and not d.pendingAt)
+ print("PASS same rolls, unchanged scan, upgrade, sale, token renewal and independent gear retry")
+end
 
 do
  d.finishTeam();d.previous={};d.cache.lt=nil
