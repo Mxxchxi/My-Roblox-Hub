@@ -732,7 +732,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.79"
+    title.Text = "APL   /   V7.9.80"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -1090,7 +1090,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.79 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.80 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1276,7 +1276,7 @@ do
     end
     function n.note()
         local now=os.clock()
-        local msg=string.format("Navigation | owner=%s current=%s expected=%s lock=%s input=%s failures=%d recovery=%s retry=%ds version=7.9.79",
+        local msg=string.format("Navigation | owner=%s current=%s expected=%s lock=%s input=%s failures=%d recovery=%s retry=%ds version=7.9.80",
             n.owner or "none",n.current or "unknown",n.expected or "none",n.owner or "none",
             n.reason(),n.streak,n.untilAt>now and "cooldown" or "ready",math.max(0,math.ceil(n.untilAt-now)))
         if msg~=n.lastLog then n.lastLog=msg;log(msg) end
@@ -1299,6 +1299,7 @@ do
         log("Navigation | "..(n.owner or "unknown").." sent • "..step.." (awaiting confirmation)")
     end
     function n.confirm(name,token,menu)
+        if name=="Raid" or name=="Main" then n.resumeMain=nil end
         n.current=menu
         if n.token==token then n.expected=menu end
         n.streak=0
@@ -1349,6 +1350,7 @@ do
     end
     function n.reconcile(now,request,food,paused)
         if paused then
+            n.wasPaused=true
             if n.token and n.token==request and (request.auto or request.guild or request.main) then
                 if request.mode==ui.modes[4] then
                     ui.rush.retry=now+300;ui.rush.phase=0;ui.rush.cleanup=nil
@@ -1366,6 +1368,17 @@ do
             if n.token then n.release(n.token) end
             return
         end
+        if n.wasPaused then
+            n.wasPaused=nil
+            n.resumeMain=ui.mainMode~=0 and ui.mainMode~=nil or nil
+            if n.resumeMain then
+                ui.mainPending=ui.mainMode==1 or ui.mainMode==2
+                ui.mainAfter=now
+                if ui.mainMode==3 then ui.solo.pending=true;ui.solo.after=0 end
+                log("Navigation | Manual released • checking main mode first")
+            end
+        end
+        if ui.mainMode==0 then n.resumeMain=nil end
         if n.token and n.token~=request and n.token~=food.navAttempt and n.token~=n.inventory then n.release(n.token) end
         if n.token and now-(n.started or now)>100 then
             local token,name=n.token,n.owner
@@ -2122,7 +2135,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.79")
+gui:SetAttribute("APLVersion","7.9.80")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -4554,7 +4567,7 @@ do
                 end
                 loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
             end
-            local diagnostics={version="7.9.79",bag=loadout.coverage,slots=loadout.observed.lg==true,
+            local diagnostics={version="7.9.80",bag=loadout.coverage,slots=loadout.observed.lg==true,
                 pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
             for k,v in pairs(loadout.finishTeam()) do diagnostics[k]=v end
             local function current(part)
@@ -5502,6 +5515,35 @@ end
         req.playFallback=ok
         log("Navigation | PLAY MouseButton1Click "..(ok and "sent • awaiting menu" or "unavailable"))
     end
+    function ui.nav.inspectPlay(req,screen,list,now)
+        if not req.opened or not req.playSentAt or req.navConfirmed then return end
+        local age=now-req.playSentAt
+        local stage=age>=7 and 2 or age>=2 and 1 or 0
+        if stage==0 or stage<=(req.playDiagStage or 0) then return end
+        req.playDiagStage=stage
+        local obj=req.playButton
+        local path="missing"
+        if obj then
+            local ok,name=pcall(function() return obj:GetFullName() end)
+            path=ok and name or obj.Name
+        end
+        local evidence={}
+        for _,line in ipairs(list) do
+            local t=line.t
+            if t=="PLAY" or t=="RAIDS" or t=="RAID" or t=="BOSS RUSH" or t=="INFINITY"
+                or t=="STORY" or t=="VIEW BOSSES" or t=="PLAY SOLO" or t=="BAG"
+                or t=="เล่น" or t=="บอสรัช" or t=="การโจมตี" then
+                if #evidence<8 then evidence[#evidence+1]=t end
+            end
+        end
+        local roots={}
+        for _,v in ipairs(screen:GetChildren()) do
+            if v:IsA("GuiObject") and isVisible(v) and v.Name~="HUD" and #roots<6 then roots[#roots+1]=v.Name end
+        end
+        log("Navigation | PLAY unconfirmed "..stage.." • target="..path
+            .." class="..(obj and obj.ClassName or "?").." visible="..tostring(obj and isVisible(obj) or false)
+            .." labels="..table.concat(evidence,"/").." panels="..table.concat(roots,"/"))
+    end
     local function playTarget(screen,list,mode)
         local found
         for _,line in ipairs(list) do
@@ -5805,7 +5847,7 @@ end
     end
     local function rushReady(now)
         return rush.on and rush.phase==0 and not rush.cleanup and remaining()==0 and now>=(rush.retry or 0)
-            and now>=ui.nav.untilAt and not (ui.nav.streak>0 and ui.mainMode~=0)
+            and now>=ui.nav.untilAt and not ui.nav.resumeMain and not (ui.nav.streak>0 and ui.mainMode~=0)
     end
     function rush.entryFailed(req,now,reason)
         ui.nav.failed("Boss Rush",req,reason,now)
@@ -7402,9 +7444,12 @@ end
     end
     function solo.queue(hud,now,busy)
         if now<ui.nav.untilAt or now<(ui.nav.retry.Raid or 0) then return end
-        if ui.event.transfer and now<ui.event.transfer then return end
-        if ui.event.farmUntil and now<ui.event.farmUntil then return end
-        if ui.event.active or ui.event.once or (ui.event.auto and not ui.event.blocked and now>=ui.event.after) then return end
+        if ui.event.active then return end
+        if not ui.nav.resumeMain then
+            if ui.event.transfer and now<ui.event.transfer then return end
+            if ui.event.farmUntil and now<ui.event.farmUntil then return end
+            if ui.event.once or (ui.event.auto and not ui.event.blocked and now>=ui.event.after) then return end
+        end
         if ui.mainMode~=3 then return ui.mainQueue(hud,now,busy) end
         if solo.repeatMode~=1 or busy or not hud or ui.request or ui.story.busy(hud,now) then return end
         if rush.cleanup or rush.phase~=0 or rushReady(now) then return end
@@ -8306,6 +8351,7 @@ end
         end
         local list=scanText(screen)
         checkPlaySignal(req,screen,list,now)
+        ui.nav.inspectPlay(req,screen,list,now)
         if req.story then ui.story.tick(req,screen,list); return end
         if req.solo and raidStep(screen,list,req) then return end
         if req.opened and not req.navConfirmed and playTarget(screen,list,req.mode) then
@@ -8857,7 +8903,7 @@ end
     function food.tick(hud)
         if not (food.craft or food.eat) or not hud or os.clock()<food.nextAt
             or os.clock()<(ui.nav.retry.Food or 0) or os.clock()<ui.nav.untilAt
-            or (ui.nav.streak>0 and ui.mainMode~=0) or ui.nav.bagCleanup then return end
+            or (ui.nav.streak>0 and ui.mainMode~=0) or ui.nav.resumeMain or ui.nav.bagCleanup then return end
         food.nextAt=os.clock()+1
         if food.due>os.time() then
             if food.closing and not inputBusy(true) then
@@ -9078,7 +9124,7 @@ task.defer(function()
             kitchenUntil,closingRoll=nil,nil
         end
         local checking=ui.crest.run~=nil or ui.idleInventory(hud,now,ready and not waiting and not ui.request and not rewards.run
-            and now>=ui.nav.untilAt and ui.nav.streak==0 and not ui.nav.token and not ui.nav.bagCleanup
+            and now>=ui.nav.untilAt and ui.nav.streak==0 and not ui.nav.resumeMain and not ui.nav.token and not ui.nav.bagCleanup
             and not kitchenUntil and not due and not food.entered and not food.opened and not food.pending
             and (not launch or (cooldown>os.time()+25 and not launch.closeUntil))
             and not (ui.rush.on and ui.rush.phase~=0) and not ui.rush.resumeRaid and now>=(ui.rush.reserve or 0))
@@ -9090,7 +9136,7 @@ task.defer(function()
         if not checking then
         if ready and not waiting then
             local state=rewardText(at(hud,"panel","Label"))
-            if ui.nav.streak>0 and not ui.request then
+            if (ui.nav.streak>0 or ui.nav.resumeMain) and not ui.request then
                 if ui.mainMode==3 and ui.solo.raidTitle(state) then
                     ui.nav.confirm("Raid",nil,"Raid HUD")
                 elseif ui.mainMode==2 and (state=="INFINITE" or state=="INFINITY" or state:match("^WAVE%s*%d")) then
@@ -9106,13 +9152,13 @@ task.defer(function()
                 local applied,problem=pcall(ui.applyBattleDefaults,hud,now)
                 if not applied then log("Play | "..tostring(problem)) end
             end
-            if ui.nav.streak>0 and not busy and not ui.request and now>=ui.nav.untilAt then
+            if (ui.nav.streak>0 or ui.nav.resumeMain) and not busy and not ui.request and now>=ui.nav.untilAt then
                 if ui.mainMode==3 then
                     ui.solo.pending=true
                     pcall(ui.solo.queue,hud,now,false)
                 else pcall(ui.mainQueue,hud,now,false) end
             end
-            local optionalBusy=busy or (ui.nav.streak>0 and ui.mainMode~=0)
+            local optionalBusy=busy or ui.nav.resumeMain or (ui.nav.streak>0 and ui.mainMode~=0)
             local worldOK,hold=pcall(ui.world.queue,hud,now,optionalBusy)
             if not worldOK then
                 log("World Boss | "..tostring(hold))
@@ -9122,7 +9168,9 @@ task.defer(function()
                 local ok,err=true,nil
                 if ui.rush.cleanup or ui.rush.phase~=0 or
                     (now>=ui.nav.untilAt and now>=(ui.nav.retry["Boss Rush"] or 0)) then
-                    ok,err=pcall(ui.rush.queue,hud,now,optionalBusy)
+                    local rushBusy=optionalBusy
+                    if ui.rush.phase~=0 then rushBusy=busy end
+                    ok,err=pcall(ui.rush.queue,hud,now,rushBusy)
                 end
                 if now>=ui.guild.due and (ui.guild.claim or ui.guild.board or ui.guild.boss) then
                     local okGuild,errGuild=pcall(ui.guild.queue,hud,now,optionalBusy)
