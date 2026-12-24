@@ -997,6 +997,23 @@ do
  advance(17)
  assert(fallback==1 and not u.request and state.Text=="RAID BOSS" and not u.nav.resumeMain,
   "one fallback signal must lead to confirmed Raid before optional queues")
+ -- Reproduce the live probe: Activated listeners exist, click listeners do not.
+ state.Text="WAVE 1";u.event.auto=false
+ u.nav.retry.Raid=nil;u.nav.untilAt=0;u.nav.streak=0;u.nav.resumeMain=nil
+ u.solo.pending=true;u.solo.after=0
+ z.env.getconnections=function(sig)
+  if sig==open.Activated then return {{Connected=true},{Connected=true}} end
+  return {}
+ end
+ local sentClick=0
+ z.env.firesignal=function(sig) if sig==open.MouseButton1Click then sentClick=sentClick+1 end end
+ u.solo.queue(hud,t,false)
+ assert(u.request and u.request.solo)
+ local failed=u.request
+ advance(30)
+ assert(failed.playNoClickHandler and sentClick==0 and not u.request)
+ assert(u.nav.retry.Raid>=t+290,"unconfirmed PLAY must back off")
+ print("PASS unconfirmed PLAY without click handlers skips fallback and backs off")
  print("PASS simulated Raid PLAY > View Bosses > Play Solo, Rush timeout and bounded PLAY signal fallback")
 end
 -- Hit testing must ignore decorative labels while preserving real blockers.
