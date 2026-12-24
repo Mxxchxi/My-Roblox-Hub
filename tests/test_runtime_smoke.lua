@@ -332,7 +332,7 @@ check('Stale APL build recovery, repeated stale='..tostring(stale),function()
     if stale then
         assert(current==old and f:loaderStatus():find('Old APL file',1,true),f:loaderStatus())
     else
-        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.75',f:loaderStatus())
+        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.76',f:loaderStatus())
     end
 end)
 end
@@ -1342,7 +1342,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.75 ready'))
+    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.76 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1391,7 +1391,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.75 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.76 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
@@ -1860,11 +1860,17 @@ local function rushFixture(files,keepRush)
     f.makeFood('TextLabel','Best',detail,'การวิ่งที่ดีที่สุด: 0 / 10')
     f.start=f.foodButton(detail,'StartRush','เริ่มการเร่งด่วน',1300,700)
     detail.Visible=false
+    local state
     local orig=f.env.firesignal
     f.env.firesignal=function(ev,...)
         orig(ev,...)
         if ev==tile.Activated then menu.Visible=false; detail.Visible=true end
-        if ev==f.start.Activated then detail.Visible=false; menu.Visible=true end
+        if ev==f.start.Activated then
+            detail.Visible=false; menu.Visible=true
+            local panel=hud:FindFirstChild('panel') or f.makeFood('Frame','panel',hud)
+            state=panel:FindFirstChild('Label') or f.makeFood('TextLabel','Label',panel,'READY')
+            state.Text='BOSS RUSH'
+        elseif state and state.Text=='BOSS RUSH' then state.Text='READY' end
     end
     f.keepRush=keepRush
     f:boot()
@@ -2081,7 +2087,13 @@ check('Auto Rush diagnoses a missing Play button without pressing unrelated cont
         if not line:find('VIP EXP |',1,true) then break end
         line=f.hub:FindFirstChild('AutoSummon'):FindFirstChild('Log'):FindFirstChild('Entry'..i).Text
     end
-    assert(#f.clicks==0 and line:find('timeout') and line:find('PLAY missing'),line)
+    local found=false
+    for i=1,20 do
+        local entry=f.hub:FindFirstChild('AutoSummon'):FindFirstChild('Log'):FindFirstChild('Entry'..i)
+        if entry and entry.Text:find('Entry failed',1,true) and entry.Text:find('timeout',1,true)
+            and entry.Text:find('PLAY missing',1,true) then found=true end
+    end
+    assert(#f.clicks==0 and found,line)
 end)
 check('Auto Rush handles stale Raid Boss HUD and both result dialogs before starting',function()
     for _,countdown in ipairs({false,true,"leave"}) do
