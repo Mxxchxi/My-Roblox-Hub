@@ -906,6 +906,12 @@ do
  assert(n.allow("Raid",req,"PLAY",500))
  n.reconcile(501,req,food,true)
  assert(not n.token and not v.request)
+ v.chooseMain(3)
+ n.reconcile(502,nil,food,true)
+ n.reconcile(505,nil,food,false)
+ assert(n.resumeMain and v.solo.pending)
+ n.confirm("Raid",nil,"Raid HUD")
+ assert(not n.resumeMain)
  print("PASS navigation ownership, no duplicate sends, recovery, Food backoff, warning and manual release")
 end
 -- Exercise the actual shared Play path against a simulated game UI.
@@ -975,7 +981,8 @@ do
  assert(not u.request and state.Text=="RAID BOSS")
  -- Activated was dispatched but the game only responds to the button's
  -- click signal. The fallback must be sent once, then verify the menu.
- state.Text="WAVE 1";u.rush.on=false;u.solo.pending=true;u.solo.after=0
+ state.Text="WAVE 1";u.rush.on=true;u.solo.pending=true;u.solo.after=0
+ u.nav.resumeMain=true;u.event.auto=true;u.event.after=0
  local fallback=0
  z.env.firesignal=function(sig)
   if sig==open.MouseButton1Click then fallback=fallback+1;menu.Visible=true
@@ -984,9 +991,12 @@ do
  end
  u.solo.queue(hud,t,false)
  assert(u.request and u.request.solo)
- advance(23)
- assert(fallback==1 and not u.request and state.Text=="RAID BOSS",
-  "one fallback signal must lead to confirmed Raid")
+ local pending=u.request
+ advance(6)
+ assert(pending.playDiagStage==1,"capture UI evidence while PLAY is unconfirmed")
+ advance(17)
+ assert(fallback==1 and not u.request and state.Text=="RAID BOSS" and not u.nav.resumeMain,
+  "one fallback signal must lead to confirmed Raid before optional queues")
  print("PASS simulated Raid PLAY > View Bosses > Play Solo, Rush timeout and bounded PLAY signal fallback")
 end
 -- Hit testing must ignore decorative labels while preserving real blockers.
