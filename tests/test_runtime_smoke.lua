@@ -332,7 +332,7 @@ check('Stale APL build recovery, repeated stale='..tostring(stale),function()
     if stale then
         assert(current==old and f:loaderStatus():find('Old APL file',1,true),f:loaderStatus())
     else
-        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.76',f:loaderStatus())
+        assert(current~=old and current:GetAttribute('APLVersion')=='7.9.77',f:loaderStatus())
     end
 end)
 end
@@ -829,7 +829,7 @@ check('Food cooldown can shorten a running timer and survives reload',function()
     f:button('AUTO CRAFT   OFF').Activated:Fire()
     f:advance(120)
     local box=f.hub:FindFirstChild('AutoSummon'):FindFirstChild('FoodPage'):FindFirstChild('FoodMinutes')
-    assert(box.Text=='240')
+    assert(box.Text=='290')
     f.epoch=f.epoch+100
     box.Text='5'
     box.FocusLost:Fire()
@@ -1342,7 +1342,7 @@ check('styles and session log do not trigger summons',function()
     end
     f:button('LOG').Activated:Fire()
     local panel = main:FindFirstChild('Log')
-    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.76 ready'))
+    assert(panel.Visible and table.concat({panel:FindFirstChild('Entry1').Text,panel:FindFirstChild('Entry2').Text,panel:FindFirstChild('Entry3').Text,panel:FindFirstChild('Entry4').Text,panel:FindFirstChild('Entry5').Text}):find('V7.9.77 ready'))
     f:button('CLEAR').Activated:Fire()
     assert(panel:FindFirstChild('Entry1').Text == 'No events yet')
     f:button('CLOSE').Activated:Fire()
@@ -1391,7 +1391,7 @@ check('log pages, clipboard and style reload preserve an active session',functio
     f:button('COPY').Activated:Fire()
     local _, attempts = copied:gsub('Pull10 Activated attempted', '')
     assert(attempts == 1, copied)
-    assert(copied:find('V7.9.76 ready') and copied:find('confirmed by game'))
+    assert(copied:find('V7.9.77 ready') and copied:find('confirmed by game'))
     main:FindFirstChild('Style').Activated:Fire()
     f:boot(oneLineAuto)
     f:advance(20)
