@@ -103,23 +103,23 @@ do
   return assert(load(read('Games/AnimePixelLegends.lua').."\nsavePreferences();return ui,food,rewards,decode","@APL","t",f.env))()
  end
  local ui,food,rewards,decode=boot()
- assert(ui.itemMinutes==15 and food.minutes==240)
+ assert(ui.itemMinutes==15 and food.minutes==290)
  local path="AnimePixelLegends_42_settings_v1.txt"
  local raw=prefs[path]:gsub(" timing=3",""):gsub("foodMinutes=%d+","foodMinutes=300"):gsub("items=%d+,","items=30,"):gsub("guild=%d+","guild=010"):gsub("kitchen=%d+","kitchen=1900000000"):gsub("rewards=%d,%d+","rewards=1,1900000000")
  local prior=raw:gsub("foodMinutes=300","timing=2 foodMinutes=290")
  local old=decode(prior)
- assert(old.foodMinutes==240 and old.due==1899997000 and old.rewardDue==1900000000)
+ assert(old.foodMinutes==290 and old.due==1900000000 and old.rewardDue==1900000000)
  assert(decode((prior:gsub("foodMinutes=290","foodMinutes=125"))).foodMinutes==125)
  assert(decode((prior:gsub("timing=2","timing=3"))).foodMinutes==290)
  local migrated=decode(raw)
- assert(migrated.guild=="010" and migrated.due==1899996400 and migrated.rewardDue==1900014400)
+ assert(migrated.guild=="010" and migrated.due==1899999400 and migrated.rewardDue==1900014400)
  assert(decode((raw:gsub("items=30,","items=0,"))).itemMinutes==0)
  prefs[path]=raw
  ui,food,rewards=boot()
- assert(food.minutes==240 and ui.itemMinutes==15)
+ assert(food.minutes==290 and ui.itemMinutes==15)
  local updated=decode(prefs[path])
  assert(updated.rewardDue==1900014400 and updated.guild=="010")
- assert(decode((prefs[path]:gsub("foodMinutes=240","foodMinutes=125"))).foodMinutes==125)
+ assert(decode((prefs[path]:gsub("foodMinutes=290","foodMinutes=125"))).foodMinutes==125)
  print("PASS legacy timing migration, inventory OFF, guild flags and subsequent custom settings")
 end
 local files={}
@@ -852,7 +852,9 @@ do
  local hud=z.pg:FindFirstChild("RollBrawl"):FindFirstChild("HUD")
  u.rush.cleanEntry(hud,t)
  assert(not u.rush.cleanup,"empty navigation restored")
- assert(not u.testRushReady(t+299) and u.testRushReady(t+300))
+ assert(not u.testRushReady(t+299) and not u.testRushReady(t+300))
+ u.nav.confirm("Raid",{},"Raid HUD")
+ assert(u.testRushReady(t+300))
  -- Main Raid must be able to queue while Rush is cooling down.
  local panel=z.makeFood("Frame","panel",hud)
  z.makeFood("TextLabel","Label",panel,"WAVE 1")
@@ -867,4 +869,109 @@ do
  u.rush.last=1800000000+t
  assert(u.testRemaining()==65*60 and not u.testRushReady(t+300))
  print("PASS Rush entry timeout, navigation restore, 300s retry and independent 65m cooldown")
+end
+
+-- Navigation leases, cross-system recovery, per-system retry and manual handoff.
+do
+ local z=preferencesFixture({})
+ z.ui.IsMouseButtonPressed=function()return false end
+ local u=assert(load(read("Games/AnimePixelLegends.lua").."\nreturn ui,food","@Navigation","t",z.env))
+ local v,food=u()
+ local n=v.nav
+ local raid,bag,guild={},{},{}
+ assert(n.allow("Raid",raid,"PLAY",100))
+ assert(not n.allow("Food",bag,"BAG",100))
+ assert(n.once(raid,bag,"PLAY"))
+ n.sent(raid,bag,"PLAY")
+ assert(not n.once(raid,bag,"PLAY"))
+ n.failed("Raid",raid,"timeout",110)
+ assert(n.streak==1 and n.retry.Raid==170 and not n.token)
+ assert(n.allow("Food",bag,"BAG",170))
+ n.failed("Food",bag,"timeout",171)
+ assert(n.allow("Guild",guild,"Boss",231))
+ n.failed("Guild",guild,"timeout",232)
+ assert(n.streak==3 and n.untilAt==292)
+ assert(not n.allow("Raid",{}, "PLAY",291))
+ assert(n.allow("Raid",{}, "PLAY",292))
+ n.release(n.token)
+ n.failed("Food",{},"timeout",300)
+ n.failed("Food",{},"timeout",360)
+ assert(n.retry.Food==660,"third Food timeout backs off for five minutes")
+ n.failed("Guild",{},"timeout",420)
+ assert(n.streak==6 and n.warned)
+ n.confirm("Raid",nil,"Raid HUD")
+ assert(n.streak==0)
+ local req={auto=true,solo=true}
+ v.request=req
+ assert(n.allow("Raid",req,"PLAY",500))
+ n.reconcile(501,req,food,true)
+ assert(not n.token and not v.request)
+ print("PASS navigation ownership, no duplicate sends, recovery, Food backoff, warning and manual release")
+end
+-- Exercise the actual shared Play path against a simulated game UI.
+do
+ local z=preferencesFixture({})
+ z.ui.IsMouseButtonPressed=function()return false end
+ local t=1000
+ z.env.os={clock=function()return t end,time=function()return 1800000000+t end}
+ local src=read("Games/AnimePixelLegends.lua"):gsub(
+  "local function overButton%(button, x, y%)","local function overButton(button,x,y) if button then return true end")
+ local u=assert(load(src.."\nreturn ui","@RaidNavigation","t",z.env))()
+ local screen=z.pg:FindFirstChild("RollBrawl")
+ local hud=screen:FindFirstChild("HUD")
+ local function node(kind,name,parent,txt)
+  local v=z.makeFood(kind,name,parent,txt)
+  v.AbsoluteSize={X=100,Y=30};v.AbsolutePosition={X=0,Y=0}
+  return v
+ end
+ local panel=node("Frame","panel",hud)
+ local state=node("TextLabel","Label",panel,"WAVE 1")
+ local menuBar=node("Frame","Menu",hud)
+ local open=node("TextButton","Tab_play",menuBar,"PLAY")
+ local menu=node("Frame","PlayMenu",screen)
+ local card=node("Frame","RaidCard",menu)
+ node("TextLabel","Title",card,"RAIDS")
+ local view=node("TextButton","View",card,"VIEW BOSSES")
+ local rushCard=node("Frame","RushCard",menu)
+ node("TextLabel","Title",rushCard,"BOSS RUSH")
+ local rushBtn=node("TextButton","Rush",rushCard,"START A RUSH")
+ local detail=node("Frame","RaidDetail",screen)
+ node("TextLabel","Boss",detail,u.solo.bosses[u.solo.index][1])
+ node("TextLabel","Difficulty",detail,"DIFFICULTY")
+ node("TextButton","Auto",detail,"AUTO RAID: ON")
+ local solo=node("TextButton","Solo",detail,"PLAY SOLO")
+ menu.Visible=false;detail.Visible=false
+ local clicks={}
+ z.env.firesignal=function(sig)
+  clicks[#clicks+1]=sig
+  if sig==open.Activated then menu.Visible=true
+  elseif sig==view.Activated then menu.Visible=false;detail.Visible=true
+  elseif sig==solo.Activated then detail.Visible=false;state.Text="RAID BOSS"
+  elseif sig==rushBtn.Activated then error("Rush must not start during retry") end
+ end
+ u.rush.on=false;u.event.auto=false;u.event.once=false;u.event.active=false;u.event.transfer=nil
+ u.chooseMain(3);u.solo.repeatMode=1
+ local function advance(count)
+  for i=1,count do
+   t=t+0.5
+   if u.request then u.playTick(t) end
+  end
+ end
+ u.solo.queue(hud,t,false)
+ assert(u.request and u.request.solo)
+ advance(10)
+ assert(not u.request and state.Text=="RAID BOSS")
+ assert(#clicks==3 and clicks[1]==open.Activated and clicks[2]==view.Activated and clicks[3]==solo.Activated)
+ -- A failed Rush releases navigation and does not block the next Raid.
+ state.Text="WAVE 1";u.rush.on=true
+ local req={mode=u.modes[4],auto=true,opened=true,nextAt=0,untilAt=t}
+ u.request=req;u.playTick(t)
+ assert(not u.request and u.rush.retry==t+300)
+ u.rush.cleanEntry(hud,t)
+ u.solo.pending=true;u.solo.after=0
+ u.solo.queue(hud,t+1,false)
+ assert(u.request and u.request.solo)
+ advance(10)
+ assert(not u.request and state.Text=="RAID BOSS")
+ print("PASS simulated Raid PLAY > View Bosses > Play Solo, then Rush timeout and Raid resume")
 end
