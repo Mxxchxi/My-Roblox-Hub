@@ -732,7 +732,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.80"
+    title.Text = "APL   /   V7.9.81"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -1090,7 +1090,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.80 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.81 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1276,7 +1276,7 @@ do
     end
     function n.note()
         local now=os.clock()
-        local msg=string.format("Navigation | owner=%s current=%s expected=%s lock=%s input=%s failures=%d recovery=%s retry=%ds version=7.9.80",
+        local msg=string.format("Navigation | owner=%s current=%s expected=%s lock=%s input=%s failures=%d recovery=%s retry=%ds version=7.9.81",
             n.owner or "none",n.current or "unknown",n.expected or "none",n.owner or "none",
             n.reason(),n.streak,n.untilAt>now and "cooldown" or "ready",math.max(0,math.ceil(n.untilAt-now)))
         if msg~=n.lastLog then n.lastLog=msg;log(msg) end
@@ -2135,7 +2135,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.80")
+gui:SetAttribute("APLVersion","7.9.81")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -4567,7 +4567,7 @@ do
                 end
                 loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
             end
-            local diagnostics={version="7.9.80",bag=loadout.coverage,slots=loadout.observed.lg==true,
+            local diagnostics={version="7.9.81",bag=loadout.coverage,slots=loadout.observed.lg==true,
                 pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
             for k,v in pairs(loadout.finishTeam()) do diagnostics[k]=v end
             local function current(part)
@@ -5449,7 +5449,52 @@ end
         local wrap=label.Parent
         if wrap and wrap~=root then return openerInside(wrap) end
     end
+    -- Some HUD buttons are wrappers. Inspect only connection metadata when
+    -- the executor exposes it; never invoke, disable or replace connections.
+    function ui.nav.resolveButton(root)
+        if not root or not root:IsA("GuiButton") or type(getconnections)~="function" then return root end
+        local function count(v)
+            local counts={}
+            for _,signal in ipairs({"Activated","MouseButton1Click","InputBegan"}) do
+                local ok,items=pcall(function() return getconnections(v[signal]) end)
+                if not ok or type(items)~="table" then return nil end
+                local n=0
+                for _,c in ipairs(items) do
+                    local a,enabled=pcall(function() return c.Enabled end)
+                    local b,connected=pcall(function() return c.Connected end)
+                    if (not a or enabled~=false) and (not b or connected~=false) then n=n+1 end
+                end
+                counts[#counts+1]=n
+            end
+            return counts
+        end
+        local parent=count(root)
+        if not parent then return root end
+        local chosen,children=nil,0
+        if parent[1]+parent[2]+parent[3]==0 then
+            for _,v in ipairs(root:GetDescendants()) do
+                if v:IsA("GuiButton") and v.Active and v.Interactable and isVisible(v) then
+                    local c=count(v)
+                    if c and c[1]+c[2]>0 then
+                        children=children+1;chosen=v
+                    end
+                end
+            end
+        end
+        local result=children==1 and chosen or root
+        log("Navigation | Button probe • "..root.Name.." "..root.ClassName
+            .." handlers A/C/I="..table.concat(parent,"/").." child matches="..children
+            .." selected="..result.Name)
+        return result
+    end
     local function rushPress(req,obj,step)
+        if step=="PLAY" and obj then
+            if req.playRoot~=obj then
+                req.playRoot=obj
+                req.playResolved=ui.nav.resolveButton(obj)
+            end
+            obj=req.playResolved or obj
+        end
         if not obj then rushWait(req,step.." missing or ambiguous"); return false end
         if not obj.Active or not obj.Interactable or not isVisible(obj) then
             rushWait(req,step.." disabled: "..obj.Name); return false
@@ -5508,8 +5553,10 @@ end
                 end
             end
         end
-        local obj=playOpener(screen,list)
-        if obj~=req.playButton or not obj or not obj.Active or not obj.Interactable
+        local root=playOpener(screen,list)
+        local obj=req.playButton
+        if root~=req.playRoot or not obj or (obj~=root and not obj:IsDescendantOf(root))
+            or not obj.Active or not obj.Interactable
             or not isVisible(obj) or not overButton(obj,buttonCenter(obj)) or inputBusy(true) then return end
         local ok=pcall(function() firesignal(obj.MouseButton1Click) end)
         req.playFallback=ok
@@ -8043,6 +8090,8 @@ end
                         local named=at(hud,"Guild")
                         if named and named:IsA("GuiButton") then open=named end
                     end
+                    if not r.guildResolved and open then r.guildResolved=ui.nav.resolveButton(open) end
+                    open=r.guildResolved or open
                     if press(r,open,"Opening Guild",now) then r.openAt=now end
                     r.first=r.first or now
                 end
