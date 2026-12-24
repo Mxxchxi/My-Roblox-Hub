@@ -973,7 +973,21 @@ do
  assert(u.request and u.request.solo)
  advance(10)
  assert(not u.request and state.Text=="RAID BOSS")
- print("PASS simulated Raid PLAY > View Bosses > Play Solo, then Rush timeout and Raid resume")
+ -- Activated was dispatched but the game only responds to the button's
+ -- click signal. The fallback must be sent once, then verify the menu.
+ state.Text="WAVE 1";u.rush.on=false;u.solo.pending=true;u.solo.after=0
+ local fallback=0
+ z.env.firesignal=function(sig)
+  if sig==open.MouseButton1Click then fallback=fallback+1;menu.Visible=true
+  elseif sig==view.Activated then menu.Visible=false;detail.Visible=true
+  elseif sig==solo.Activated then detail.Visible=false;state.Text="RAID BOSS" end
+ end
+ u.solo.queue(hud,t,false)
+ assert(u.request and u.request.solo)
+ advance(23)
+ assert(fallback==1 and not u.request and state.Text=="RAID BOSS",
+  "one fallback signal must lead to confirmed Raid")
+ print("PASS simulated Raid PLAY > View Bosses > Play Solo, Rush timeout and bounded PLAY signal fallback")
 end
 -- Hit testing must ignore decorative labels while preserving real blockers.
 do

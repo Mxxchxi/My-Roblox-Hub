@@ -732,7 +732,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.78"
+    title.Text = "APL   /   V7.9.79"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -1090,7 +1090,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.78 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.79 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1276,7 +1276,7 @@ do
     end
     function n.note()
         local now=os.clock()
-        local msg=string.format("Navigation | owner=%s current=%s expected=%s lock=%s input=%s failures=%d recovery=%s retry=%ds version=7.9.78",
+        local msg=string.format("Navigation | owner=%s current=%s expected=%s lock=%s input=%s failures=%d recovery=%s retry=%ds version=7.9.79",
             n.owner or "none",n.current or "unknown",n.expected or "none",n.owner or "none",
             n.reason(),n.streak,n.untilAt>now and "cooldown" or "ready",math.max(0,math.ceil(n.untilAt-now)))
         if msg~=n.lastLog then n.lastLog=msg;log(msg) end
@@ -2122,7 +2122,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.78")
+gui:SetAttribute("APLVersion","7.9.79")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -4554,7 +4554,7 @@ do
                 end
                 loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
             end
-            local diagnostics={version="7.9.78",bag=loadout.coverage,slots=loadout.observed.lg==true,
+            local diagnostics={version="7.9.79",bag=loadout.coverage,slots=loadout.observed.lg==true,
                 pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
             for k,v in pairs(loadout.finishTeam()) do diagnostics[k]=v end
             local function current(part)
@@ -5464,6 +5464,43 @@ end
         local direct=at(screen,"HUD","Menu","Tab_play") or at(screen,"HUD","Menu","Tab_Play")
         if direct and isVisible(direct) then return openerInside(direct) end
         return button(list,screen,"PLAY","เล่น")
+    end
+    -- Activated can be dispatched without the game opening its menu. Only
+    -- try the button's second UI signal once, while the original HUD opener
+    -- is still present and no menu or dialog has appeared.
+    local function checkPlaySignal(req,screen,list,now)
+        if not req.opened or not req.playSentAt or req.playRetryChecked
+            or now-req.playSentAt<3 or req.navConfirmed then return end
+        req.playRetryChecked=true
+        for _,mode in ipairs(ui.modes) do
+            if #mode[2]>0 then
+                for _,line in ipairs(list) do
+                    if matches(mode[2],line.t) then
+                        log("Navigation | PLAY retry skipped • destination visible")
+                        return
+                    end
+                end
+            end
+        end
+        if has(list,"PLAY SOLO") or has(list,"VIEW BOSSES") or has(list,"START RUSH") then return end
+        local hud=at(screen,"HUD")
+        for _,v in ipairs(screen:GetDescendants()) do
+            if v:IsA("GuiButton") and isVisible(v) and not (hud and v:IsDescendantOf(hud)) then
+                local n=v.Name:lower():gsub("[_%- ]","")
+                local t=rewardText(v)
+                if n=="close" or n=="closebtn" or n=="closebutton" or n=="xbutton"
+                    or n=="x" or t=="×" or t=="✕" or t=="CLOSE" then
+                    log("Navigation | PLAY retry skipped • dialog visible")
+                    return
+                end
+            end
+        end
+        local obj=playOpener(screen,list)
+        if obj~=req.playButton or not obj or not obj.Active or not obj.Interactable
+            or not isVisible(obj) or not overButton(obj,buttonCenter(obj)) or inputBusy(true) then return end
+        local ok=pcall(function() firesignal(obj.MouseButton1Click) end)
+        req.playFallback=ok
+        log("Navigation | PLAY MouseButton1Click "..(ok and "sent • awaiting menu" or "unavailable"))
     end
     local function playTarget(screen,list,mode)
         local found
@@ -8240,7 +8277,7 @@ end
             elseif req.solo and now>=req.untilAt then
                 local reason=solo.note.Text~="" and solo.note.Text or "waiting for Play menu"
                 if req.opened and not req.navConfirmed then
-                    reason="PLAY sent • menu unconfirmed"
+                    reason=req.playFallback and "PLAY signals sent • menu unconfirmed" or "PLAY sent • menu unconfirmed"
                 end
                 playDone("Solo timeout • "..reason)
             elseif req.mode==ui.modes[4] and now>=req.untilAt then
@@ -8268,6 +8305,7 @@ end
             end
         end
         local list=scanText(screen)
+        checkPlaySignal(req,screen,list,now)
         if req.story then ui.story.tick(req,screen,list); return end
         if req.solo and raidStep(screen,list,req) then return end
         if req.opened and not req.navConfirmed and playTarget(screen,list,req.mode) then
