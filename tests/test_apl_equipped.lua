@@ -853,6 +853,16 @@ do
  u.rush.cleanEntry(hud,t)
  assert(not u.rush.cleanup,"empty navigation restored")
  assert(not u.testRushReady(t+299) and u.testRushReady(t+300))
+ -- Main Raid must be able to queue while Rush is cooling down.
+ local panel=z.makeFood("Frame","panel",hud)
+ z.makeFood("TextLabel","Label",panel,"WAVE 1")
+ u.solo.repeatMode=1;u.solo.pending=true;u.solo.after=0
+ u.rush.queue(hud,t+1,false)
+ assert(not u.request,"Rush must not open navigation during retry")
+ u.solo.queue(hud,t+1,false)
+ assert(u.request and u.request.mode==u.modes[3] and u.request.solo,
+  "main Raid must queue during Rush retry")
+ u.request=nil
  -- A normal completed Rush cooldown remains independent.
  u.rush.last=1800000000+t
  assert(u.testRemaining()==65*60 and not u.testRushReady(t+300))
