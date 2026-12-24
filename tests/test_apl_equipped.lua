@@ -1038,3 +1038,23 @@ do
  assert(not u.testOverButton(play,10,10),"target must be present in hit test")
  print("PASS navigation hit test: decoration, ancestor, active overlay, modal and missing target")
 end
+-- Resolve only an unambiguous child with observable button handlers.
+do
+ local z=preferencesFixture({})
+ local u=assert(load(read("Games/AnimePixelLegends.lua").."\nreturn ui","@ButtonProbe","t",z.env))()
+ local hud=z.pg:FindFirstChild("RollBrawl"):FindFirstChild("HUD")
+ local root=z.makeFood("ImageButton","Tab_play",hud)
+ local child=z.makeFood("ImageButton","Inner",root)
+ local other=z.makeFood("TextButton","Other",root)
+ local handlers={}
+ z.env.getconnections=function(signal) return handlers[signal] or {} end
+ handlers[child.Activated]={{Connected=true,Enabled=true}}
+ assert(u.nav.resolveButton(root)==child)
+ handlers[other.MouseButton1Click]={{Connected=true,Enabled=true}}
+ assert(u.nav.resolveButton(root)==root,"ambiguous children must not be selected")
+ handlers[root.InputBegan]={{Connected=true,Enabled=true}}
+ assert(u.nav.resolveButton(root)==root,"keep parent with input handler")
+ z.env.getconnections=nil
+ assert(u.nav.resolveButton(root)==root,"unsupported inspection preserves existing behavior")
+ print("PASS button metadata probe: unique child, ambiguity, parent and unavailable API")
+end
