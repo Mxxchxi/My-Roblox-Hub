@@ -975,3 +975,42 @@ do
  assert(not u.request and state.Text=="RAID BOSS")
  print("PASS simulated Raid PLAY > View Bosses > Play Solo, then Rush timeout and Raid resume")
 end
+-- Hit testing must ignore decorative labels while preserving real blockers.
+do
+ local z=preferencesFixture({})
+ local src=read("Games/AnimePixelLegends.lua"):gsub(
+  "local welcome = {untilTime","ui.testOverButton=overButton;local welcome = {untilTime")
+ local u=assert(load(src.."\nreturn ui","@HitTest","t",z.env))()
+ local screen=z.pg:FindFirstChild("RollBrawl")
+ local hud=screen:FindFirstChild("HUD")
+ local function node(kind,name,parent)
+  local v=z.makeFood(kind,name,parent,"")
+  v.Active=false;v.BackgroundTransparency=0
+  return v
+ end
+ local wrapper=node("Frame","Menu",hud)
+ local play=node("TextButton","Tab_play",wrapper)
+ play.Active=true
+ local label=node("TextLabel","TextLabel",wrapper)
+ local modal=node("Frame","Modal",screen)
+ local other=node("TextButton","Other",screen)
+ other.Active=true
+ local hits={}
+ function z.pg:GetGuiObjectsAtPosition() return hits end
+ hits={label,wrapper,play}
+ assert(u.testOverButton(play,10,10),"inactive label and ancestor should not block")
+ label.Active=true
+ hits={label,play}
+ local ok,block=u.testOverButton(play,10,10)
+ assert(not ok and block==label,"active label remains a blocker")
+ label.Active=false
+ hits={modal,play}
+ ok,block=u.testOverButton(play,10,10)
+ assert(not ok and block==modal,"unrelated modal remains a blocker")
+ hits={other,play}
+ ok,block=u.testOverButton(play,10,10)
+ assert(not ok and block==other,"another button remains a blocker")
+ hits={label}
+ assert(not u.testOverButton(play,10,10),"target must be present in hit test")
+ print("PASS navigation hit test: decoration, ancestor, active overlay, modal and missing target")
+end
