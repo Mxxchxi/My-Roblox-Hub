@@ -732,7 +732,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.77"
+    title.Text = "APL   /   V7.9.78"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -1090,7 +1090,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.77 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.78 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1276,7 +1276,7 @@ do
     end
     function n.note()
         local now=os.clock()
-        local msg=string.format("Navigation | owner=%s current=%s expected=%s lock=%s input=%s failures=%d recovery=%s retry=%ds version=7.9.77",
+        local msg=string.format("Navigation | owner=%s current=%s expected=%s lock=%s input=%s failures=%d recovery=%s retry=%ds version=7.9.78",
             n.owner or "none",n.current or "unknown",n.expected or "none",n.owner or "none",
             n.reason(),n.streak,n.untilAt>now and "cooldown" or "ready",math.max(0,math.ceil(n.untilAt-now)))
         if msg~=n.lastLog then n.lastLog=msg;log(msg) end
@@ -1498,7 +1498,11 @@ local function overButton(button, x, y)
         if not object:IsDescendantOf(gui) then
             if object == button then return true end
             if object:IsA("GuiButton") or object:IsA("TextBox") then return false, object end
-            if not object:IsDescendantOf(button) and
+            -- Labels drawn over a button do not receive input when inactive.
+            -- Keep unrelated active controls and opaque panels in the hit test.
+            local decoration=(object:IsA("TextLabel") or object:IsA("ImageLabel")) and not object.Active
+            local related=object:IsDescendantOf(button) or button:IsDescendantOf(object)
+            if not decoration and not related and
                 (object.Active or object.BackgroundTransparency < 1) then
                 return false, object
             end
@@ -2118,7 +2122,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.77")
+gui:SetAttribute("APLVersion","7.9.78")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -4550,7 +4554,7 @@ do
                 end
                 loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
             end
-            local diagnostics={version="7.9.77",bag=loadout.coverage,slots=loadout.observed.lg==true,
+            local diagnostics={version="7.9.78",bag=loadout.coverage,slots=loadout.observed.lg==true,
                 pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
             for k,v in pairs(loadout.finishTeam()) do diagnostics[k]=v end
             local function current(part)
@@ -5448,6 +5452,11 @@ end
         if not rewardPress(obj) then nav.release(req);rushWait(req,step.." activation failed"); return false end
         nav.sent(req,obj,step)
         req.untilAt=os.clock()+12
+        if step=="PLAY" then
+            req.playSentAt=os.clock()
+            req.playButton=obj
+            ui.playNote.Text="PLAY sent • waiting for menu"
+        end
         rushWait(req,step.." sent: "..obj.Name)
         return true
     end
@@ -8229,7 +8238,11 @@ end
                 end
                 playDone("Story "..req.story.." • "..(req.reason or "Check stage list"))
             elseif req.solo and now>=req.untilAt then
-                playDone("Solo timeout • "..(solo.note.Text~="" and solo.note.Text or "waiting for Play menu"))
+                local reason=solo.note.Text~="" and solo.note.Text or "waiting for Play menu"
+                if req.opened and not req.navConfirmed then
+                    reason="PLAY sent • menu unconfirmed"
+                end
+                playDone("Solo timeout • "..reason)
             elseif req.mode==ui.modes[4] and now>=req.untilAt then
                 if req.auto then
                     rush.entryFailed(req,now,"timeout • "..(req.reason or "waiting for UI"))
@@ -8258,6 +8271,7 @@ end
         if req.story then ui.story.tick(req,screen,list); return end
         if req.solo and raidStep(screen,list,req) then return end
         if req.opened and not req.navConfirmed and playTarget(screen,list,req.mode) then
+            log("Navigation | Play destination confirmed • "..req.mode[1])
             req.navConfirmed=true
             ui.nav.current="Play destination"
         end
