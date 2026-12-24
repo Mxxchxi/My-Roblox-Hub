@@ -732,7 +732,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.75"
+    title.Text = "APL   /   V7.9.76"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -1090,7 +1090,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.75 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.76 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -2004,7 +2004,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.75")
+gui:SetAttribute("APLVersion","7.9.76")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -4411,7 +4411,7 @@ do
                 end
                 loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
             end
-            local diagnostics={version="7.9.75",bag=loadout.coverage,slots=loadout.observed.lg==true,
+            local diagnostics={version="7.9.76",bag=loadout.coverage,slots=loadout.observed.lg==true,
                 pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
             for k,v in pairs(loadout.finishTeam()) do diagnostics[k]=v end
             local function current(part)
@@ -5583,6 +5583,66 @@ end
     local function remaining()
         return math.max(0,math.max(rush.gameDue,rush.last+60*rush.minutes)-os.time())
     end
+    local function rushReady(now)
+        return rush.on and rush.phase==0 and not rush.cleanup and remaining()==0 and now>=(rush.retry or 0)
+    end
+    function rush.entryFailed(req,now,reason)
+        rush.retry=now+300
+        rush.phase=0
+        rush.seen=nil
+        rush.cleanup=(req.opened or req.tile or req.sent) and {owned=true, nextAt=now, started=now} or nil
+        rush.paused=nil
+        ui.mainPending=ui.mainMode==1 or ui.mainMode==2
+        ui.mainAfter=now
+        if ui.mainMode==3 then ui.solo.after=0 end
+        if ui.request==req then ui.request=nil end
+        ui.playNote.Text="Boss Rush retry in 5 min"
+        log("Boss Rush | Entry failed • retry in 5 min • "..reason)
+        log("Boss Rush | Returning to main mode")
+    end
+    function rush.cleanEntry(hud,now)
+        local c=rush.cleanup
+        if not c or not hud or inputBusy(true) or now<c.nextAt then return end
+        c.nextAt=now+1.5
+        local screen=at(playerGui,"RollBrawl")
+        if not screen then return end
+        local state=rewardText(at(hud,"panel","Label"))
+        if state:find("BOSS RUSH",1,true) or state:find("บอสรัช",1,true) then return end
+        local list=scanText(screen)
+        local detail,start=rush.detail(screen,list)
+        local anchor=start
+        for _,mode in ipairs(ui.modes) do
+            if mode~=ui.modes[8] then
+                local target=playTarget(screen,list,mode)
+                if target then anchor=anchor or target;break end
+            end
+        end
+        if detail or anchor then
+            if not c.owned then
+                -- Leave a menu opened by the player alone.
+                return
+            end
+            local close=anchor and ui.closeFor(screen,anchor)
+            if not close then
+                if now-c.started>=12 then
+                    c.nextAt=now+30;c.started=now
+                    log("Boss Rush | Navigation close unconfirmed • retry cleanup")
+                end
+                return
+            end
+            if close.Active and close.Interactable then
+                rewardPress(close)
+                if now-c.started>=12 then c.nextAt=now+30;c.started=now end
+            end
+            return
+        end
+        rush.cleanup=nil
+        rush.paused=nil
+        ui.mainPending=ui.mainMode==1 or ui.mainMode==2
+        ui.mainAfter=now
+        if ui.mainMode==3 then ui.solo.after=0 end
+        log("Boss Rush | Navigation restored • Retry cooldown active")
+    end
     rush.box.FocusLost:Connect(function()
         local n=tonumber(rush.box.Text)
         if n and n>=1 and n<=1440 and n%1==0 then
@@ -5602,7 +5662,6 @@ end
         end
         if not rush.on and rush.phase==0 then rush.resumeRaid=false; rush.round=nil; rush.exit=nil end
         if not rush.on and rush.phase==0 and ui.request and ui.request.mode==ui.modes[4] then playDone("Auto Rush stopped") end
-        rush.retry=0
         layout()
         savePreferences()
     end)
@@ -5748,9 +5807,10 @@ end
     end
     function rush.queue(hud,now,busy)
         local left=remaining()
-        rush.timer.Text=rush.phase==1 and "In Rush" or left>0 and string.format("min  %02d:%02d:%02d",math.floor(left/3600),math.floor(left/60)%60,left%60) or "min  •  Ready"
+        if rush.cleanup then rush.cleanEntry(hud,now);return end
+        rush.timer.Text=rush.phase==1 and "In Rush" or now<(rush.retry or 0) and "Retry • "..math.ceil(rush.retry-now).."s" or left>0 and string.format("min  %02d:%02d:%02d",math.floor(left/3600),math.floor(left/60)%60,left%60) or "min  •  Ready"
         if (not rush.on and rush.phase==0) or busy or ui.request or not hud or now<(rush.poll or 0) then return end
-        if rush.phase==0 and left>0 then return end
+        if rush.phase==0 and not rushReady(now) then return end
         rush.poll=now+0.45
         if inputBusy(true) then return end
         if rush.phase==0 and ui.story.modal and isVisible(ui.story.modal) then
@@ -5830,12 +5890,12 @@ end
             return
         end
         rush.paused=nil
-        rush.retry=now+60
+        rush.retry=now+300
         ui.request={mode=ui.modes[4],auto=true,nextAt=0,untilAt=now+12}
         ui.playNote.Text="Opening Boss Rush"
     end
     -- Require both the detail heading and a run-specific stat before starting.
-    local function rushDetail(screen,list)
+    function rush.detail(screen,list)
         local detail,found=false,nil
         for _,line in ipairs(list) do
             if matches(ui.modes[4][2],line.t) or line.t=="TAILED BEAST RUSH" then
@@ -5955,7 +6015,7 @@ end
             local screen=hud.Parent
             if not screen then return false end
             local state,battle,live,alert,detail,popup,list,dead,anchor,fighting=readWorld(screen,hud)
-            local rushDue=rush.phase~=0 or (rush.on and remaining()==0 and now>=rush.retry)
+            local rushDue=rush.phase~=0 or rushReady(now)
                 or state:find("BOSS RUSH",1,true) or state:find("บอสรัช",1,true)
             local blocked=busy or inputBusy(true) or running(hud) or readResults(hud,true) or (launch and cooldown==0)
             if popup then
@@ -6190,7 +6250,7 @@ end
         if ui.event.active then return end
         if n~=1 and n~=2 then return end
         if busy or not hud or ui.request or now<(ui.mainAfter or 0) then return end
-        if rush.phase~=0 or (rush.on and remaining()==0 and now>=rush.retry) then return end
+        if rush.cleanup or rush.phase~=0 or rushReady(now) then return end
         if inputBusy(true) or launch and cooldown==0 or running(hud) or readResults(hud,true) then return end
         local state=rewardText(at(hud,"panel","Label"))
         if state:find("BOSS RUSH",1,true) or state:find("บอสรัช",1,true) then return end
@@ -6420,7 +6480,7 @@ end
                 e.poll=0
                 e.paused=nil
             end
-            if req.farm and e.quests and msg==req.closing and rush.phase==0 and not (rush.on and remaining()==0) then
+            if req.farm and e.quests and msg==req.closing and rush.phase==0 and not rushReady(os.clock()) then
                 local state=rewardText(at(playerGui,"RollBrawl","HUD","panel","Label"))
                 if state~="" and not solo.raidTitle(state) and not state:find("RUSH",1,true) then
                     e.farmUntil=now+60
@@ -6602,7 +6662,7 @@ end
             end
             if e.farmUntil then
                 if e.quests and now<e.farmUntil and not e.manual and not e.once and rush.phase==0
-                    and not (rush.on and remaining()==0) then return end
+                    and not rushReady(os.clock()) then return end
                 e.farmUntil=nil
                 if ui.request and ui.request.farming then ui.request=nil end
                 ui.mainPending=ui.mainMode==1 or ui.mainMode==2
@@ -6630,7 +6690,7 @@ end
                 note("Waiting for current action");return
             end
             local state=rewardText(at(hud,"panel","Label"))
-            if rush.phase~=0 or (rush.on and remaining()==0 and now>=rush.retry)
+            if rush.phase~=0 or rushReady(now)
                 or state:find("BOSS RUSH",1,true) or state:find("บอสรัช",1,true) then
                 note("Waiting for Boss Rush");return
             end
@@ -7119,7 +7179,7 @@ end
         if ui.event.active or ui.event.once or (ui.event.auto and not ui.event.blocked and now>=ui.event.after) then return end
         if ui.mainMode~=3 then return ui.mainQueue(hud,now,busy) end
         if solo.repeatMode~=1 or busy or not hud or ui.request or ui.story.busy(hud,now) then return end
-        if rush.phase~=0 or (rush.on and remaining()==0 and now>=rush.retry) then return end
+        if rush.cleanup or rush.phase~=0 or rushReady(now) then return end
         if launch and cooldown==0 and gui:GetAttribute("SummonStep") and not (launch.nextAt and now>=launch.nextAt) then return end
         if running(hud) or readResults(hud,true) or inputBusy(true) then return end
         local state=rewardText(at(hud,"panel","Label"))
@@ -7339,7 +7399,7 @@ end
         end
         function g.queue(hud,now,busy)
             if not (g.claim or g.board or g.boss) or now<g.due or ui.request or not hud or busy
-                or rush.phase~=0 or (rush.on and remaining()==0 and now>=rush.retry)
+                or rush.cleanup or rush.phase~=0 or rushReady(now)
                 or ui.event.active or ui.event.transfer or ui.story.busy(hud,now)
                 or inputBusy(true) or running(hud) or readResults(hud,true) or (launch and cooldown==0) then return end
             local state=rewardText(at(hud,"panel","Label"))
@@ -7936,14 +7996,25 @@ end
             end
         end
         if req.sent then
+            if req.mode==ui.modes[4] and req.auto then
+                local state=rewardText(at(playerGui,"RollBrawl","HUD","panel","Label"))
+                if state:find("BOSS RUSH",1,true) or state:find("บอสรัช",1,true) then
+                    rush.phase=1; rush.seen=now
+                    savePreferences()
+                    playDone("Boss Rush • HUD confirmed")
+                elseif now>=req.untilAt then
+                    rush.entryFailed(req,now,"start unconfirmed")
+                    savePreferences()
+                end
+                return
+            end
             if not isVisible(req.sent) then
                 playDone(req.mode[1].." • start screen closed")
             elseif now>=req.untilAt then
-                if req.mode==ui.modes[4] and rush.phase==1 then
-                    rush.phase=0
-                    rush.seen=nil
-                    rush.retry=now+15
+                if req.mode==ui.modes[4] and req.auto then
+                    rush.entryFailed(req,now,"start unconfirmed")
                     savePreferences()
+                    return
                 end
                 playDone(req.mode[1].." • start unconfirmed, check game")
             end
@@ -7964,7 +8035,11 @@ end
             elseif req.solo and now>=req.untilAt then
                 playDone("Solo timeout • "..(solo.note.Text~="" and solo.note.Text or "waiting for Play menu"))
             elseif req.mode==ui.modes[4] and now>=req.untilAt then
-                if req.auto then rush.retry=now+15 end
+                if req.auto then
+                    rush.entryFailed(req,now,"timeout • "..(req.reason or "waiting for UI"))
+                    savePreferences()
+                    return
+                end
                 playDone("Boss Rush timeout • "..(req.reason or "waiting for UI"))
             else
                 playDone(req.mode[1].." • cancelled or unavailable")
@@ -7997,14 +8072,10 @@ end
                 playDone("Boss Rush • Raid still active")
                 return
             end
-            local detail,start=rushDetail(screen,list)
+            local detail,start=rush.detail(screen,list)
             if detail then
                 if rushPress(req,start,"START RUSH") then
-                    if rush.on or ui.mainMode~=0 then
-                        rush.phase=1
-                        rush.seen=now
-                        savePreferences()
-                    end
+                    -- A sent START is not evidence of a running Rush.
                     req.sent=start
                     req.untilAt=now+5
                     log("Play | Boss Rush • start sent")
@@ -8781,7 +8852,15 @@ task.defer(function()
         local playing=ui.request and ready and not waiting
         if playing then
             local ok,err=pcall(ui.playTick,now)
-            if not ok then ui.request=nil; ui.playNote.Text="Play scan failed"; log(tostring(err)) end
+            if not ok then
+                local req=ui.request
+                if req and req.auto and req.mode==ui.modes[4] then
+                    ui.rush.entryFailed(req,now,"navigation error")
+                else
+                    ui.request=nil; ui.playNote.Text="Play scan failed"
+                end
+                log(tostring(err))
+            end
         end
         if ready and not waiting and ui.rush.on and now<(ui.rush.reserve or 0) then playing=true end
         if ui.world.hold and ui.world.started and not ui.world.active and not rewards.run and not food.pending and not food.opened and not food.entered then playing=true end

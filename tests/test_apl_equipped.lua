@@ -832,3 +832,29 @@ do
  assert(clicks==0)
  print("PASS Upgrade review defaults, persistence, reserve, scope, dynamic XP and cap, medals, no spending")
 end
+-- Rush entry failure must release the main mode without starting the 65m clock.
+do
+ local z=preferencesFixture({})
+ local source=read("Games/AnimePixelLegends.lua"):gsub(
+  "    function rush.entryFailed%(req,now,reason%)",
+  "    ui.testRushReady=rushReady;ui.testRemaining=remaining;function rush.entryFailed(req,now,reason)")
+ local u=assert(load(source.."\nreturn ui","@RushRetry","t",z.env))()
+ z.ui.IsMouseButtonPressed=function()return false end
+ local t=1000
+ z.env.os={clock=function()return t end,time=function()return 1800000000+t end}
+ u.rush.on=true;u.rush.phase=0;u.rush.last=0;u.rush.gameDue=0
+ u.chooseMain(3)
+ assert(u.testRushReady(t))
+ local req={mode=u.modes[4],auto=true,opened=true,nextAt=0,untilAt=t}
+ u.request=req;u.playTick(t)
+ assert(not u.request and u.rush.retry==t+300 and u.rush.phase==0)
+ assert(u.rush.last==0 and u.testRemaining()==0 and u.rush.cleanup)
+ local hud=z.pg:FindFirstChild("RollBrawl"):FindFirstChild("HUD")
+ u.rush.cleanEntry(hud,t)
+ assert(not u.rush.cleanup,"empty navigation restored")
+ assert(not u.testRushReady(t+299) and u.testRushReady(t+300))
+ -- A normal completed Rush cooldown remains independent.
+ u.rush.last=1800000000+t
+ assert(u.testRemaining()==65*60 and not u.testRushReady(t+300))
+ print("PASS Rush entry timeout, navigation restore, 300s retry and independent 65m cooldown")
+end
