@@ -997,6 +997,25 @@ do
  advance(17)
  assert(fallback==1 and not u.request and state.Text=="RAID BOSS" and not u.nav.resumeMain,
   "one fallback signal must lead to confirmed Raid before optional queues")
+ -- A pre-existing card retry must survive the shared duplicate-send guard.
+ state.Text="WAVE 1";u.event.auto=false
+ u.nav.retry.Raid=nil;u.nav.untilAt=0;u.nav.streak=0;u.nav.resumeMain=nil
+ u.solo.pending=true;u.solo.after=0
+ local cardSends=0
+ local original=z.env.firesignal
+ z.env.firesignal=function(sig)
+  if sig==open.Activated then menu.Visible=true
+  elseif sig==view.Activated then
+   cardSends=cardSends+1
+   if cardSends==2 then menu.Visible=false;detail.Visible=true end
+  elseif sig==solo.Activated then detail.Visible=false;state.Text="RAID BOSS" end
+ end
+ u.solo.queue(hud,t,false)
+ assert(u.request and u.request.solo)
+ advance(40)
+ assert(cardSends==2 and not u.request and state.Text=="RAID BOSS",
+  "existing card retry must not be suppressed by nav.once: "..cardSends.." state="..state.Text.." pending="..tostring(u.request))
+ z.env.firesignal=original
  -- Reproduce the live probe: Activated listeners exist, click listeners do not.
  state.Text="WAVE 1";u.event.auto=false
  u.nav.retry.Raid=nil;u.nav.untilAt=0;u.nav.streak=0;u.nav.resumeMain=nil
