@@ -732,7 +732,7 @@ local function layout()
     gui:SetAttribute("Minimized", compact)
     gui:SetAttribute("Quantity", quantity)
     gui:SetAttribute("Banner", banner)
-    title.Text = "APL   /   V7.9.82"
+    title.Text = "APL   /   V7.9.83"
     gui:SetAttribute("Style", styleIndex)
     style.Text = styleIndex .. "/5  " .. skin[1]
     launcher.BackgroundColor3, panel.BackgroundColor3 = skin[3], skin[3]
@@ -1090,7 +1090,7 @@ layout()
 log("Settings | " .. source)
 ui.client.start()
 savePreferences()
-log("V7.9.82 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
+log("V7.9.83 ready · Idle inventory  /  " .. banner .. " " .. batch .. "  /  Blue gems")
 
 local function isVisible(object)
     local current = object
@@ -1276,7 +1276,7 @@ do
     end
     function n.note()
         local now=os.clock()
-        local msg=string.format("Navigation | owner=%s current=%s expected=%s lock=%s input=%s failures=%d recovery=%s retry=%ds version=7.9.82",
+        local msg=string.format("Navigation | owner=%s current=%s expected=%s lock=%s input=%s failures=%d recovery=%s retry=%ds version=7.9.83",
             n.owner or "none",n.current or "unknown",n.expected or "none",n.owner or "none",
             n.reason(),n.streak,n.untilAt>now and "cooldown" or "ready",math.max(0,math.ceil(n.untilAt-now)))
         if msg~=n.lastLog then n.lastLog=msg;log(msg) end
@@ -2138,7 +2138,7 @@ minimize.Activated:Connect(function() navigate(page, true, true) end)
 restore.Activated:Connect(function() navigate(page, false, true) end)
 
 gui:SetAttribute("StartupReady", true)
-gui:SetAttribute("APLVersion","7.9.82")
+gui:SetAttribute("APLVersion","7.9.83")
 if previous then previous:Destroy() end
 gui.Parent = playerGui
 do
@@ -4570,7 +4570,7 @@ do
                 end
                 loadout.note("Gear "..i,"verified "..filled.." / empty "..empty..(filled+empty==0 and " / no current slot evidence" or ""))
             end
-            local diagnostics={version="7.9.82",bag=loadout.coverage,slots=loadout.observed.lg==true,
+            local diagnostics={version="7.9.83",bag=loadout.coverage,slots=loadout.observed.lg==true,
                 pet=loadout.observed.lp==true,beast=loadout.observed.lb==true}
             for k,v in pairs(loadout.finishTeam()) do diagnostics[k]=v end
             local function current(part)
@@ -5595,9 +5595,19 @@ end
         for _,v in ipairs(screen:GetChildren()) do
             if v:IsA("GuiObject") and isVisible(v) and v.Name~="HUD" and #roots<6 then roots[#roots+1]=v.Name end
         end
+        local destinationLabels={}
+        if req.mode then
+            for _,line in ipairs(list) do
+                if matches(req.mode[2],line.t) and not destinationLabels[line.t] then
+                    destinationLabels[#destinationLabels+1]=line.t
+                    destinationLabels[line.t]=true
+                end
+            end
+        end
         log("Navigation | PLAY unconfirmed "..stage.." • target="..path
             .." class="..(obj and obj.ClassName or "?").." visible="..tostring(obj and isVisible(obj) or false)
-            .." labels="..table.concat(evidence,"/").." panels="..table.concat(roots,"/"))
+            .." labels="..table.concat(evidence,"/").." panels="..table.concat(roots,"/")
+            .." destination labels="..(#destinationLabels>0 and table.concat(destinationLabels,"/") or "none"))
     end
     local function playTarget(screen,list,mode)
         local found
@@ -7588,9 +7598,17 @@ end
                 return true
             end
             if req.tile and not req.detail and not req.sent and (req.cardAttempts or 0)<3
-                and os.clock()>=(req.cardRetry or math.huge) and playTarget(screen,list,req.mode) then
-                req.tile=nil
-                log("Solo | Play still open • retry View Bosses")
+                and os.clock()>=(req.cardRetry or math.huge) then
+                local card=playTarget(screen,list,req.mode)
+                if card then
+                    -- The existing bounded card retry must release only its own
+                    -- send marker. The shared lock still owns the request.
+                    if req.navSent and req.navSent[card]=="Raids card" then
+                        req.navSent[card]=nil
+                    end
+                    req.tile=nil
+                    log("Solo | Raids card still visible • retry existing card action")
+                end
             end
             return req.tile or req.detail
         end
@@ -8507,7 +8525,7 @@ end
             req.tile=true
             req.untilAt=now+15
             solo.note.Text="Waiting for Raid details"
-            log("Solo | Raids > View Bosses")
+            log("Solo | Raids card sent • awaiting View Bosses / Raid details")
             return
         end
         if sent and req.mode==ui.modes[4] then
