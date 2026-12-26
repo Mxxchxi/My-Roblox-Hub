@@ -8,7 +8,8 @@ local Graphics=require("core.graphics")
 local Play=require("play.controller")
 local Summon=require("summon.controller")
 local Support=require("support.controller")
-local A={version="8.0.0-phase4"}
+local Data=require("data.controller")
+local A={version="8.0.0-phase5"}
 function A.new(host,userId)
     assert(host and host.clock and host.wall and host.connectFrame,"host required")
     local log=Log.new(host.wall,A.version,200)
@@ -51,6 +52,8 @@ function A.new(host,userId)
         return ok and save() or false
     end,userId,log)
     self.support=support
+    local data=Data.new(host,function() return settings.data end,userId,log)
+    self.data=data
     local function applyGraphics()
         graphics=Graphics.apply(host,settings.data.graphics,settings.data.fps)
         log:add("Graphics","apply","info",graphics.graphics.."/"..graphics.fps)
@@ -60,7 +63,7 @@ function A.new(host,userId)
         local text=phase=="manual" and ("MANUAL "..string.format("%02d:%02d",math.floor(left/60),left%60))
             or (phase=="auto" and "AUTO MODE" or (phase=="idle" and "IDLE "..left.."s" or "WAITING FOR MENU"))
         return {settings=settings.data,page=settings.data.page,minimized=settings.data.minimized,
-            play=play:model(host.clock()),summon=summon:model(),support=support:model(),
+            play=play:model(host.clock()),summon=summon:model(),support=support:model(),data=data:model(),
             manualText=text,resumeText=phase=="auto" and "MANUAL / PAUSE" or "MANUAL / RESUME",
             status="Graphics: "..(graphics and graphics.graphics or "unsupported").." · FPS: "..(graphics and graphics.fps or "unsupported"),
             log=settings.data.page=="Log" and log:format() or ""}
@@ -70,7 +73,11 @@ function A.new(host,userId)
         local m=model()
         local signature=table.concat({m.page,tostring(m.minimized),m.manualText,m.resumeText,m.status,m.log,
             tostring(m.settings.graphics),tostring(m.settings.fps),tostring(m.settings.manualMinutes),tostring(m.settings.idleSeconds),tostring(m.settings.inventoryMinutes),
-            tostring(m.settings.syncMinutes),tostring(m.settings.autoResume),
+            tostring(m.settings.syncMinutes),tostring(m.settings.autoResume),m.data.status,m.data.reason,
+            tostring(m.data.lastInventoryScan),tostring(m.data.lastSuccessfulInventoryScan),
+            tostring(m.data.lastSuccessfulInventorySync),tostring(m.data.lastGearScan),
+            tostring(m.data.lastSuccessfulGearScan),tostring(m.data.lastSuccessfulGearSync),tostring(m.data.lastSyncError),
+            tostring(m.data.inventoryError),tostring(m.data.gearError),
             tostring(m.settings.banner),tostring(m.settings.summonSize),tostring(m.settings.summonEnabled),
             m.summon.status,m.summon.reason,tostring(m.summon.armed),
             tostring(m.settings.rewards),tostring(m.settings.vip),tostring(m.settings.rewardMinutes),
@@ -98,6 +105,7 @@ function A.new(host,userId)
         manual.minutes=settings.data.manualMinutes
         manual.idleSeconds=settings.data.idleSeconds
         local saved=save()
+        if k=="inventoryMinutes" or k=="syncMinutes" then data:reschedule() end
         if k=="summonEnabled" then
             if v and saved then summon:arm() else summon:stop() end
         end
@@ -143,6 +151,7 @@ function A.new(host,userId)
                 if not ok then log:add("Summon","acknowledge","failure",err) end
                 render()
             end,
+            retryData=function() data:retry(); render() end,
             checkSupport=function() support:check(); render() end,
             retryPlay=function() play:retry(); render() end,
             getSetting=function(k) return settings.data[k] end,
@@ -188,6 +197,12 @@ function A.new(host,userId)
                 render()
             end,true)
             scope:own(function() scheduler:remove("support"); support:stop() end)
+            data:begin()
+            scheduler:add("data",1,function(now)
+                data:step(now,manual:blocked(now))
+                render()
+            end,true)
+            scope:own(function() scheduler:remove("data"); data:stop() end)
             local disconnect=host.connectFrame(scope:guard(function()
                 local now=host.clock()
                 scheduler:step(now,manual:blocked(now))

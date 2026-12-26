@@ -1,10 +1,10 @@
-# APL V8.0 development — Core and supporting systems
+# APL V8.0 development — Core and data systems
 
-Phase 4 adds Rewards, Food, Guild Quests/Board and Pixelmas Claim to Core, Play and Summon. Production entry, Loader, Firebase and Dashboard remain untouched. Data and Dashboard integration remain out of scope.
+Phase 5 adds isolated Inventory and Gear snapshots and development-only Firebase transport to the existing systems. Production entry, Loader, Firebase Rules and Dashboard remain untouched.
 
 ## Build and test
 
-From this directory, run `python tools/build.py` and `python tools/test.py`. Python 3 and Lua 5.4 or Linux liblua 5.4 are required. `python tools/metrics.py` reports lexical source metrics. The generated development bundle retains the filename `dist/AnimePixelLegendsCore.dev.lua` and now exports Core, Play, Summon and supporting systems. It returns a factory; it does not start automatically.
+From this directory, run `python tools/build.py` and `python tools/test.py`. Python 3 and Lua 5.4 or Linux liblua 5.4 are required. `python tools/metrics.py` reports lexical source metrics. The generated development bundle retains the filename `dist/AnimePixelLegendsCore.dev.lua` and now exports Core, Play, Summon supporting systems and Data. It returns a factory; it does not start automatically.
 
 ## Integration
 
@@ -51,9 +51,17 @@ A request contains `id`, `group`, `name`, `target`, `quantity` and `beforeState`
 
 The existing scheduler drives the controller. Main Play and manual mode take priority. Guild failures defer five minutes, successful empty checks use 120 minutes by default, and Board priority is 24h, 8h, 4h, 1h. Food craft and eat have separate persisted due times using the configured 290-minute default. Rewards default to 300 minutes and Pixelmas checks to 15 minutes. Settings are isolated to V8. See [PHASE-4.md](PHASE-4.md).
 
+## Data bridge and development transport
+
+Supply `dataBridge` with `approved=true` and synchronous, bounded `inventoryReader()` and `gearReader()` functions from an authorized integration. Each must return fresh, complete game evidence with `complete=true`, `account` equal to the local player name and `userId` as the local player's numeric ID string. Inventory supplies an `items` map with all 14 exact names listed in `src/data/schema.lua`. Each value is a verified nonnegative integer or a table with `qty` and optional `icon`, `rarity`. Missing is unknown, not zero. Gear supplies `count` and a dense `rows` array of matching length. Rows support `item`, `icon`, `rarity`, `rank`, `pct`, `level`, `kind`, `uid` when known. At least a name or asset is required. Asset IDs must be verified strings, optionally with legacy atlas offsets. Do not fabricate UIDs. Anonymous duplicate rows are preserved as a multiset.
+
+The isolated store must implement atomic `compareAndSwap` and readback as described above. Data uses a separate per-user development key. Supply `firebaseTransport={development=true, mode="mock", request=...}` or `mode="emulator"` with loopback `url`, a development `namespace`, and a `token(refresh)` function. The request callback receives method, URL, body and contentType and returns a response with numeric status. Explicit `tokenExpired=true` on an emulator 401 permits one refresh. Other 401/403 responses block retry. The callback must be bounded, synchronous and trusted; do not log URLs or tokens. The adapter accepts no production endpoint. A development transport flag is not proof of server isolation, so configure the mock or local emulator independently.
+
+The legacy patch uses account seen, items and the gear JSON string plus inventory history slots. No loadout, pet, beast or trade fields are written. Existing dashboard image mapping and other fields remain untouched. See [PHASE-5.md](PHASE-5.md) for verification and limitations.
+
 ## Files
 
-`src/core/` contains shared foundation modules. `src/play/` contains protocol, Raid, Story, Infinity, Boss Rush, World Boss, battle controls and the controller. `src/ui/` contains the dark view. `src/adapters/` contains the explicit host adapter. See [PHASE-2.md](PHASE-2.md), [PHASE-3.md](PHASE-3.md) and [PHASE-4.md](PHASE-4.md) for verification and limitations.
+`src/core/` contains shared foundation modules. `src/play/` contains protocol, Raid, Story, Infinity, Boss Rush, World Boss, battle controls and the controller. `src/data/` contains snapshot and sync logic; `src/ui/` contains the dark view. `src/adapters/` contains the explicit host adapter. See [PHASE-2.md](PHASE-2.md), [PHASE-3.md](PHASE-3.md) and [PHASE-4.md](PHASE-4.md) for verification and limitations.
 
 ## Runtime validation
 

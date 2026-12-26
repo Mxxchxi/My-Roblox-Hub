@@ -1,6 +1,8 @@
 local View=require("ui.roblox_view")
 local SummonAdapter=require("adapters.summon")
 local SupportAdapter=require("adapters.support")
+local DataAdapter=require("adapters.data")
+local FirebaseAdapter=require("adapters.firebase")
 local R={}
 -- Explicit integration only. No executor globals, game input injection or network access.
 function R.new(options)
@@ -10,6 +12,13 @@ function R.new(options)
     local http=game:GetService("HttpService")
     local gui=game:GetService("GuiService")
     local host={clock=os.clock,wall=os.time,store=options.store,play=options.playBridge,summon=SummonAdapter.bind(options.summonBridge),support=SupportAdapter.bind(options.supportBridge)}
+    if options.dataBridge then
+        local player=game:GetService("Players").LocalPlayer
+        if player and tostring(player.UserId)==tostring(options.userId) then
+            host.data=DataAdapter.bind(options.dataBridge,player.Name,tostring(player.UserId))
+        end
+    end
+    host.firebase=FirebaseAdapter.bind(options.firebaseTransport)
     host.connectFrame=function(fn)
         local c=run.Heartbeat:Connect(fn)
         return function() c:Disconnect() end

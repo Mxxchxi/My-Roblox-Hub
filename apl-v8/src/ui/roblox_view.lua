@@ -51,7 +51,7 @@ function V.new(parent,callbacks,input)
     end
     local body=make("Frame","Content",root,116,70,356,252)
     local settings=make("ScrollingFrame","Settings",body,0,0,356,252)
-    settings.CanvasSize=UDim2.fromOffset(0,380)
+    settings.CanvasSize=UDim2.fromOffset(0,550)
     settings.ScrollBarThickness=5
     local play=make("ScrollingFrame","Play",body,0,0,356,252)
     play.CanvasSize=UDim2.fromOffset(0,500)
@@ -177,6 +177,11 @@ function V.new(parent,callbacks,input)
     local autoResume=button(settings,"AutoResume","",8,262,340,32,callbacks.autoResume)
     local status=make("TextLabel","Status",settings,8,302,340,58)
     status.TextWrapped=true
+    local dataStatus=make("TextLabel","DataStatus",settings,8,366,340,136)
+    dataStatus.TextWrapped=true
+    dataStatus.TextXAlignment=Enum.TextXAlignment.Left
+    dataStatus.TextYAlignment=Enum.TextYAlignment.Top
+    button(settings,"RetryData","Rescan / retry development sync",8,508,340,32,callbacks.retryData)
     local logBox=make("TextBox","LogText",log,6,6,344,202)
     logBox.ClearTextOnFocus=false
     logBox.MultiLine=true
@@ -241,6 +246,12 @@ function V.new(parent,callbacks,input)
         end
         autoResume.Text="Auto Resume: "..(model.settings.autoResume and "ON" or "OFF")
         status.Text=model.status
+        local d=model.data
+        local function date(t) return t and os.date("!%Y-%m-%d %H:%M",t) or "—" end
+        dataStatus.Text="Data · "..d.status.." · "..d.reason..
+            "\nInventory scan / valid / sync (UTC)\n"..date(d.lastInventoryScan).." / "..date(d.lastSuccessfulInventoryScan).." / "..date(d.lastSuccessfulInventorySync)..
+            "\nGear scan / valid / sync (UTC)\n"..date(d.lastGearScan).." / "..date(d.lastSuccessfulGearScan).." / "..date(d.lastSuccessfulGearSync)..
+            "\n"..(d.lastSyncError or d.inventoryError or d.gearError or "")
         if not logBox:IsFocused() then logBox.Text=model.log end
         for name,b in pairs(pages) do
             b.BackgroundColor3=name==string.upper(model.page) and accent or panel
