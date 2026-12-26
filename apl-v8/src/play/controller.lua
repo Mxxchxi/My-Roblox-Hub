@@ -34,8 +34,9 @@ function C.new(host,nav,getConfig,save,log)
     end
     local function deferSide(kind,now,reason)
         if kind=="Boss Rush" then
-            self.rushRetry=now+SIDE_RETRY
-            save("rushRetryUntil",host.wall()+SIDE_RETRY)
+            local delay=getConfig().rushRetryMinutes*60
+            self.rushRetry=now+delay
+            save("rushRetryUntil",host.wall()+delay)
         elseif kind=="World Boss" then
             self.worldRetry=now+SIDE_RETRY
             save("worldRetryUntil",host.wall()+SIDE_RETRY)
@@ -100,9 +101,10 @@ function C.new(host,nav,getConfig,save,log)
                 save("rushRetryUntil",0)
                 log:add("Boss Rush","completed","success","Game result confirmed")
             else
-                self.rushRetry=now+SIDE_RETRY
-                save("rushRetryUntil",host.wall()+SIDE_RETRY)
-                log:add("Boss Rush","result","unconfirmed","Retry in 5 min",SIDE_RETRY)
+                local delay=c.rushRetryMinutes*60
+                self.rushRetry=now+delay
+                save("rushRetryUntil",host.wall()+delay)
+                log:add("Boss Rush","result","unconfirmed","Retry in "..c.rushRetryMinutes.." min",delay)
             end
             self.seenRush=nil
         end

@@ -1,4 +1,5 @@
 local View=require("ui.roblox_view")
+local PlayAdapter=require("adapters.play")
 local SummonAdapter=require("adapters.summon")
 local SupportAdapter=require("adapters.support")
 local DataAdapter=require("adapters.data")
@@ -11,7 +12,7 @@ function R.new(options)
     local input=game:GetService("UserInputService")
     local http=game:GetService("HttpService")
     local gui=game:GetService("GuiService")
-    local host={clock=os.clock,wall=os.time,store=options.store,play=options.playBridge,summon=SummonAdapter.bind(options.summonBridge),support=SupportAdapter.bind(options.supportBridge)}
+    local host={clock=os.clock,wall=os.time,store=options.store,play=PlayAdapter.bind(options.playBridge),summon=SummonAdapter.bind(options.summonBridge),support=SupportAdapter.bind(options.supportBridge)}
     if options.dataBridge then
         local player=game:GetService("Players").LocalPlayer
         if player and tostring(player.UserId)==tostring(options.userId) then

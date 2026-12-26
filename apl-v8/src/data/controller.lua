@@ -136,6 +136,10 @@ function C.new(host,getConfig,userId,log)
             s,p=self.state,self.state.pending
         end
         if p.blocked then report("Blocked",s.lastSyncError or "Retry limit reached"); return end
+        -- A failed later scan invalidates any older pending snapshot for that scope.
+        if (p.invGen and not s.inventoryValid) or (p.gearGen and not s.gearValid) then
+            report("Blocked","Pending snapshot requires a fresh verified scan"); return
+        end
         if wall<p.createdAt or wall-p.createdAt>900 then
             local n=copy(s); n.pending=copy(p); n.pending.blocked=true
             n.lastSyncError="Pending snapshot stale; fresh scans required"

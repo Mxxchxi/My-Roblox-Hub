@@ -9,7 +9,7 @@ local Play=require("play.controller")
 local Summon=require("summon.controller")
 local Support=require("support.controller")
 local Data=require("data.controller")
-local A={version="8.0.0-phase5"}
+local A={version="8.0.0-phase6-dev"}
 function A.new(host,userId)
     assert(host and host.clock and host.wall and host.connectFrame,"host required")
     local log=Log.new(host.wall,A.version,200)

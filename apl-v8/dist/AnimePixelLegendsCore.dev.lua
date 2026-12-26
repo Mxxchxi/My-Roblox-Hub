@@ -50,8 +50,19 @@ end
 return A
 
 end
+factories["adapters.play"]=function(require)
+local A={}
+-- Attestation must come from the game owner. Observation alone permits manual guidance.
+function A.bind(bridge)
+    if type(bridge)~="table" or bridge.approved~=true or type(bridge.observe)~="function" then return nil end
+    return {observe=bridge.observe,request=type(bridge.request)=="function" and bridge.request or nil}
+end
+return A
+
+end
 factories["adapters.roblox"]=function(require)
 local View=require("ui.roblox_view")
+local PlayAdapter=require("adapters.play")
 local SummonAdapter=require("adapters.summon")
 local SupportAdapter=require("adapters.support")
 local DataAdapter=require("adapters.data")
@@ -64,7 +75,7 @@ function R.new(options)
     local input=game:GetService("UserInputService")
     local http=game:GetService("HttpService")
     local gui=game:GetService("GuiService")
-    local host={clock=os.clock,wall=os.time,store=options.store,play=options.playBridge,summon=SummonAdapter.bind(options.summonBridge),support=SupportAdapter.bind(options.supportBridge)}
+    local host={clock=os.clock,wall=os.time,store=options.store,play=PlayAdapter.bind(options.playBridge),summon=SummonAdapter.bind(options.summonBridge),support=SupportAdapter.bind(options.supportBridge)}
     if options.dataBridge then
         local player=game:GetService("Players").LocalPlayer
         if player and tostring(player.UserId)==tostring(options.userId) then
@@ -134,7 +145,7 @@ local Play=require("play.controller")
 local Summon=require("summon.controller")
 local Support=require("support.controller")
 local Data=require("data.controller")
-local A={version="8.0.0-phase5"}
+local A={version="8.0.0-phase6-dev"}
 function A.new(host,userId)
     assert(host and host.clock and host.wall and host.connectFrame,"host required")
     local log=Log.new(host.wall,A.version,200)
@@ -870,6 +881,10 @@ function C.new(host,getConfig,userId,log)
             s,p=self.state,self.state.pending
         end
         if p.blocked then report("Blocked",s.lastSyncError or "Retry limit reached"); return end
+        -- A failed later scan invalidates any older pending snapshot for that scope.
+        if (p.invGen and not s.inventoryValid) or (p.gearGen and not s.gearValid) then
+            report("Blocked","Pending snapshot requires a fresh verified scan"); return
+        end
         if wall<p.createdAt or wall-p.createdAt>900 then
             local n=copy(s); n.pending=copy(p); n.pending.blocked=true
             n.lastSyncError="Pending snapshot stale; fresh scans required"
@@ -1326,8 +1341,9 @@ function C.new(host,nav,getConfig,save,log)
     end
     local function deferSide(kind,now,reason)
         if kind=="Boss Rush" then
-            self.rushRetry=now+SIDE_RETRY
-            save("rushRetryUntil",host.wall()+SIDE_RETRY)
+            local delay=getConfig().rushRetryMinutes*60
+            self.rushRetry=now+delay
+            save("rushRetryUntil",host.wall()+delay)
         elseif kind=="World Boss" then
             self.worldRetry=now+SIDE_RETRY
             save("worldRetryUntil",host.wall()+SIDE_RETRY)
@@ -1392,9 +1408,10 @@ function C.new(host,nav,getConfig,save,log)
                 save("rushRetryUntil",0)
                 log:add("Boss Rush","completed","success","Game result confirmed")
             else
-                self.rushRetry=now+SIDE_RETRY
-                save("rushRetryUntil",host.wall()+SIDE_RETRY)
-                log:add("Boss Rush","result","unconfirmed","Retry in 5 min",SIDE_RETRY)
+                local delay=c.rushRetryMinutes*60
+                self.rushRetry=now+delay
+                save("rushRetryUntil",host.wall()+delay)
+                log:add("Boss Rush","result","unconfirmed","Retry in "..c.rushRetryMinutes.." min",delay)
             end
             self.seenRush=nil
         end

@@ -1,0 +1,9 @@
+{
+  "name": "apl-v8-development-emulator-tests",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@firebase/util": "1.12.1",
+    "firebase-tools": "14.12.0"
+  }
+}

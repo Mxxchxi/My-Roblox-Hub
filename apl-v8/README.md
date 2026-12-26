@@ -2,6 +2,8 @@
 
 Phase 5 adds isolated Inventory and Gear snapshots and development-only Firebase transport to the existing systems. Production entry, Loader, Firebase Rules and Dashboard remain untouched.
 
+Phase 6 remains a development build. See [PHASE-6.md](PHASE-6.md) and [RELEASE-READINESS.md](RELEASE-READINESS.md) for integration results, emulator setup and release limitations.
+
 ## Build and test
 
 From this directory, run `python tools/build.py` and `python tools/test.py`. Python 3 and Lua 5.4 or Linux liblua 5.4 are required. `python tools/metrics.py` reports lexical source metrics. The generated development bundle retains the filename `dist/AnimePixelLegendsCore.dev.lua` and now exports Core, Play, Summon supporting systems and Data. It returns a factory; it does not start automatically.
@@ -16,7 +18,7 @@ Provide `menuOpen()` returning true for user-owned menus, false when automation 
 
 ## Play bridge
 
-Supply `playBridge` only when the game provides an authorized integration. Its functions must be synchronous, bounded and must not yield. The bridge owns actual game interaction and must enforce game restrictions. No guessed UI paths, synthetic input or direct remote calls are supplied by this project.
+Supply `playBridge` with `approved=true` only when the game provides an authorized integration. Its functions must be synchronous, bounded and must not yield. The bridge owns actual game interaction and must enforce game restrictions. No guessed UI paths, synthetic input or direct remote calls are supplied by this project.
 
 - `observe()` returns a fresh, verified snapshot or nil when unknown. Required fields are `screen` and `battle`. Screens are closed, play, raids, bosses, raidDetail, difficulty, solo, raidConfirm, storyWorlds, storyStages, storyDetail, infinity, rush and worldBoss. Battles are none, raid, story, infinity, bossRush, worldBoss and paused.
 - Observed menu fields include `boss`, `difficulty`, `world`, `stage`. Actual battle fields include `battleBoss`, `battleDifficulty`, `battleWorld`, `battleStage`, `battleId` and `speed`. Raid and Story completion of navigation requires matching actual battle target evidence.

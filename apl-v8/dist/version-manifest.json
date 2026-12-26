@@ -1,0 +1,9 @@
+{
+  "version": "8.0.0-phase6-dev",
+  "channel": "development",
+  "baselineCommit": "c7b67d3f48d6d3d1dc70aa563b1f9056555f85bf",
+  "sourceSha256": "997dea14b773baa39a6029ab9d2f8eae53d28fae326b356b361a479e10c7bb53",
+  "bundle": "AnimePixelLegendsCore.dev.lua",
+  "bundleSha256": "9f4efa9fa95c88d866754c4836abc5cc2986c413cdc7c8a27a9d916698177743",
+  "productionApproved": false
+}
