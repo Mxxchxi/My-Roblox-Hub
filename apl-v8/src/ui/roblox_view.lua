@@ -1,0 +1,127 @@
+local V={}
+function V.new(parent,callbacks,input)
+    assert(parent and not parent:FindFirstChild("APLCoreV8Dev"),"development UI already exists")
+    local connections={}
+    local gui=Instance.new("ScreenGui")
+    gui.Name="APLCoreV8Dev"
+    gui.ResetOnSpawn=false
+    gui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
+    local bg=Color3.fromRGB(21,25,34)
+    local panel=Color3.fromRGB(32,38,50)
+    local accent=Color3.fromRGB(82,151,235)
+    local fg=Color3.fromRGB(232,238,248)
+    local function make(class,name,owner,x,y,w,h)
+        local o=Instance.new(class)
+        o.Name=name
+        o.Position=UDim2.fromOffset(x,y)
+        o.Size=UDim2.fromOffset(w,h)
+        o.BackgroundColor3=panel
+        o.BorderSizePixel=0
+        if o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox") then
+            o.Font=Enum.Font.Gotham
+            o.TextSize=12
+            o.TextColor3=fg
+            o.Text=""
+        end
+        o.Parent=owner
+        return o
+    end
+    local function connect(signal,fn) connections[#connections+1]=signal:Connect(fn) end
+    local function button(owner,name,label,x,y,w,h,fn)
+        local b=make("TextButton",name,owner,x,y,w,h)
+        b.Text=label
+        connect(b.Activated,fn)
+        return b
+    end
+    local root=make("Frame","Root",gui,12,70,480,330)
+    root.BackgroundColor3=bg
+    local title=make("TextLabel","Title",root,8,4,300,28)
+    title.Text="APL V8.0 · Core development"
+    title.BackgroundTransparency=1
+    local manual=button(root,"Manual","MANUAL MODE",8,36,155,26,callbacks.extend)
+    manual.BackgroundColor3=Color3.fromRGB(130,99,21)
+    local resume=button(root,"Resume","MANUAL / RESUME",168,36,142,26,callbacks.toggleManual)
+    button(root,"Minimize","−",438,4,34,26,callbacks.minimize)
+    local side=make("Frame","Sidebar",root,8,70,102,252)
+    local pages={}
+    for i,name in ipairs({"PLAY","SUMMON","REWARDS","FOOD","GUILD","EVENTS","SETTINGS","LOG"}) do
+        local id=name
+        pages[id]=button(side,id,id,2,2+(i-1)*31,98,28,function() callbacks.page(id=="LOG" and "Log" or "Settings",id) end)
+    end
+    local body=make("Frame","Content",root,116,70,356,252)
+    local settings=make("ScrollingFrame","Settings",body,0,0,356,252)
+    settings.CanvasSize=UDim2.fromOffset(0,380)
+    settings.ScrollBarThickness=5
+    local log=make("Frame","Log",body,0,0,356,252)
+    local heading=make("TextLabel","Heading",settings,8,4,340,24)
+    heading.Text="Settings · Core Foundation"
+    heading.TextXAlignment=Enum.TextXAlignment.Left
+    local fields={}
+    for i,item in ipairs({{"graphics","Graphics (1–10)"},{"fps","FPS limit"},{"manualMinutes","Manual minutes"},{"idleSeconds","Idle seconds"},{"inventoryMinutes","Inventory minutes"},{"syncMinutes","Dashboard sync minutes"}}) do
+        local key=item[1]
+        local row=make("TextLabel",key.."Label",settings,8,32+(i-1)*38,208,32)
+        row.Text=item[2]
+        row.TextXAlignment=Enum.TextXAlignment.Left
+        local box=make("TextBox",key,settings,222,32+(i-1)*38,120,32)
+        box.ClearTextOnFocus=false
+        fields[key]=box
+        connect(box.FocusLost,function()
+            local n=tonumber(box.Text)
+            if n then callbacks.setting(key,n) end
+        end)
+    end
+    local autoResume=button(settings,"AutoResume","",8,262,340,32,callbacks.autoResume)
+    local status=make("TextLabel","Status",settings,8,302,340,58)
+    status.TextWrapped=true
+    local logBox=make("TextBox","LogText",log,6,6,344,202)
+    logBox.ClearTextOnFocus=false
+    logBox.MultiLine=true
+    logBox.TextEditable=true
+    logBox.TextXAlignment=Enum.TextXAlignment.Left
+    logBox.TextYAlignment=Enum.TextYAlignment.Top
+    button(log,"Clear","Clear log",6,214,100,30,callbacks.clearLog)
+    button(log,"Copy","Copy log",112,214,100,30,function()
+        logBox.Text=callbacks.copyLog()
+        logBox:CaptureFocus()
+        logBox.CursorPosition=1
+        logBox.SelectionStart=#logBox.Text+1
+    end)
+    local mini=make("Frame","Mini",gui,12,70,310,34)
+    mini.BackgroundColor3=bg
+    local miniManual=button(mini,"Manual","MANUAL MODE",2,2,125,30,callbacks.extend)
+    miniManual.BackgroundColor3=Color3.fromRGB(130,99,21)
+    button(mini,"Resume","MANUAL / RESUME",130,2,130,30,callbacks.toggleManual)
+    button(mini,"Restore","+",264,2,44,30,callbacks.minimize)
+    if input then
+        connect(input.InputBegan,function(event,processed)
+            if not processed and event.KeyCode==Enum.KeyCode.LeftAlt then callbacks.minimize() end
+        end)
+    end
+    local self={}
+    function self:render(model)
+        root.Visible=not model.minimized
+        mini.Visible=model.minimized
+        settings.Visible=model.page~="Log"
+        log.Visible=model.page=="Log"
+        manual.Text=model.manualText
+        miniManual.Text=model.manualText
+        resume.Text=model.resumeText
+        for key,box in pairs(fields) do
+            if not box:IsFocused() then box.Text=tostring(model.settings[key]) end
+        end
+        autoResume.Text="Auto Resume: "..(model.settings.autoResume and "ON" or "OFF")
+        status.Text=model.status
+        if not logBox:IsFocused() then logBox.Text=model.log end
+        for name,b in pairs(pages) do
+            b.BackgroundColor3=(name==(model.page=="Log" and "LOG" or "SETTINGS")) and accent or panel
+        end
+    end
+    function self:destroy()
+        for _,c in ipairs(connections) do c:Disconnect() end
+        connections={}
+        gui:Destroy()
+    end
+    gui.Parent=parent
+    return self
+end
+return V

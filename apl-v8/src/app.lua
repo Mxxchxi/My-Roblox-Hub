@@ -1,0 +1,128 @@
+local Settings=require("core.settings")
+local Lifecycle=require("core.lifecycle")
+local Scheduler=require("core.scheduler")
+local Manual=require("core.manual")
+local Navigation=require("core.navigation")
+local Log=require("core.log")
+local Graphics=require("core.graphics")
+local A={version="8.0.0-phase1"}
+function A.new(host,userId)
+    assert(host and host.clock and host.wall and host.connectFrame,"host required")
+    local log=Log.new(host.wall,A.version,200)
+    local store=host.store
+    -- Codec belongs to the host. Storage is explicitly supplied and must be development-only.
+    local wrapped
+    if store then
+        wrapped={read=store.read,write=store.write,readLegacy=store.readLegacy,encode=host.encode,decode=host.decode}
+    end
+    local settings=Settings.new(wrapped,userId)
+    local loadResult=settings:load()
+    log:add("Settings","load","info",loadResult)
+    if store and settings.dirty then
+        local ok,err=settings:save()
+        if not ok then log:add("Settings","migration save","failure",err) end
+    end
+    local manual=Manual.new(settings.data.manualMinutes,settings.data.idleSeconds)
+    local nav=Navigation.new()
+    local life=Lifecycle.new(function(err) log:add("Lifecycle","dispose","failure",err) end)
+    local scheduler=Scheduler.new(function(id,err) log:add(id,"task","failure",err) end)
+    local view,graphics
+    local lastRender
+    local self={settings=settings,manual=manual,navigation=nav,log=log}
+    local function save()
+        local ok,err=settings:save()
+        if not ok then log:add("Settings","save","failure",err) end
+        return ok
+    end
+    local function applyGraphics()
+        graphics=Graphics.apply(host,settings.data.graphics,settings.data.fps)
+        log:add("Graphics","apply","info",graphics.graphics.."/"..graphics.fps)
+    end
+    local function model()
+        local phase,left=manual:state(host.clock())
+        local text=phase=="manual" and ("MANUAL "..string.format("%02d:%02d",math.floor(left/60),left%60))
+            or (phase=="auto" and "AUTO MODE" or (phase=="idle" and "IDLE "..left.."s" or "WAITING FOR MENU"))
+        return {settings=settings.data,page=settings.data.page,minimized=settings.data.minimized,
+            manualText=text,resumeText=phase=="auto" and "MANUAL / PAUSE" or "MANUAL / RESUME",
+            status="Graphics: "..(graphics and graphics.graphics or "unsupported").." · FPS: "..(graphics and graphics.fps or "unsupported"),
+            log=settings.data.page=="Log" and log:format() or ""}
+    end
+    local function render()
+        if not view then return end
+        local m=model()
+        local signature=table.concat({m.page,tostring(m.minimized),m.manualText,m.resumeText,m.status,m.log,
+            tostring(m.settings.graphics),tostring(m.settings.fps),tostring(m.settings.manualMinutes),tostring(m.settings.idleSeconds),tostring(m.settings.inventoryMinutes),
+            tostring(m.settings.syncMinutes),tostring(m.settings.autoResume)},"|")
+        if signature~=lastRender then view:render(m); lastRender=signature end
+    end
+    function self:set(k,v)
+        local ok,err=settings:set(k,v)
+        if not ok then log:add("Settings","validation","failure",err); return false end
+        if k=="graphics" or k=="fps" then applyGraphics() end
+        manual.minutes=settings.data.manualMinutes
+        manual.idleSeconds=settings.data.idleSeconds
+        save()
+        render()
+        return true
+    end
+    function self:toggleManual()
+        if manual:state(host.clock())=="manual" then manual:resume()
+        else manual:pause(host.clock()); nav:cancel() end
+        log:add("Manual","toggle","info",manual:state(host.clock()))
+        render()
+    end
+    function self:extend()
+        manual:extend(host.clock()); nav:cancel()
+        log:add("Manual","extend","info")
+        render()
+    end
+    function self:stop()
+        life:stop()
+        lastRender=nil
+        nav:cancel()
+        scheduler:reset()
+    end
+    function self:start()
+        local callbacks={
+            extend=function() self:extend() end,
+            toggleManual=function() self:toggleManual() end,
+            minimize=function() self:set("minimized",not settings.data.minimized) end,
+            page=function(page,id)
+                if id=="SETTINGS" or id=="LOG" then self:set("page",page)
+                else log:add(id,"phase 2+","unavailable","module not implemented"); render() end
+            end,
+            setting=function(k,v) self:set(k,v) end,
+            clearLog=function() log:clear(); render() end,
+            copyLog=function() return log:format() end,
+            autoResume=function() self:set("autoResume",not settings.data.autoResume) end
+        }
+        return life:start(function(scope)
+            if host.createView then
+                view=host.createView(callbacks)
+                scope:own(function() view:destroy(); view=nil end)
+            end
+            applyGraphics()
+            scheduler:add("core.ui",0.25,function(now)
+                local open=nil
+                if host.menuOpen then
+                    local ok,value=pcall(host.menuOpen)
+                    if ok then open=value end
+                end
+                manual:update(now,open)
+                if manual:blocked(now) and nav.lease then nav:cancel() end
+                render()
+            end,true)
+            scope:own(function() scheduler:remove("core.ui") end)
+            local disconnect=host.connectFrame(scope:guard(function()
+                local now=host.clock()
+                scheduler:step(now,manual:blocked(now))
+            end))
+            assert(type(disconnect)=="function","frame disposer required")
+            scope:own(disconnect)
+            log:add("Core","start","success")
+            render()
+        end)
+    end
+    return self
+end
+return A
