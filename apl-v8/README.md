@@ -1,10 +1,10 @@
-# APL V8.0 development — Core and Play
+# APL V8.0 development — Core, Play and Summon
 
-Phase 2 adds Play controllers to the isolated development source. Production entry, Loader, Firebase and Dashboard remain untouched. No Summon, Food, Rewards, Guild or Firebase implementation is included.
+Phase 3 adds the isolated Summon controller to Core and Play. Production entry, Loader, Firebase and Dashboard remain untouched. Food, Rewards, Guild and Firebase implementations remain out of scope.
 
 ## Build and test
 
-From this directory, run `python tools/build.py` and `python tools/test.py`. Python 3 and Lua 5.4 or Linux liblua 5.4 are required. `python tools/metrics.py` reports lexical source metrics. The generated development bundle retains the filename `dist/AnimePixelLegendsCore.dev.lua` and now exports Core and Play. It returns a factory; it does not start automatically.
+From this directory, run `python tools/build.py` and `python tools/test.py`. Python 3 and Lua 5.4 or Linux liblua 5.4 are required. `python tools/metrics.py` reports lexical source metrics. The generated development bundle retains the filename `dist/AnimePixelLegendsCore.dev.lua` and now exports Core, Play and Summon. It returns a factory; it does not start automatically.
 
 ## Integration
 
@@ -26,9 +26,19 @@ Supply `playBridge` only when the game provides an authorized integration. Its f
 
 The central scheduler drives Play at 0.5-second intervals using the existing frame connection. A request holds one navigation lease until verified, stopped or timed out. An unconfirmed main action is not retried on unchanged evidence; use Retry main navigation or change the game state manually. Side entry failures defer five minutes, allowing Main Mode to continue. Boss Rush's normal 65-minute cooldown is recorded only after a matching completion result. No side mode interrupts an active battle.
 
+## Summon bridge
+
+The optional `summonBridge` must be supplied by the game owner, with `approved=true`, synchronous bounded `observe()` and `request(quote)` functions. The flag is an integration attestation, not a discovered game API. Without the capability, Summon is blocked and the user must use the game's own interface. No input injection, guessed endpoints or purchase actions are included.
+
+A fresh observation supplies `ready`, `safeToSummon`, `canSummon`, `stateId`, integer `blueGems`, and `offers[Standard|Limited][1|10|50]`. An offer requires `allowed=true`, `requiresConfirmation=false`, `currency="BlueGems"` and a positive integer `cost`. Missing or unverified values block requests. A game that requires a confirmation must be operated manually.
+
+The request receives `id`, `banner`, `size`, `currency`, `cost` and `stateId`. The game integration must enforce the quoted state, price, currency and idempotency key at its boundary, and return `"requested"` only on submission. A subsequent observation must contain a matching `result` with `id`, `banner`, `size`, `currency`, `status`, `spent` and, for completion, `balanceAfter`. Completion also requires a changed state ID. A rejection requires zero spent. A missing or mismatched result remains pending and is never resubmitted automatically.
+
+Automatic requests additionally require a development-only store implementing atomic `compareAndSwap(key, expectedTextOrNil, newText)` returning true only on success. The journal is read back before submission. Ordinary read/write storage alone is insufficient. The journal survives restarts and prevents duplicate submissions across sessions sharing the store. An unresolved journal cannot be cleared from the UI. The integration owner must reconcile it against authoritative game records. Auto Summon defaults OFF. Auto Resume only arms it on a verified settings load when both options are enabled. The central scheduler drives the controller; no additional frame connection is created.
+
 ## Files
 
-`src/core/` contains shared foundation modules. `src/play/` contains protocol, Raid, Story, Infinity, Boss Rush, World Boss, battle controls and the controller. `src/ui/` contains the dark view. `src/adapters/` contains the explicit host adapter. See [PHASE-2.md](PHASE-2.md) for verification and limitations.
+`src/core/` contains shared foundation modules. `src/play/` contains protocol, Raid, Story, Infinity, Boss Rush, World Boss, battle controls and the controller. `src/ui/` contains the dark view. `src/adapters/` contains the explicit host adapter. See [PHASE-2.md](PHASE-2.md) and [PHASE-3.md](PHASE-3.md) for verification and limitations.
 
 ## Runtime validation
 

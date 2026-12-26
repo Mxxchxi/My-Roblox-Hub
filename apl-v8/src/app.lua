@@ -6,7 +6,8 @@ local Navigation=require("core.navigation")
 local Log=require("core.log")
 local Graphics=require("core.graphics")
 local Play=require("play.controller")
-local A={version="8.0.0-phase2"}
+local Summon=require("summon.controller")
+local A={version="8.0.0-phase3"}
 function A.new(host,userId)
     assert(host and host.clock and host.wall and host.connectFrame,"host required")
     local log=Log.new(host.wall,A.version,200)
@@ -23,6 +24,7 @@ function A.new(host,userId)
         local ok,err=settings:save()
         if not ok then log:add("Settings","migration save","failure",err) end
     end
+    local settingsVerified=loadResult=="loaded" or (settings.dirty==false and not settings.writeBlocked and store~=nil)
     local manual=Manual.new(settings.data.manualMinutes,settings.data.idleSeconds)
     local nav=Navigation.new()
     local life=Lifecycle.new(function(err) log:add("Lifecycle","dispose","failure",err) end)
@@ -32,6 +34,7 @@ function A.new(host,userId)
     local self={settings=settings,manual=manual,navigation=nav,log=log}
     local function save()
         local ok,err=settings:save()
+        settingsVerified=ok==true
         if not ok then log:add("Settings","save","failure",err) end
         return ok
     end
@@ -40,6 +43,8 @@ function A.new(host,userId)
         if ok then save() end
     end,log)
     self.play=play
+    local summon=Summon.new(host,nav,function() return settings.data end,userId,log)
+    self.summon=summon
     local function applyGraphics()
         graphics=Graphics.apply(host,settings.data.graphics,settings.data.fps)
         log:add("Graphics","apply","info",graphics.graphics.."/"..graphics.fps)
@@ -49,7 +54,7 @@ function A.new(host,userId)
         local text=phase=="manual" and ("MANUAL "..string.format("%02d:%02d",math.floor(left/60),left%60))
             or (phase=="auto" and "AUTO MODE" or (phase=="idle" and "IDLE "..left.."s" or "WAITING FOR MENU"))
         return {settings=settings.data,page=settings.data.page,minimized=settings.data.minimized,
-            play=play:model(host.clock()),
+            play=play:model(host.clock()),summon=summon:model(),
             manualText=text,resumeText=phase=="auto" and "MANUAL / PAUSE" or "MANUAL / RESUME",
             status="Graphics: "..(graphics and graphics.graphics or "unsupported").." · FPS: "..(graphics and graphics.fps or "unsupported"),
             log=settings.data.page=="Log" and log:format() or ""}
@@ -60,6 +65,8 @@ function A.new(host,userId)
         local signature=table.concat({m.page,tostring(m.minimized),m.manualText,m.resumeText,m.status,m.log,
             tostring(m.settings.graphics),tostring(m.settings.fps),tostring(m.settings.manualMinutes),tostring(m.settings.idleSeconds),tostring(m.settings.inventoryMinutes),
             tostring(m.settings.syncMinutes),tostring(m.settings.autoResume),
+            tostring(m.settings.banner),tostring(m.settings.summonSize),tostring(m.settings.summonEnabled),
+            m.summon.status,m.summon.reason,tostring(m.summon.armed),
             m.page=="Play" and m.play.battle or "",m.page=="Play" and m.play.task or "",
             m.page=="Play" and m.play.status or "",m.page=="Play" and m.play.reason or "",
             m.page=="Play" and tostring(m.play.rushCooldown) or "",m.page=="Play" and tostring(m.play.rushRetry) or "",
@@ -74,18 +81,21 @@ function A.new(host,userId)
         if k=="graphics" or k=="fps" then applyGraphics() end
         manual.minutes=settings.data.manualMinutes
         manual.idleSeconds=settings.data.idleSeconds
-        save()
+        local saved=save()
+        if k=="summonEnabled" then
+            if v and saved then summon:arm() else summon:stop() end
+        end
         render()
         return true
     end
     function self:toggleManual()
         if manual:state(host.clock())=="manual" then manual:resume()
-        else manual:pause(host.clock()); play:pause(); nav:cancel() end
+        else manual:pause(host.clock()); play:pause(); summon:pause(); nav:cancel() end
         log:add("Manual","toggle","info",manual:state(host.clock()))
         render()
     end
     function self:extend()
-        manual:extend(host.clock()); play:pause(); nav:cancel()
+        manual:extend(host.clock()); play:pause(); summon:pause(); nav:cancel()
         log:add("Manual","extend","info")
         render()
     end
@@ -102,12 +112,21 @@ function A.new(host,userId)
             toggleManual=function() self:toggleManual() end,
             minimize=function() self:set("minimized",not settings.data.minimized) end,
             page=function(page,id)
-                if id=="SETTINGS" or id=="LOG" or id=="PLAY" then self:set("page",page)
+                if id=="SETTINGS" or id=="LOG" or id=="PLAY" or id=="SUMMON" then self:set("page",page)
                 else log:add(id,"phase 2+","unavailable","module not implemented"); render() end
             end,
             setting=function(k,v) self:set(k,v) end,
             clearLog=function() log:clear(); render() end,
             copyLog=function() return log:format() end,
+            armSummon=function()
+                if settings.data.summonEnabled and save() then summon:arm() end
+                render()
+            end,
+            ackSummon=function()
+                local ok,err=summon:acknowledgeFailure()
+                if not ok then log:add("Summon","acknowledge","failure",err) end
+                render()
+            end,
             retryPlay=function() play:retry(); render() end,
             getSetting=function(k) return settings.data[k] end,
             autoResume=function() self:set("autoResume",not settings.data.autoResume) end
@@ -135,6 +154,12 @@ function A.new(host,userId)
                 render()
             end,true)
             scope:own(function() scheduler:remove("play"); play:stop() end)
+            summon:begin(settingsVerified and not settings.dirty and not settings.writeBlocked)
+            scheduler:add("summon",1,function(now)
+                summon:step(now,manual:blocked(now))
+                render()
+            end,true)
+            scope:own(function() scheduler:remove("summon"); summon:stop() end)
             local disconnect=host.connectFrame(scope:guard(function()
                 local now=host.clock()
                 scheduler:step(now,manual:blocked(now))

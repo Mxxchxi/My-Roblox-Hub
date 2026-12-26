@@ -2,6 +2,7 @@
 local factories={}
 factories["adapters.roblox"]=function(require)
 local View=require("ui.roblox_view")
+local SummonAdapter=require("adapters.summon")
 local R={}
 -- Explicit integration only. No executor globals, game input injection or network access.
 function R.new(options)
@@ -10,7 +11,7 @@ function R.new(options)
     local input=game:GetService("UserInputService")
     local http=game:GetService("HttpService")
     local gui=game:GetService("GuiService")
-    local host={clock=os.clock,wall=os.time,store=options.store,play=options.playBridge}
+    local host={clock=os.clock,wall=os.time,store=options.store,play=options.playBridge,summon=SummonAdapter.bind(options.summonBridge)}
     host.connectFrame=function(fn)
         local c=run.Heartbeat:Connect(fn)
         return function() c:Disconnect() end
@@ -37,6 +38,19 @@ end
 return R
 
 end
+factories["adapters.summon"]=function(require)
+-- Only a game-owner supplied integration can provide this capability.
+-- Its request function must enforce the quoted state, currency, price and
+-- idempotency key at the game boundary. It must never purchase currency.
+local A={}
+function A.bind(bridge)
+    if type(bridge)~="table" or bridge.approved~=true
+        or type(bridge.observe)~="function" or type(bridge.request)~="function" then return nil end
+    return {observe=bridge.observe,request=bridge.request}
+end
+return A
+
+end
 factories["app"]=function(require)
 local Settings=require("core.settings")
 local Lifecycle=require("core.lifecycle")
@@ -46,7 +60,8 @@ local Navigation=require("core.navigation")
 local Log=require("core.log")
 local Graphics=require("core.graphics")
 local Play=require("play.controller")
-local A={version="8.0.0-phase2"}
+local Summon=require("summon.controller")
+local A={version="8.0.0-phase3"}
 function A.new(host,userId)
     assert(host and host.clock and host.wall and host.connectFrame,"host required")
     local log=Log.new(host.wall,A.version,200)
@@ -63,6 +78,7 @@ function A.new(host,userId)
         local ok,err=settings:save()
         if not ok then log:add("Settings","migration save","failure",err) end
     end
+    local settingsVerified=loadResult=="loaded" or (settings.dirty==false and not settings.writeBlocked and store~=nil)
     local manual=Manual.new(settings.data.manualMinutes,settings.data.idleSeconds)
     local nav=Navigation.new()
     local life=Lifecycle.new(function(err) log:add("Lifecycle","dispose","failure",err) end)
@@ -72,6 +88,7 @@ function A.new(host,userId)
     local self={settings=settings,manual=manual,navigation=nav,log=log}
     local function save()
         local ok,err=settings:save()
+        settingsVerified=ok==true
         if not ok then log:add("Settings","save","failure",err) end
         return ok
     end
@@ -80,6 +97,8 @@ function A.new(host,userId)
         if ok then save() end
     end,log)
     self.play=play
+    local summon=Summon.new(host,nav,function() return settings.data end,userId,log)
+    self.summon=summon
     local function applyGraphics()
         graphics=Graphics.apply(host,settings.data.graphics,settings.data.fps)
         log:add("Graphics","apply","info",graphics.graphics.."/"..graphics.fps)
@@ -89,7 +108,7 @@ function A.new(host,userId)
         local text=phase=="manual" and ("MANUAL "..string.format("%02d:%02d",math.floor(left/60),left%60))
             or (phase=="auto" and "AUTO MODE" or (phase=="idle" and "IDLE "..left.."s" or "WAITING FOR MENU"))
         return {settings=settings.data,page=settings.data.page,minimized=settings.data.minimized,
-            play=play:model(host.clock()),
+            play=play:model(host.clock()),summon=summon:model(),
             manualText=text,resumeText=phase=="auto" and "MANUAL / PAUSE" or "MANUAL / RESUME",
             status="Graphics: "..(graphics and graphics.graphics or "unsupported").." · FPS: "..(graphics and graphics.fps or "unsupported"),
             log=settings.data.page=="Log" and log:format() or ""}
@@ -100,6 +119,8 @@ function A.new(host,userId)
         local signature=table.concat({m.page,tostring(m.minimized),m.manualText,m.resumeText,m.status,m.log,
             tostring(m.settings.graphics),tostring(m.settings.fps),tostring(m.settings.manualMinutes),tostring(m.settings.idleSeconds),tostring(m.settings.inventoryMinutes),
             tostring(m.settings.syncMinutes),tostring(m.settings.autoResume),
+            tostring(m.settings.banner),tostring(m.settings.summonSize),tostring(m.settings.summonEnabled),
+            m.summon.status,m.summon.reason,tostring(m.summon.armed),
             m.page=="Play" and m.play.battle or "",m.page=="Play" and m.play.task or "",
             m.page=="Play" and m.play.status or "",m.page=="Play" and m.play.reason or "",
             m.page=="Play" and tostring(m.play.rushCooldown) or "",m.page=="Play" and tostring(m.play.rushRetry) or "",
@@ -114,18 +135,21 @@ function A.new(host,userId)
         if k=="graphics" or k=="fps" then applyGraphics() end
         manual.minutes=settings.data.manualMinutes
         manual.idleSeconds=settings.data.idleSeconds
-        save()
+        local saved=save()
+        if k=="summonEnabled" then
+            if v and saved then summon:arm() else summon:stop() end
+        end
         render()
         return true
     end
     function self:toggleManual()
         if manual:state(host.clock())=="manual" then manual:resume()
-        else manual:pause(host.clock()); play:pause(); nav:cancel() end
+        else manual:pause(host.clock()); play:pause(); summon:pause(); nav:cancel() end
         log:add("Manual","toggle","info",manual:state(host.clock()))
         render()
     end
     function self:extend()
-        manual:extend(host.clock()); play:pause(); nav:cancel()
+        manual:extend(host.clock()); play:pause(); summon:pause(); nav:cancel()
         log:add("Manual","extend","info")
         render()
     end
@@ -142,12 +166,21 @@ function A.new(host,userId)
             toggleManual=function() self:toggleManual() end,
             minimize=function() self:set("minimized",not settings.data.minimized) end,
             page=function(page,id)
-                if id=="SETTINGS" or id=="LOG" or id=="PLAY" then self:set("page",page)
+                if id=="SETTINGS" or id=="LOG" or id=="PLAY" or id=="SUMMON" then self:set("page",page)
                 else log:add(id,"phase 2+","unavailable","module not implemented"); render() end
             end,
             setting=function(k,v) self:set(k,v) end,
             clearLog=function() log:clear(); render() end,
             copyLog=function() return log:format() end,
+            armSummon=function()
+                if settings.data.summonEnabled and save() then summon:arm() end
+                render()
+            end,
+            ackSummon=function()
+                local ok,err=summon:acknowledgeFailure()
+                if not ok then log:add("Summon","acknowledge","failure",err) end
+                render()
+            end,
             retryPlay=function() play:retry(); render() end,
             getSetting=function(k) return settings.data[k] end,
             autoResume=function() self:set("autoResume",not settings.data.autoResume) end
@@ -175,6 +208,12 @@ function A.new(host,userId)
                 render()
             end,true)
             scope:own(function() scheduler:remove("play"); play:stop() end)
+            summon:begin(settingsVerified and not settings.dirty and not settings.writeBlocked)
+            scheduler:add("summon",1,function(now)
+                summon:step(now,manual:blocked(now))
+                render()
+            end,true)
+            scope:own(function() scheduler:remove("summon"); summon:stop() end)
             local disconnect=host.connectFrame(scope:guard(function()
                 local now=host.clock()
                 scheduler:step(now,manual:blocked(now))
@@ -206,7 +245,7 @@ C.defaults = {
     schema=2, graphics=1, fps=30, speed=2, main="OFF",
     boss="Arsenal Horror", difficulty="KEEP", storyWorld=1, storyStage="",
     bossRush=true, rushMinutes=65, rushRetryMinutes=5, worldBoss=true,
-    banner="Standard", summonSize=10, autoResume=false,
+    banner="Standard", summonSize=10, summonEnabled=false, autoResume=false,
     rewards=true, vip=true, craft=true, eat=true, food="TAIYAKI",
     foodLimit=0, foodAmount=5, foodMinutes=290, guildQuests=true,
     guildBoard=true, pixelmasClaim=true, inventoryMinutes=15, syncMinutes=15,
@@ -222,7 +261,7 @@ local enums = {
     food={TAIYAKI=true,ONIGIRI=true,DANGO=true,RAMEN=true,["MEAT ON BONE"]=true,
         ["DELUXE SUSHI"]=true,["FIRE CURRY"]=true,["CELESTIAL SHAVED ICE"]=true,
         ["DRAGON BUN"]=true,["COSMIC PARFAIT"]=true},
-    page={Play=true,Settings=true,Log=true}
+    page={Play=true,Summon=true,Settings=true,Log=true}
 }
 local ranges = {
     graphics={1,10},fps={1,2147483647},speed={2,3},storyWorld={1,2},
@@ -970,6 +1009,215 @@ end
 return W
 
 end
+factories["summon.controller"]=function(require)
+local P=require("summon.protocol")
+local Journal=require("summon.journal")
+local S={}
+local LEASE_SECONDS=12
+function S.new(host,nav,getConfig,userId,log)
+    local journal=Journal.new(host.store,host.encode,host.decode,userId)
+    local self={armed=false,status="Blocked",reason="Not armed",lease=nil,leaseUntil=0,reconcile=false}
+    local function status(state,reason)
+        if self.status~=state or self.reason~=reason then
+            self.status,self.reason=state,reason
+            log:add("Summon",state,state=="Confirmed" and "success" or "info",reason)
+        end
+    end
+    local function release()
+        if self.lease then nav:release(self.lease); self.lease=nil end
+    end
+    local function observe()
+        if not host.summon or type(host.summon.observe)~="function" then return nil end
+        local ok,s=pcall(host.summon.observe)
+        if ok and type(s)=="table" then return s end
+    end
+    function self:model()
+        return {status=self.status,reason=self.reason,armed=self.armed}
+    end
+    function self:begin(loaded)
+        local r,_,err=journal:load()
+        self.reconcile=r and r.status=="pending" or false
+        self.armed=loaded==true and getConfig().autoResume==true and getConfig().summonEnabled==true
+        if r and r.status=="failed" then
+            self.armed=false
+            status("Failed","Game rejected summon; acknowledge before retry")
+        elseif not r then
+            self.armed=false
+            status("Blocked",err or "Journal unavailable")
+        else
+            status("Blocked",self.reconcile and "Pending result unconfirmed; no further summons"
+                or (self.armed and "Awaiting verified game state" or "Not armed"))
+        end
+    end
+    function self:arm()
+        local r,_,err=journal:load()
+        if not r then self.armed=false; status("Blocked",err or "Journal unavailable"); return false end
+        self.reconcile=r.status=="pending"
+        if r.status=="failed" then
+            self.armed=false; status("Failed","Game rejected summon; acknowledge before retry"); return false
+        end
+        self.armed=getConfig().summonEnabled==true
+        status("Blocked",self.reconcile and "Pending result unconfirmed; no further summons"
+            or (self.armed and "Awaiting verified game state" or "Not armed"))
+        return self.armed
+    end
+    function self:pause() release() end
+    function self:stop()
+        release(); self.armed=false
+        if not self.reconcile then status("Blocked","Not armed") end
+    end
+    -- Only a verified rejection may be acknowledged. Pending requests cannot be cleared here.
+    function self:acknowledgeFailure()
+        local r,raw,err=journal:load()
+        if not r then return false,err end
+        if r.status~="failed" then return false,"No verified failure to acknowledge" end
+        local ok,why=journal:replace(raw,{schema=1,sequence=r.sequence,status="idle"})
+        if ok then
+            self.reconcile=false; self.armed=false
+            status("Blocked","Failure acknowledged; arm again")
+        end
+        return ok,why
+    end
+    function self:step(now,paused)
+        if paused then release(); return end
+        if self.lease and now>=self.leaseUntil then release() end
+        if not self.armed and not self.reconcile then return end
+        local r,raw,err=journal:load()
+        if not r then release(); self.armed=false; status("Blocked",err or "Journal unavailable"); return end
+        self.reconcile=r.status=="pending"
+        if self.reconcile then
+            local result,balance=P.receipt(observe(),r)
+            if not result then status("Blocked","Pending result unconfirmed; no further summons"); return end
+            local nextRecord={}
+            for k,v in pairs(r) do nextRecord[k]=v end
+            nextRecord.status=result
+            if result=="completed" then nextRecord.balanceAfter=balance end
+            local ok,why=journal:replace(raw,nextRecord)
+            release()
+            if not ok then status("Blocked",why); return end
+            self.reconcile=false
+            if result=="failed" then
+                self.armed=false
+                status("Failed","Game rejected summon; acknowledge before retry")
+            else status("Confirmed","Matching game receipt verified") end
+            return
+        end
+        if r.status=="failed" then
+            release(); self.armed=false
+            status("Failed","Game rejected summon; acknowledge before retry"); return
+        end
+        local c=getConfig()
+        if not c.summonEnabled or not self.armed then release(); status("Blocked","Not armed"); return end
+        if not host.summon or type(host.summon.request)~="function" then
+            status("Blocked","Manual confirmation required: no approved summon API"); return
+        end
+        local s=observe()
+        local cost,why=P.quote(s,c.banner,c.summonSize)
+        if not cost then status("Blocked",why); return end
+        if r.status=="completed" and s.stateId==r.beforeState then
+            status("Blocked","Waiting for fresh game state"); return
+        end
+        local lease=nav:acquire("Summon","summon receipt")
+        if not lease then status("Blocked","Navigation owned by another module"); return end
+        local seq=r.sequence+1
+        if seq>2147483647 then nav:release(lease); status("Blocked","Journal sequence exhausted"); return end
+        local pending={schema=1,sequence=seq,status="pending",id=userId..":"..tostring(seq),
+            beforeState=s.stateId,banner=c.banner,size=c.summonSize,cost=cost}
+        local ok,whyWrite=journal:replace(raw,pending)
+        if not ok then nav:release(lease); status("Blocked",whyWrite); return end
+        self.reconcile=true
+        self.lease,self.leaseUntil=lease,now+LEASE_SECONDS
+        local sent,result=pcall(host.summon.request,{id=pending.id,banner=pending.banner,size=pending.size,
+            currency="BlueGems",cost=pending.cost,stateId=pending.beforeState})
+        if not sent or result~="requested" then
+            release()
+            status("Blocked","Submission unconfirmed; journal retained")
+        else status("Requested","Awaiting matching game receipt") end
+    end
+    return self
+end
+return S
+
+end
+factories["summon.journal"]=function(require)
+-- A development-only, per-account transaction journal. Atomic compare-and-swap
+-- is required for automatic requests across concurrent sessions.
+local J={}
+local function text(v) return type(v)=="string" and #v>0 and #v<=120 end
+local function number(v) return type(v)=="number" and v>=0 and v==math.floor(v) and v<=2147483647 end
+local function valid(r)
+    if type(r)~="table" or r.schema~=1 or not number(r.sequence) then return false end
+    if r.status=="idle" then return true end
+    if r.status~="pending" and r.status~="completed" and r.status~="failed" then return false end
+    return text(r.id) and text(r.beforeState) and (r.banner=="Standard" or r.banner=="Limited")
+        and (r.size==1 or r.size==10 or r.size==50) and number(r.cost) and r.cost>0
+        and (r.status~="completed" or number(r.balanceAfter))
+end
+function J.new(store,encode,decode,userId)
+    local self={key="APL_v8_dev_"..userId.."_summon_journal_v1"}
+    local function call(fn,...)
+        if type(fn)~="function" then return nil,"storage capability unavailable" end
+        local ok,a,b=pcall(fn,...)
+        if not ok then return nil,"storage operation failed" end
+        return a,b
+    end
+    function self:load()
+        local raw,err=call(store and store.read,self.key)
+        if err then return nil,nil,err end
+        if raw==nil then return {schema=1,sequence=0,status="idle"},nil end
+        if type(raw)~="string" then return nil,nil,"invalid journal" end
+        local r=call(decode,raw)
+        if not valid(r) then return nil,nil,"invalid or unsupported journal" end
+        return r,raw
+    end
+    function self:replace(oldRaw,nextRecord)
+        if not valid(nextRecord) then return false,"invalid journal record" end
+        if not store or type(store.compareAndSwap)~="function" then return false,"atomic journal unavailable" end
+        local raw=call(encode,nextRecord)
+        if type(raw)~="string" then return false,"journal encoding failed" end
+        local ok=call(store.compareAndSwap,self.key,oldRaw,raw)
+        if ok~=true then return false,"journal conflict or write failed" end
+        local check=call(store.read,self.key)
+        if check~=raw then return false,"journal readback failed" end
+        return true,raw
+    end
+    return self
+end
+return J
+
+end
+factories["summon.protocol"]=function(require)
+local P={}
+local function whole(v) return type(v)=="number" and v>=0 and v==math.floor(v) and v<=2147483647 end
+function P.text(v) return type(v)=="string" and #v>0 and #v<=120 end
+function P.whole(v) return whole(v) end
+function P.quote(s,banner,size)
+    if type(s)~="table" or s.ready~=true or s.safeToSummon~=true or s.canSummon~=true then
+        return nil,"Game readiness unverified"
+    end
+    if not P.text(s.stateId) or not whole(s.blueGems) then return nil,"Balance or state unverified" end
+    local offer=type(s.offers)=="table" and type(s.offers[banner])=="table" and s.offers[banner][size]
+    if type(offer)~="table" or offer.allowed~=true or offer.requiresConfirmation~=false then
+        return nil,"Selected summon requires confirmation or is unavailable"
+    end
+    if offer.currency~="BlueGems" or not whole(offer.cost) or offer.cost<=0 then
+        return nil,"Blue Gems price unverified"
+    end
+    if s.blueGems<offer.cost then return nil,"Insufficient Blue Gems" end
+    return offer.cost
+end
+function P.receipt(s,r)
+    local x=type(s)=="table" and s.result
+    if type(x)~="table" or x.id~=r.id or x.banner~=r.banner or x.size~=r.size or x.currency~="BlueGems" then return nil end
+    if x.status=="completed" and x.spent==r.cost and whole(x.balanceAfter) and P.text(s.stateId) and s.stateId~=r.beforeState then
+        return "completed",x.balanceAfter
+    end
+    if x.status=="rejected" and x.spent==0 then return "failed" end
+    return nil
+end
+return P
+
+end
 factories["ui.roblox_view"]=function(require)
 local V={}
 function V.new(parent,callbacks,input)
@@ -1019,7 +1267,7 @@ function V.new(parent,callbacks,input)
     local pages={}
     for i,name in ipairs({"PLAY","SUMMON","REWARDS","FOOD","GUILD","EVENTS","SETTINGS","LOG"}) do
         local id=name
-        pages[id]=button(side,id,id,2,2+(i-1)*31,98,28,function() callbacks.page(id=="LOG" and "Log" or (id=="PLAY" and "Play" or "Settings"),id) end)
+        pages[id]=button(side,id,id,2,2+(i-1)*31,98,28,function() callbacks.page(id=="LOG" and "Log" or (id=="PLAY" and "Play" or (id=="SUMMON" and "Summon" or "Settings")),id) end)
     end
     local body=make("Frame","Content",root,116,70,356,252)
     local settings=make("ScrollingFrame","Settings",body,0,0,356,252)
@@ -1054,6 +1302,28 @@ function V.new(parent,callbacks,input)
     local playStatus=make("TextLabel","PlayStatus",play,8,360,340,132)
     playStatus.TextWrapped=true
     playStatus.TextYAlignment=Enum.TextYAlignment.Top
+    local summon=make("ScrollingFrame","Summon",body,0,0,356,252)
+    summon.CanvasSize=UDim2.fromOffset(0,244)
+    summon.ScrollBarThickness=5
+    local summonHeading=make("TextLabel","Heading",summon,8,4,340,26)
+    summonHeading.Text="SUMMON · Blue Gems"
+    local summonButtons={}
+    local function summonCycle(key,values,label,y)
+        summonButtons[key]=button(summon,key,label,8,y,340,32,function()
+            local current=callbacks.getSetting(key)
+            local nextValue=values[1]
+            for i,v in ipairs(values) do if current==v then nextValue=values[i%#values+1]; break end end
+            callbacks.setting(key,nextValue)
+        end)
+    end
+    summonCycle("banner",{"Standard","Limited"},"Banner",36)
+    summonCycle("summonSize",{1,10,50},"Count",72)
+    summonCycle("summonEnabled",{false,true},"Auto Summon",108)
+    button(summon,"Arm","Arm this session",8,144,166,30,callbacks.armSummon)
+    button(summon,"Acknowledge","Acknowledge failure",180,144,168,30,callbacks.ackSummon)
+    local summonStatus=make("TextLabel","Status",summon,8,180,340,60)
+    summonStatus.TextWrapped=true
+    summonStatus.TextYAlignment=Enum.TextYAlignment.Top
     local log=make("Frame","Log",body,0,0,356,252)
     local heading=make("TextLabel","Heading",settings,8,4,340,24)
     heading.Text="Settings · Core Foundation"
@@ -1105,6 +1375,11 @@ function V.new(parent,callbacks,input)
         mini.Visible=model.minimized
         settings.Visible=model.page=="Settings"
         play.Visible=model.page=="Play"
+        summon.Visible=model.page=="Summon"
+        summonButtons.banner.Text="Banner: "..model.settings.banner
+        summonButtons.summonSize.Text="Count: x"..model.settings.summonSize
+        summonButtons.summonEnabled.Text="Auto Summon: "..(model.settings.summonEnabled and "ON" or "OFF")
+        summonStatus.Text=model.summon.status.." · "..(model.summon.armed and "Armed" or "Disarmed").."\n"..model.summon.reason
         for key,item in pairs(controls) do
             local value=model.settings[key]
             item.button.Text=item.label..": "..(type(value)=="boolean" and (value and "ON" or "OFF") or tostring(value))
@@ -1123,7 +1398,7 @@ function V.new(parent,callbacks,input)
         status.Text=model.status
         if not logBox:IsFocused() then logBox.Text=model.log end
         for name,b in pairs(pages) do
-            b.BackgroundColor3=(name==(model.page=="Log" and "LOG" or (model.page=="Play" and "PLAY" or "SETTINGS"))) and accent or panel
+            b.BackgroundColor3=(name==(model.page=="Log" and "LOG" or (model.page=="Play" and "PLAY" or (model.page=="Summon" and "SUMMON" or "SETTINGS")))) and accent or panel
         end
     end
     function self:destroy()

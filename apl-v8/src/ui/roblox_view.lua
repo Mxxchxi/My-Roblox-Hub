@@ -46,7 +46,7 @@ function V.new(parent,callbacks,input)
     local pages={}
     for i,name in ipairs({"PLAY","SUMMON","REWARDS","FOOD","GUILD","EVENTS","SETTINGS","LOG"}) do
         local id=name
-        pages[id]=button(side,id,id,2,2+(i-1)*31,98,28,function() callbacks.page(id=="LOG" and "Log" or (id=="PLAY" and "Play" or "Settings"),id) end)
+        pages[id]=button(side,id,id,2,2+(i-1)*31,98,28,function() callbacks.page(id=="LOG" and "Log" or (id=="PLAY" and "Play" or (id=="SUMMON" and "Summon" or "Settings")),id) end)
     end
     local body=make("Frame","Content",root,116,70,356,252)
     local settings=make("ScrollingFrame","Settings",body,0,0,356,252)
@@ -81,6 +81,28 @@ function V.new(parent,callbacks,input)
     local playStatus=make("TextLabel","PlayStatus",play,8,360,340,132)
     playStatus.TextWrapped=true
     playStatus.TextYAlignment=Enum.TextYAlignment.Top
+    local summon=make("ScrollingFrame","Summon",body,0,0,356,252)
+    summon.CanvasSize=UDim2.fromOffset(0,244)
+    summon.ScrollBarThickness=5
+    local summonHeading=make("TextLabel","Heading",summon,8,4,340,26)
+    summonHeading.Text="SUMMON · Blue Gems"
+    local summonButtons={}
+    local function summonCycle(key,values,label,y)
+        summonButtons[key]=button(summon,key,label,8,y,340,32,function()
+            local current=callbacks.getSetting(key)
+            local nextValue=values[1]
+            for i,v in ipairs(values) do if current==v then nextValue=values[i%#values+1]; break end end
+            callbacks.setting(key,nextValue)
+        end)
+    end
+    summonCycle("banner",{"Standard","Limited"},"Banner",36)
+    summonCycle("summonSize",{1,10,50},"Count",72)
+    summonCycle("summonEnabled",{false,true},"Auto Summon",108)
+    button(summon,"Arm","Arm this session",8,144,166,30,callbacks.armSummon)
+    button(summon,"Acknowledge","Acknowledge failure",180,144,168,30,callbacks.ackSummon)
+    local summonStatus=make("TextLabel","Status",summon,8,180,340,60)
+    summonStatus.TextWrapped=true
+    summonStatus.TextYAlignment=Enum.TextYAlignment.Top
     local log=make("Frame","Log",body,0,0,356,252)
     local heading=make("TextLabel","Heading",settings,8,4,340,24)
     heading.Text="Settings · Core Foundation"
@@ -132,6 +154,11 @@ function V.new(parent,callbacks,input)
         mini.Visible=model.minimized
         settings.Visible=model.page=="Settings"
         play.Visible=model.page=="Play"
+        summon.Visible=model.page=="Summon"
+        summonButtons.banner.Text="Banner: "..model.settings.banner
+        summonButtons.summonSize.Text="Count: x"..model.settings.summonSize
+        summonButtons.summonEnabled.Text="Auto Summon: "..(model.settings.summonEnabled and "ON" or "OFF")
+        summonStatus.Text=model.summon.status.." · "..(model.summon.armed and "Armed" or "Disarmed").."\n"..model.summon.reason
         for key,item in pairs(controls) do
             local value=model.settings[key]
             item.button.Text=item.label..": "..(type(value)=="boolean" and (value and "ON" or "OFF") or tostring(value))
@@ -150,7 +177,7 @@ function V.new(parent,callbacks,input)
         status.Text=model.status
         if not logBox:IsFocused() then logBox.Text=model.log end
         for name,b in pairs(pages) do
-            b.BackgroundColor3=(name==(model.page=="Log" and "LOG" or (model.page=="Play" and "PLAY" or "SETTINGS"))) and accent or panel
+            b.BackgroundColor3=(name==(model.page=="Log" and "LOG" or (model.page=="Play" and "PLAY" or (model.page=="Summon" and "SUMMON" or "SETTINGS")))) and accent or panel
         end
     end
     function self:destroy()

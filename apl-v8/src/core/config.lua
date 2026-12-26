@@ -13,7 +13,7 @@ C.defaults = {
     schema=2, graphics=1, fps=30, speed=2, main="OFF",
     boss="Arsenal Horror", difficulty="KEEP", storyWorld=1, storyStage="",
     bossRush=true, rushMinutes=65, rushRetryMinutes=5, worldBoss=true,
-    banner="Standard", summonSize=10, autoResume=false,
+    banner="Standard", summonSize=10, summonEnabled=false, autoResume=false,
     rewards=true, vip=true, craft=true, eat=true, food="TAIYAKI",
     foodLimit=0, foodAmount=5, foodMinutes=290, guildQuests=true,
     guildBoard=true, pixelmasClaim=true, inventoryMinutes=15, syncMinutes=15,
@@ -29,7 +29,7 @@ local enums = {
     food={TAIYAKI=true,ONIGIRI=true,DANGO=true,RAMEN=true,["MEAT ON BONE"]=true,
         ["DELUXE SUSHI"]=true,["FIRE CURRY"]=true,["CELESTIAL SHAVED ICE"]=true,
         ["DRAGON BUN"]=true,["COSMIC PARFAIT"]=true},
-    page={Play=true,Settings=true,Log=true}
+    page={Play=true,Summon=true,Settings=true,Log=true}
 }
 local ranges = {
     graphics={1,10},fps={1,2147483647},speed={2,3},storyWorld={1,2},
