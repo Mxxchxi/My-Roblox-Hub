@@ -5,7 +5,7 @@ function A.bind(t)
     local url
     if t.mode=="mock" then url="mock://apl"
     elseif t.mode=="emulator" then
-        if type(t.url)~="string" or type(t.namespace)~="string" or not t.namespace:match("^[a-z0-9%-]+$") then return nil end
+        if type(t.url)~="string" or type(t.namespace)~="string" or not t.namespace:match("^demo%-[a-z0-9%-]+$") then return nil end
         local port=t.url:match("^http://127%.0%.0%.1:(%d+)$") or t.url:match("^http://localhost:(%d+)$")
         if not port or tonumber(port)<1 or tonumber(port)>65535 or type(t.token)~="function" then return nil end
         url=t.url.."/apl.json?ns="..t.namespace

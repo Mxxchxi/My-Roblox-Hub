@@ -3,6 +3,7 @@ local Inventory=require("data.inventory")
 local Gear=require("data.gear")
 local Payload=require("data.payload")
 local Store=require("data.store")
+local History=require("data.gear_history")
 local C={}
 local function copy(t)
     local out={}
@@ -62,6 +63,7 @@ function C.new(host,getConfig,userId,log)
         if gear then
             self.lastDiff=S.diff(state.gear and state.gear.rows,gear.rows)
             state.gear=gear; state.gearDirty=true; state.gearGen=state.generation
+            state.gearHistory=History.append(state.gearHistory,gear,wall,bridge.account,userId,host.encode)
             state.lastSuccessfulGearScan=wall; state.gearError=nil
         else state.gearError=ge end
         if save(state) then
@@ -90,7 +92,7 @@ function C.new(host,getConfig,userId,log)
         if not body then report("Blocked",err); return end
         local n=copy(s)
         n.pending={createdAt=wall,invGen=inv and s.invGen or nil,gearGen=gear and s.gearGen or nil,
-            inventory=inv and s.inventory or nil,gear=gear and s.gear or nil,
+            inventory=inv and s.inventory or nil,gear=gear and s.gear or nil,gearHistory=gear and s.gearHistory or nil,
             attempts=0,retryAt=wall,blocked=false}
         if save(n) then report("Pending","Verified snapshot queued") end
     end

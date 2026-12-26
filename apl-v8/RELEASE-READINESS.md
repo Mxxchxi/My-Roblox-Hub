@@ -1,5 +1,18 @@
 # Release readiness — APL V8
 
+**Phase 6.1 decision: DEVELOPMENT ONLY — no RC or production promotion.**
+
+Version 8.0.0-phase6.1-dev, branch apl-v8-rebuild. Baseline 641c24b2b9c0b852c6385815c62029a94a1e9b3b.
+
+- Main Mode: development projection and V7 worker response mapping tested with synthetic data. Production worker still lacks mode projection and sidecar filtering. Production integration is blocked pending separate approval.
+- Gear rate: five-hour observed increases and coverage checks implemented in development. Confirmed drop attribution remains unavailable without authoritative drop events. Partial or stale coverage is displayed explicitly.
+- Tests: 141 Lua regression/integration checks and 9 existing worker tests passed. Previous phase reported 7 emulator cases, giving the historical 157. Phase 6.1 adds 16 Lua checks and 9 projection tests passed. Emulator startup was blocked by automatic approval review due to a possible public Firebase connection; the 2 new emulator tests and the 7 existing cases were not rerun here.
+- Roblox runtime: BLOCKED without an authorized game bridge and test session. UI lifecycle, live gameplay and multi-account behavior remain unverified. Performance: NOT MEASURED. See PERFORMANCE-VALIDATION.md.
+- Settings migration: development keys only, no changes to V7 files. Review migration before enabling any bridge. See PHASE-6.1.md.
+- Rollback: stop the development bundle and restore the previous branch build and backed-up development settings. Do not modify production data or rules.
+
+The following acceptance matrix describes the previous phase and its test layers.
+
 **Decision: DEVELOPMENT ONLY.** Roblox runtime and production data compatibility are unverified. Do not promote to `8.0.0-rc1` or change the production Loader.
 
 ## Acceptance matrix

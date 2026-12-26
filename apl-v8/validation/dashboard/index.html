@@ -1,0 +1,24 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>APL Vault development</title>
+<style>
+body{background:#10121b;color:#e4e6f1;font:14px system-ui;margin:24px;max-width:960px}h1{font-size:20px}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:9px;border-bottom:1px solid #34384b}small{color:#aab0c6}.full{color:#69d5ab}.partial,.stale{color:#f1bd66}.unavailable{color:#aab0c6}
+</style>
+<h1>APL Vault · Development</h1><small id="source">Loading</small>
+<table><thead><tr><th>Account</th><th>Main Mode</th><th>Observed gear increase / h</th><th>Coverage</th></tr></thead><tbody id="rows"></tbody></table>
+<p><small>Snapshot increases may include trades or other gains. Confirmed drop rate requires verified drop events.</small></p>
+<script type="module">
+const body=document.querySelector('#rows'), source=document.querySelector('#source');
+async function refresh(){
+ try{
+  const res=await fetch('/api/dashboard'); if(!res.ok) throw Error();
+  const data=await res.json(); source.textContent=data.source; body.replaceChildren();
+  for(const r of data.rows){
+   const tr=document.createElement('tr');
+   for(const [i,value] of [r.name,r.mainMode?.label??'—',r.rate.observedIncreasePerHour?.toFixed(2)??'—',r.rate.status].entries()){
+    const td=document.createElement('td');td.textContent=value;if(i===3){td.className=r.rate.status;td.title=r.rate.reason??'';}tr.append(td);
+   } body.append(tr);
+  }
+ }catch{source.textContent='Development data unavailable';}
+}
+refresh();setInterval(refresh,60000);
+</script></html>

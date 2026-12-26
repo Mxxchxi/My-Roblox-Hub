@@ -248,7 +248,7 @@ function V.new(parent,callbacks,input)
         status.Text=model.status
         local d=model.data
         local function date(t) return t and os.date("!%Y-%m-%d %H:%M",t) or "—" end
-        dataStatus.Text="Data · "..d.status.." · "..d.reason..
+        dataStatus.Text="Main Mode sync · "..model.modeSync.status.." · "..model.modeSync.reason.."\nData · "..d.status.." · "..d.reason..
             "\nInventory scan / valid / sync (UTC)\n"..date(d.lastInventoryScan).." / "..date(d.lastSuccessfulInventoryScan).." / "..date(d.lastSuccessfulInventorySync)..
             "\nGear scan / valid / sync (UTC)\n"..date(d.lastGearScan).." / "..date(d.lastSuccessfulGearScan).." / "..date(d.lastSuccessfulGearSync)..
             "\n"..(d.lastSyncError or d.inventoryError or d.gearError or "")

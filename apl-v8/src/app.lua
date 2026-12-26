@@ -9,7 +9,8 @@ local Play=require("play.controller")
 local Summon=require("summon.controller")
 local Support=require("support.controller")
 local Data=require("data.controller")
-local A={version="8.0.0-phase6-dev"}
+local Mode=require("data.mode")
+local A={version="8.0.0-phase6.1-dev"}
 function A.new(host,userId)
     assert(host and host.clock and host.wall and host.connectFrame,"host required")
     local log=Log.new(host.wall,A.version,200)
@@ -54,6 +55,8 @@ function A.new(host,userId)
     self.support=support
     local data=Data.new(host,function() return settings.data end,userId,log)
     self.data=data
+    local mode=Mode.new(host,function() return settings.data end,userId,log)
+    self.mode=mode
     local function applyGraphics()
         graphics=Graphics.apply(host,settings.data.graphics,settings.data.fps)
         log:add("Graphics","apply","info",graphics.graphics.."/"..graphics.fps)
@@ -63,7 +66,7 @@ function A.new(host,userId)
         local text=phase=="manual" and ("MANUAL "..string.format("%02d:%02d",math.floor(left/60),left%60))
             or (phase=="auto" and "AUTO MODE" or (phase=="idle" and "IDLE "..left.."s" or "WAITING FOR MENU"))
         return {settings=settings.data,page=settings.data.page,minimized=settings.data.minimized,
-            play=play:model(host.clock()),summon=summon:model(),support=support:model(),data=data:model(),
+            play=play:model(host.clock()),summon=summon:model(),support=support:model(),data=data:model(),modeSync={status=mode.status,reason=mode.reason},
             manualText=text,resumeText=phase=="auto" and "MANUAL / PAUSE" or "MANUAL / RESUME",
             status="Graphics: "..(graphics and graphics.graphics or "unsupported").." · FPS: "..(graphics and graphics.fps or "unsupported"),
             log=settings.data.page=="Log" and log:format() or ""}
@@ -73,7 +76,7 @@ function A.new(host,userId)
         local m=model()
         local signature=table.concat({m.page,tostring(m.minimized),m.manualText,m.resumeText,m.status,m.log,
             tostring(m.settings.graphics),tostring(m.settings.fps),tostring(m.settings.manualMinutes),tostring(m.settings.idleSeconds),tostring(m.settings.inventoryMinutes),
-            tostring(m.settings.syncMinutes),tostring(m.settings.autoResume),m.data.status,m.data.reason,
+            tostring(m.settings.syncMinutes),tostring(m.settings.autoResume),m.data.status,m.data.reason,m.modeSync.status,m.modeSync.reason,
             tostring(m.data.lastInventoryScan),tostring(m.data.lastSuccessfulInventoryScan),
             tostring(m.data.lastSuccessfulInventorySync),tostring(m.data.lastGearScan),
             tostring(m.data.lastSuccessfulGearScan),tostring(m.data.lastSuccessfulGearSync),tostring(m.data.lastSyncError),
@@ -200,6 +203,7 @@ function A.new(host,userId)
             data:begin()
             scheduler:add("data",1,function(now)
                 data:step(now,manual:blocked(now))
+                if host.modeAccount then mode:step(now,settingsVerified and not settings.dirty and not settings.writeBlocked) end
                 render()
             end,true)
             scope:own(function() scheduler:remove("data"); data:stop() end)

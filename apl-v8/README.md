@@ -1,3 +1,7 @@
+## Phase 6.1 development validation
+
+See [PHASE-6.1.md](PHASE-6.1.md) for the local dashboard projection, test commands and operator checklist. Performance remains unmeasured.
+
 # APL V8.0 development — Core and data systems
 
 Phase 5 adds isolated Inventory and Gear snapshots and development-only Firebase transport to the existing systems. Production entry, Loader, Firebase Rules and Dashboard remain untouched.

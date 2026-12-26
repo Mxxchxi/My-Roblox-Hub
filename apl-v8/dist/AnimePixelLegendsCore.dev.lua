@@ -20,7 +20,7 @@ function A.bind(t)
     local url
     if t.mode=="mock" then url="mock://apl"
     elseif t.mode=="emulator" then
-        if type(t.url)~="string" or type(t.namespace)~="string" or not t.namespace:match("^[a-z0-9%-]+$") then return nil end
+        if type(t.url)~="string" or type(t.namespace)~="string" or not t.namespace:match("^demo%-[a-z0-9%-]+$") then return nil end
         local port=t.url:match("^http://127%.0%.0%.1:(%d+)$") or t.url:match("^http://localhost:(%d+)$")
         if not port or tonumber(port)<1 or tonumber(port)>65535 or type(t.token)~="function" then return nil end
         url=t.url.."/apl.json?ns="..t.namespace
@@ -76,11 +76,12 @@ function R.new(options)
     local http=game:GetService("HttpService")
     local gui=game:GetService("GuiService")
     local host={clock=os.clock,wall=os.time,store=options.store,play=PlayAdapter.bind(options.playBridge),summon=SummonAdapter.bind(options.summonBridge),support=SupportAdapter.bind(options.supportBridge)}
-    if options.dataBridge then
-        local player=game:GetService("Players").LocalPlayer
-        if player and tostring(player.UserId)==tostring(options.userId) then
+    local player=game:GetService("Players").LocalPlayer
+    if player and tostring(player.UserId)==tostring(options.userId) then
+        if options.dataBridge then
             host.data=DataAdapter.bind(options.dataBridge,player.Name,tostring(player.UserId))
         end
+        if options.modeSync==true then host.modeAccount=player.Name end
     end
     host.firebase=FirebaseAdapter.bind(options.firebaseTransport)
     host.connectFrame=function(fn)
@@ -145,7 +146,8 @@ local Play=require("play.controller")
 local Summon=require("summon.controller")
 local Support=require("support.controller")
 local Data=require("data.controller")
-local A={version="8.0.0-phase6-dev"}
+local Mode=require("data.mode")
+local A={version="8.0.0-phase6.1-dev"}
 function A.new(host,userId)
     assert(host and host.clock and host.wall and host.connectFrame,"host required")
     local log=Log.new(host.wall,A.version,200)
@@ -190,6 +192,8 @@ function A.new(host,userId)
     self.support=support
     local data=Data.new(host,function() return settings.data end,userId,log)
     self.data=data
+    local mode=Mode.new(host,function() return settings.data end,userId,log)
+    self.mode=mode
     local function applyGraphics()
         graphics=Graphics.apply(host,settings.data.graphics,settings.data.fps)
         log:add("Graphics","apply","info",graphics.graphics.."/"..graphics.fps)
@@ -199,7 +203,7 @@ function A.new(host,userId)
         local text=phase=="manual" and ("MANUAL "..string.format("%02d:%02d",math.floor(left/60),left%60))
             or (phase=="auto" and "AUTO MODE" or (phase=="idle" and "IDLE "..left.."s" or "WAITING FOR MENU"))
         return {settings=settings.data,page=settings.data.page,minimized=settings.data.minimized,
-            play=play:model(host.clock()),summon=summon:model(),support=support:model(),data=data:model(),
+            play=play:model(host.clock()),summon=summon:model(),support=support:model(),data=data:model(),modeSync={status=mode.status,reason=mode.reason},
             manualText=text,resumeText=phase=="auto" and "MANUAL / PAUSE" or "MANUAL / RESUME",
             status="Graphics: "..(graphics and graphics.graphics or "unsupported").." · FPS: "..(graphics and graphics.fps or "unsupported"),
             log=settings.data.page=="Log" and log:format() or ""}
@@ -209,7 +213,7 @@ function A.new(host,userId)
         local m=model()
         local signature=table.concat({m.page,tostring(m.minimized),m.manualText,m.resumeText,m.status,m.log,
             tostring(m.settings.graphics),tostring(m.settings.fps),tostring(m.settings.manualMinutes),tostring(m.settings.idleSeconds),tostring(m.settings.inventoryMinutes),
-            tostring(m.settings.syncMinutes),tostring(m.settings.autoResume),m.data.status,m.data.reason,
+            tostring(m.settings.syncMinutes),tostring(m.settings.autoResume),m.data.status,m.data.reason,m.modeSync.status,m.modeSync.reason,
             tostring(m.data.lastInventoryScan),tostring(m.data.lastSuccessfulInventoryScan),
             tostring(m.data.lastSuccessfulInventorySync),tostring(m.data.lastGearScan),
             tostring(m.data.lastSuccessfulGearScan),tostring(m.data.lastSuccessfulGearSync),tostring(m.data.lastSyncError),
@@ -336,6 +340,7 @@ function A.new(host,userId)
             data:begin()
             scheduler:add("data",1,function(now)
                 data:step(now,manual:blocked(now))
+                if host.modeAccount then mode:step(now,settingsVerified and not settings.dirty and not settings.writeBlocked) end
                 render()
             end,true)
             scope:own(function() scheduler:remove("data"); data:stop() end)
@@ -748,6 +753,7 @@ local Inventory=require("data.inventory")
 local Gear=require("data.gear")
 local Payload=require("data.payload")
 local Store=require("data.store")
+local History=require("data.gear_history")
 local C={}
 local function copy(t)
     local out={}
@@ -807,6 +813,7 @@ function C.new(host,getConfig,userId,log)
         if gear then
             self.lastDiff=S.diff(state.gear and state.gear.rows,gear.rows)
             state.gear=gear; state.gearDirty=true; state.gearGen=state.generation
+            state.gearHistory=History.append(state.gearHistory,gear,wall,bridge.account,userId,host.encode)
             state.lastSuccessfulGearScan=wall; state.gearError=nil
         else state.gearError=ge end
         if save(state) then
@@ -835,7 +842,7 @@ function C.new(host,getConfig,userId,log)
         if not body then report("Blocked",err); return end
         local n=copy(s)
         n.pending={createdAt=wall,invGen=inv and s.invGen or nil,gearGen=gear and s.gearGen or nil,
-            inventory=inv and s.inventory or nil,gear=gear and s.gear or nil,
+            inventory=inv and s.inventory or nil,gear=gear and s.gear or nil,gearHistory=gear and s.gearHistory or nil,
             attempts=0,retryAt=wall,blocked=false}
         if save(n) then report("Pending","Verified snapshot queued") end
     end
@@ -988,6 +995,68 @@ end
 return G
 
 end
+factories["data.gear_history"]=function(require)
+local S=require("data.schema")
+local H={window=18000,gap=1800,maxSamples=32}
+local function key(row)
+    if row.icon then return "g"..row.icon end
+    if row.item then return "n:"..row.item end
+end
+function H.valid(h,account,userId)
+    if type(h)~="table" or h.schema~=1 or h.account~=account or h.userId~=userId
+        or not S.account(account) or type(userId)~="string" or not userId:match("^%d+$")
+        or not S.account("__v8g__"..userId) or h.gap~=H.gap
+        or type(h.samples)~="table" or #h.samples<1 or #h.samples>H.maxSamples then return false end
+    local previous=-1
+    for i,s in ipairs(h.samples) do
+        if type(s)~="table" or not S.integer(s.at,4102444800) or s.at<=previous or type(s.counts)~="table" then return false end
+        previous=s.at
+        local total=0
+        for k,v in pairs(s.counts) do
+            if type(k)~="string" or not ((k:sub(1,1)=="g" and S.asset(k:sub(2)))
+                or (k:sub(1,2)=="n:" and #k>2 and #k<=122 and not k:find("[%c]")))
+                or not S.integer(v,500) or v==0 then return false end
+            total=total+v
+        end
+        if total>500 then return false end
+    end
+    for k in pairs(h.samples) do
+        if type(k)~="number" or k<1 or k>#h.samples or k~=math.floor(k) then return false end
+    end
+    return h.at==previous
+end
+-- Store observations, never inferred drop events. Gaps reset coverage.
+function H.append(old,gear,wall,account,userId,encode)
+    if not S.integer(wall,4102444800) then return nil end
+    local samples={}
+    if H.valid(old,account,userId) then
+        if wall<old.at then return nil end
+        if wall==old.at then return old end
+        if wall-old.at<=H.gap then
+            for i,s in ipairs(old.samples) do samples[i]=s end
+        end
+    end
+    local counts={}
+    for _,r in ipairs(gear.rows) do
+        local k=key(r)
+        if not k then return nil end
+        counts[k]=(counts[k] or 0)+1
+    end
+    samples[#samples+1]={at=wall,counts=counts}
+    while #samples>1 and samples[2].at<=wall-H.window do table.remove(samples,1) end
+    while #samples>H.maxSamples do table.remove(samples,1) end
+    local out={schema=1,account=account,userId=userId,at=wall,gap=H.gap,samples=samples}
+    if not H.valid(out,account,userId) then return nil end
+    while #samples>0 do
+        local ok,raw=pcall(encode,out)
+        if ok and type(raw)=="string" and #raw<=31000 then return out end
+        if #samples==1 then return nil end
+        table.remove(samples,1)
+    end
+end
+return H
+
+end
 factories["data.inventory"]=function(require)
 local S=require("data.schema")
 local I={}
@@ -1005,8 +1074,60 @@ end
 return I
 
 end
+factories["data.mode"]=function(require)
+local S=require("data.schema")
+local M={}
+function M.selection(c,account)
+    if not S.account(account) or type(c)~="table" then return nil end
+    if c.main~="Raid" and c.main~="Story" and c.main~="Infinity" and c.main~="OFF" then return nil end
+    return {account=account,mode=c.main,boss=c.boss,difficulty=c.difficulty,
+        stage=c.storyStage,world=c.storyWorld,auto=c.main~="OFF"}
+end
+function M.new(host,getConfig,userId,log)
+    local self={status="Blocked",reason="Development mode sync not enabled",nextAt=0}
+    local signature,attempts,lastSuccess
+    function self:step(now,verified)
+        local account=host.modeAccount
+        if not account or not S.account(account) or type(userId)~="string" or not userId:match("^%d+$")
+            or not S.account("__pm__"..userId) then return end
+        if not verified or not host.firebase or not host.encode then
+            self.status="Blocked"; self.reason="Verified settings and development transport required"; return
+        end
+        local selection=M.selection(getConfig(),account)
+        if not selection then self.status="Blocked"; self.reason="Invalid main mode"; return end
+        -- JSON object ordering is not guaranteed, so use an explicit stable signature.
+        local key=table.concat({selection.account,selection.mode,selection.boss,selection.difficulty,
+            selection.stage or "",tostring(selection.world)},"|")
+        if key~=signature then signature=key; attempts=0; self.nextAt=0 end
+        if now<self.nextAt or attempts>=3 then return end
+        local ok,raw=pcall(host.encode,selection)
+        if not ok or type(raw)~="string" then self.status="Blocked"; self.reason="Mode encoding failed"; return end
+        local patch={["accounts/__pm__"..userId]={seen={[".sv"]="timestamp"},gear=raw}}
+        local encoded,body=pcall(host.encode,patch)
+        if not encoded or type(body)~="string" then self.status="Blocked"; self.reason="Mode patch encoding failed"; return end
+        local code,err=host.firebase.send(body)
+        if code==200 then
+            self.status="Confirmed"; self.reason="Development mode acknowledged"; attempts=0
+            lastSuccess=host.wall(); self.lastSuccess=lastSuccess; self.nextAt=now+getConfig().syncMinutes*60
+        else
+            attempts=attempts+1
+            local transient=code==nil or code==408 or code==429 or (code and code>=500 and code<=599)
+            if not transient then attempts=3 end
+            self.status=attempts>=3 and "Blocked" or "Pending"
+            self.reason=err or ("Firebase HTTP "..tostring(code or "unknown"))
+            self.nextAt=now+(attempts==1 and 30 or 120)
+        end
+        log:add("Main Mode",self.status,self.status=="Confirmed" and "success" or "failure",self.reason)
+    end
+    function self:retry() signature=nil; self.nextAt=0 end
+    return self
+end
+return M
+
+end
 factories["data.payload"]=function(require)
 local S=require("data.schema")
+local History=require("data.gear_history")
 local P={}
 function P.build(state,account,encode,includeInv,includeGear)
     if not S.account(account) then return nil,"Invalid account" end
@@ -1033,6 +1154,12 @@ function P.build(state,account,encode,includeInv,includeGear)
         -- Byte limit is deliberately conservative relative to Firebase string length.
         if not raw or #raw>32000 then return nil,"Gear exceeds 32000-byte limit or encoding failed" end
         patch[base.."/gear"]=raw
+        if state.gearHistory then
+            if not History.valid(state.gearHistory,account,state.userId) or state.gearHistory.at~=gear.at then return nil,"Invalid gear history" end
+            local ok,history=pcall(encode,state.gearHistory)
+            if not ok or type(history)~="string" or #history>32000 then return nil,"Invalid gear history size" end
+            patch["accounts/__v8g__"..state.userId]={seen=stamp,gear=history}
+        end
     end
     local ok,body=pcall(encode,patch)
     if not ok or type(body)~="string" then return nil,"Patch encoding failed" end
@@ -1056,6 +1183,10 @@ function P.restore(p,account,userId,encode)
         local gear=S.gear({complete=true,account=account,userId=userId,count=v.count,rows=v.rows},account,userId,v.at)
         if not gear then return nil,"Invalid pending gear" end
         state.gear=gear
+        if p.gearHistory then
+            if not History.valid(p.gearHistory,account,userId) or p.gearHistory.at~=gear.at then return nil,"Invalid pending gear history" end
+            state.gearHistory=p.gearHistory; state.userId=userId
+        end
     end
     if not p.invGen and not p.gearGen then return nil,"Empty pending payload" end
     return P.build(state,account,encode,p.invGen~=nil,p.gearGen~=nil)
@@ -2489,7 +2620,7 @@ function V.new(parent,callbacks,input)
         status.Text=model.status
         local d=model.data
         local function date(t) return t and os.date("!%Y-%m-%d %H:%M",t) or "—" end
-        dataStatus.Text="Data · "..d.status.." · "..d.reason..
+        dataStatus.Text="Main Mode sync · "..model.modeSync.status.." · "..model.modeSync.reason.."\nData · "..d.status.." · "..d.reason..
             "\nInventory scan / valid / sync (UTC)\n"..date(d.lastInventoryScan).." / "..date(d.lastSuccessfulInventoryScan).." / "..date(d.lastSuccessfulInventorySync)..
             "\nGear scan / valid / sync (UTC)\n"..date(d.lastGearScan).." / "..date(d.lastSuccessfulGearScan).." / "..date(d.lastSuccessfulGearSync)..
             "\n"..(d.lastSyncError or d.inventoryError or d.gearError or "")

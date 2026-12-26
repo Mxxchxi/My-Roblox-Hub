@@ -13,11 +13,12 @@ function R.new(options)
     local http=game:GetService("HttpService")
     local gui=game:GetService("GuiService")
     local host={clock=os.clock,wall=os.time,store=options.store,play=PlayAdapter.bind(options.playBridge),summon=SummonAdapter.bind(options.summonBridge),support=SupportAdapter.bind(options.supportBridge)}
-    if options.dataBridge then
-        local player=game:GetService("Players").LocalPlayer
-        if player and tostring(player.UserId)==tostring(options.userId) then
+    local player=game:GetService("Players").LocalPlayer
+    if player and tostring(player.UserId)==tostring(options.userId) then
+        if options.dataBridge then
             host.data=DataAdapter.bind(options.dataBridge,player.Name,tostring(player.UserId))
         end
+        if options.modeSync==true then host.modeAccount=player.Name end
     end
     host.firebase=FirebaseAdapter.bind(options.firebaseTransport)
     host.connectFrame=function(fn)

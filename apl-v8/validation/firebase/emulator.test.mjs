@@ -82,3 +82,25 @@ test('three consecutive combined snapshots replace current gear and update quant
     assert.equal(JSON.parse(value.gear).bag.rows[0].level, i + 1);
   }
 });
+// Phase 6.1 cases use the real Lua serializers and local demo namespace only.
+test('mode and five-hour snapshot sidecars preserve legacy account fields', async () => {
+  const p=JSON.parse(execFileSync('python3',['tools/run_lua.py','validation/firebase/emit_phase61.lua'],
+    {cwd:root,encoding:'utf8'}));
+  assert.equal((await send(payload)).status,200);
+  assert.equal((await send({...p.mode,...p.gear})).status,200);
+  const {value}=await read('apl/accounts');
+  const {project}=await import('../dashboard/projection.mjs');
+  const rows=project(value,Date.now()), row=rows.find(r=>r.name==='TestPlayer');
+  assert.equal(rows.length,1);
+  assert.equal(row.mainMode.label,'Raid · Twin Devils');
+  assert.equal(row.rate.status,'full');
+  assert.equal(row.rate.observedIncreasePerHour,4);
+  assert.equal(value.TestPlayer.items.Ore.v,11);
+  assert.ok(Math.abs(Date.now()-value.__v8g__123.seen)<30000);
+});
+test('phase 6.1 sidecars remain protected by sender authorization',async()=>{
+  const p=JSON.parse(execFileSync('python3',['tools/run_lua.py','validation/firebase/emit_phase61.lua'],
+    {cwd:root,encoding:'utf8'}));
+  assert.equal((await request('PATCH','apl',{...p.mode,...p.gear},'reader-test')).status,401);
+  assert.equal((await request('PATCH','apl',{...p.mode,...p.gear})).status,401);
+});

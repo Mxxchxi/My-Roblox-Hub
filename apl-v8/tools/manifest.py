@@ -10,9 +10,9 @@ source = hashlib.sha256()
 for p in sorted((root / 'src').rglob('*.lua')):
     source.update(p.relative_to(root).as_posix().encode() + b'\0' + p.read_bytes())
 manifest = {
-    'version': '8.0.0-phase6-dev',
+    'version': '8.0.0-phase6.1-dev',
     'channel': 'development',
-    'baselineCommit': 'c7b67d3f48d6d3d1dc70aa563b1f9056555f85bf',
+    'baselineCommit': '641c24b2b9c0b852c6385815c62029a94a1e9b3b',
     'sourceSha256': source.hexdigest(),
     'bundle': bundle.name,
     'bundleSha256': digest(bundle.read_bytes()),
