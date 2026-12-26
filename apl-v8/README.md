@@ -1,34 +1,31 @@
-# APL V8.0 development — Phase 1
+# APL V8.0 development — Core and Play
 
-This directory is isolated from the production entry point. It contains the Core Foundation only. No game automation, Firebase writes or production UI integration is included.
+Phase 2 adds Play controllers to the isolated development source. Production entry, Loader, Firebase and Dashboard remain untouched. No Summon, Food, Rewards, Guild or Firebase implementation is included.
 
 ## Build and test
 
-Run from this directory with Python 3 and Lua 5.4 (or liblua 5.4 on Linux).
-
-```sh
-python tools/build.py
-python tools/test.py
-python tools/metrics.py
-```
-
-The build produces `dist/AnimePixelLegendsCore.dev.lua`. It returns a factory. The build checks the static module graph for cycles and unreachable modules. Lua tests cover the core using injected host capabilities. Roblox UI and game behavior require separate authorized runtime verification.
+From this directory, run `python tools/build.py` and `python tools/test.py`. Python 3 and Lua 5.4 or Linux liblua 5.4 are required. `python tools/metrics.py` reports lexical source metrics. The generated development bundle retains the filename `dist/AnimePixelLegendsCore.dev.lua` and now exports Core and Play. It returns a factory; it does not start automatically.
 
 ## Integration
 
-The game owner can integrate the bundle in a permitted client environment. Obtain the returned module through the game's approved module loading mechanism. Call `Entry.new` with a numeric user ID, the player's PlayerGui as `parent`, and optional approved capabilities. Then call `app:start()` and `app:stop()` for lifecycle control. A second start is rejected until stopped.
+The game owner can load the bundle through the game's approved module mechanism and call `Entry.new(options)`. Supply numeric `userId`, `parent` (PlayerGui), and optionally approved capabilities. Call `app:start()` and `app:stop()`. No game-specific automation API has been verified or bundled. Without a game bridge, Play is Blocked. This development code never injects input or invokes undocumented executor functions.
 
-Optional `store` provides plain functions `read(key)`, `write(key, text)`, and `readLegacy(userId)`. Reads return text or nil for a missing record, and return nil plus an error on failure. Writes return true only on success. The host must isolate this store to development. The adapter supplies JSON encoding. Without a store, settings stay in memory and saving is reported unavailable. Legacy access is read-only and must be explicitly provided. The V8 key is `APL_v8_dev_<userId>_settings_v2`.
+The optional `store` supplies plain functions `read(key)`, `write(key, text)`, and `readLegacy(userId)`. Reads return text or nil for missing data, and nil plus an error on failure. Writes return true only on success. The host must isolate storage to development. V8 uses `APL_v8_dev_<userId>_settings_v2`; legacy reads are optional and read-only. JSON encoding comes from Roblox HttpService's local codec. Without a store, changes remain in memory and saves are reported unavailable.
 
-Provide `menuOpen()` returning true, false, or nil when game UI state is unknown. The default adapter detects Roblox menus and focused text fields only; it returns unknown otherwise. Unknown state blocks future automation. `allowGraphics=true` permits an attempt to set and read back Roblox quality. Optional `setFps(value)` must use a game-approved capability and return `confirmed` or `requested`. No FPS API is assumed. No input injection or network endpoints are used.
+Provide `menuOpen()` returning true for user-owned menus, false when automation may continue, and nil when unknown. It must distinguish the game menus being navigated by an approved integration from menus owned by the user. The default adapter detects Roblox menus and text focus only and otherwise returns unknown. Unknown blocks automation. Optional `allowGraphics=true` permits a quality setting attempt; `setFps(value)` must be an approved capability returning confirmed or requested. No FPS capability is assumed.
 
-Only Settings and Log are operational in Phase 1. Other sidebar entries reserve the agreed layout and report their unimplemented state. Manual timer and minimize state are shared by both views. Copy Log selects the log text for the user to copy using the platform shortcut.
+## Play bridge
 
-## Source layout
+Supply `playBridge` only when the game provides an authorized integration. Its functions must be synchronous, bounded and must not yield. The bridge owns actual game interaction and must enforce game restrictions. No guessed UI paths, synthetic input or direct remote calls are supplied by this project.
 
-- `src/core/` contains configuration, migration, settings, lifecycle, scheduler, manual state, navigation ownership, logging and graphics capabilities.
-- `src/ui/` contains the single dark Roblox view.
-- `src/adapters/` contains the explicit Roblox host adapter.
-- `src/app.lua` and `src/entry.lua` compose the core and expose the factory.
-- `tests/` contains host-independent tests.
-- `tools/` contains build, test and lexical metric tools.
+- `observe()` returns a fresh, verified snapshot or nil when unknown. Required fields are `screen` and `battle`. Screens are closed, play, raids, bosses, raidDetail, difficulty, solo, raidConfirm, storyWorlds, storyStages, storyDetail, infinity, rush and worldBoss. Battles are none, raid, story, infinity, bossRush, worldBoss and paused.
+- Observed menu fields include `boss`, `difficulty`, `world`, `stage`. Actual battle fields include `battleBoss`, `battleDifficulty`, `battleWorld`, `battleStage`, `battleId` and `speed`. Raid and Story completion of navigation requires matching actual battle target evidence.
+- Explicit capabilities and readiness are `canNavigate`, `canReturnPlay`, `returnAvailable`, `rushReady`, `worldReady`, `canSpeed` and `supportedSpeeds` (numeric keys). Missing values do not authorize actions. Rush completion requires `rushResult="completed"` and `rushResultId` matching the previously observed `battleId`.
+- Optional `request(name, args, snapshot)` returns `"requested"` only if the game-approved request was submitted. Return any other value for blocked. Submission never confirms success. The next observation must match the expected state. Without this function, Play gives a manual instruction when a known state is available.
+- Action names are openPlay, openRaids, viewBosses, selectRaidBoss, openDifficulty, selectDifficulty, backToRaid, playSolo, startRaid, openStory, selectWorld, selectStage, startStory, openInfinity, startInfinity, openBossRush, startBossRush, openWorldBoss, startWorldBoss, backToBattle, setSpeed and returnPlay. Arguments are named in the relevant controller files.
+
+The central scheduler drives Play at 0.5-second intervals using the existing frame connection. A request holds one navigation lease until verified, stopped or timed out. An unconfirmed main action is not retried on unchanged evidence; use Retry main navigation or change the game state manually. Side entry failures defer five minutes, allowing Main Mode to continue. Boss Rush's normal 65-minute cooldown is recorded only after a matching completion result. No side mode interrupts an active battle.
+
+## Files
+
+`src/core/` contains shared foundation modules. `src/play/` contains protocol, Raid, Story, Infinity, Boss Rush, World Boss, battle controls and the controller. `src/ui/` contains the dark view. `src/adapters/` contains the explicit host adapter. See [PHASE-2.md](PHASE-2.md) for verification and limitations.

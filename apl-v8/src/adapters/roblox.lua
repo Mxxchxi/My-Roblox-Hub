@@ -7,7 +7,7 @@ function R.new(options)
     local input=game:GetService("UserInputService")
     local http=game:GetService("HttpService")
     local gui=game:GetService("GuiService")
-    local host={clock=os.clock,wall=os.time,store=options.store}
+    local host={clock=os.clock,wall=os.time,store=options.store,play=options.playBridge}
     host.connectFrame=function(fn)
         local c=run.Heartbeat:Connect(fn)
         return function() c:Disconnect() end

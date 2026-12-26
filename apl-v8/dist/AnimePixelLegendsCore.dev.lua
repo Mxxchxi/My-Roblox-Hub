@@ -10,7 +10,7 @@ function R.new(options)
     local input=game:GetService("UserInputService")
     local http=game:GetService("HttpService")
     local gui=game:GetService("GuiService")
-    local host={clock=os.clock,wall=os.time,store=options.store}
+    local host={clock=os.clock,wall=os.time,store=options.store,play=options.playBridge}
     host.connectFrame=function(fn)
         local c=run.Heartbeat:Connect(fn)
         return function() c:Disconnect() end
@@ -45,7 +45,8 @@ local Manual=require("core.manual")
 local Navigation=require("core.navigation")
 local Log=require("core.log")
 local Graphics=require("core.graphics")
-local A={version="8.0.0-phase1"}
+local Play=require("play.controller")
+local A={version="8.0.0-phase2"}
 function A.new(host,userId)
     assert(host and host.clock and host.wall and host.connectFrame,"host required")
     local log=Log.new(host.wall,A.version,200)
@@ -74,6 +75,11 @@ function A.new(host,userId)
         if not ok then log:add("Settings","save","failure",err) end
         return ok
     end
+    local play=Play.new(host,nav,function() return settings.data end,function(k,v)
+        local ok=settings:set(k,v)
+        if ok then save() end
+    end,log)
+    self.play=play
     local function applyGraphics()
         graphics=Graphics.apply(host,settings.data.graphics,settings.data.fps)
         log:add("Graphics","apply","info",graphics.graphics.."/"..graphics.fps)
@@ -83,6 +89,7 @@ function A.new(host,userId)
         local text=phase=="manual" and ("MANUAL "..string.format("%02d:%02d",math.floor(left/60),left%60))
             or (phase=="auto" and "AUTO MODE" or (phase=="idle" and "IDLE "..left.."s" or "WAITING FOR MENU"))
         return {settings=settings.data,page=settings.data.page,minimized=settings.data.minimized,
+            play=play:model(host.clock()),
             manualText=text,resumeText=phase=="auto" and "MANUAL / PAUSE" or "MANUAL / RESUME",
             status="Graphics: "..(graphics and graphics.graphics or "unsupported").." · FPS: "..(graphics and graphics.fps or "unsupported"),
             log=settings.data.page=="Log" and log:format() or ""}
@@ -92,7 +99,13 @@ function A.new(host,userId)
         local m=model()
         local signature=table.concat({m.page,tostring(m.minimized),m.manualText,m.resumeText,m.status,m.log,
             tostring(m.settings.graphics),tostring(m.settings.fps),tostring(m.settings.manualMinutes),tostring(m.settings.idleSeconds),tostring(m.settings.inventoryMinutes),
-            tostring(m.settings.syncMinutes),tostring(m.settings.autoResume)},"|")
+            tostring(m.settings.syncMinutes),tostring(m.settings.autoResume),
+            m.page=="Play" and m.play.battle or "",m.page=="Play" and m.play.task or "",
+            m.page=="Play" and m.play.status or "",m.page=="Play" and m.play.reason or "",
+            m.page=="Play" and tostring(m.play.rushCooldown) or "",m.page=="Play" and tostring(m.play.rushRetry) or "",
+            m.page=="Play" and tostring(m.play.worldCooldown) or "",m.settings.main,m.settings.boss,m.settings.difficulty,
+            tostring(m.settings.storyWorld),m.settings.storyStage,tostring(m.settings.speed),
+            tostring(m.settings.bossRush),tostring(m.settings.worldBoss),tostring(m.settings.rushLast),tostring(m.settings.rushMinutes)},"|")
         if signature~=lastRender then view:render(m); lastRender=signature end
     end
     function self:set(k,v)
@@ -107,17 +120,18 @@ function A.new(host,userId)
     end
     function self:toggleManual()
         if manual:state(host.clock())=="manual" then manual:resume()
-        else manual:pause(host.clock()); nav:cancel() end
+        else manual:pause(host.clock()); play:pause(); nav:cancel() end
         log:add("Manual","toggle","info",manual:state(host.clock()))
         render()
     end
     function self:extend()
-        manual:extend(host.clock()); nav:cancel()
+        manual:extend(host.clock()); play:pause(); nav:cancel()
         log:add("Manual","extend","info")
         render()
     end
     function self:stop()
         life:stop()
+        play:stop()
         lastRender=nil
         nav:cancel()
         scheduler:reset()
@@ -128,12 +142,14 @@ function A.new(host,userId)
             toggleManual=function() self:toggleManual() end,
             minimize=function() self:set("minimized",not settings.data.minimized) end,
             page=function(page,id)
-                if id=="SETTINGS" or id=="LOG" then self:set("page",page)
+                if id=="SETTINGS" or id=="LOG" or id=="PLAY" then self:set("page",page)
                 else log:add(id,"phase 2+","unavailable","module not implemented"); render() end
             end,
             setting=function(k,v) self:set(k,v) end,
             clearLog=function() log:clear(); render() end,
             copyLog=function() return log:format() end,
+            retryPlay=function() play:retry(); render() end,
+            getSetting=function(k) return settings.data[k] end,
             autoResume=function() self:set("autoResume",not settings.data.autoResume) end
         }
         return life:start(function(scope)
@@ -153,6 +169,12 @@ function A.new(host,userId)
                 render()
             end,true)
             scope:own(function() scheduler:remove("core.ui") end)
+            scheduler:add("play",0.5,function(now)
+                -- Recheck after core.ui updates menu state in this same scheduler pass.
+                play:step(now,manual:blocked(now))
+                render()
+            end,true)
+            scope:own(function() scheduler:remove("play"); play:stop() end)
             local disconnect=host.connectFrame(scope:guard(function()
                 local now=host.clock()
                 scheduler:step(now,manual:blocked(now))
@@ -189,7 +211,7 @@ C.defaults = {
     foodLimit=0, foodAmount=5, foodMinutes=290, guildQuests=true,
     guildBoard=true, pixelmasClaim=true, inventoryMinutes=15, syncMinutes=15,
     guildMinutes=120, manualMinutes=5, idleSeconds=3,
-    foodDue=0, rewardDue=0, rushLast=0, inventoryLast=0,
+    foodDue=0, rewardDue=0, rushLast=0, rushRetryUntil=0, worldRetryUntil=0, inventoryLast=0,
     foodCaps={0,0,0,0,0,0,0,0,0,0}, page="Settings", minimized=false
 }
 local enums = {
@@ -200,7 +222,7 @@ local enums = {
     food={TAIYAKI=true,ONIGIRI=true,DANGO=true,RAMEN=true,["MEAT ON BONE"]=true,
         ["DELUXE SUSHI"]=true,["FIRE CURRY"]=true,["CELESTIAL SHAVED ICE"]=true,
         ["DRAGON BUN"]=true,["COSMIC PARFAIT"]=true},
-    page={Settings=true,Log=true}
+    page={Play=true,Settings=true,Log=true}
 }
 local ranges = {
     graphics={1,10},fps={1,2147483647},speed={2,3},storyWorld={1,2},
@@ -208,7 +230,7 @@ local ranges = {
     foodAmount={1,5},foodMinutes={1,1440},inventoryMinutes={0,1440},
     syncMinutes={1,1440},guildMinutes={1,1440},manualMinutes={1,60},
     idleSeconds={1,60},foodDue={0,4102444800},rewardDue={0,4102444800},
-    rushLast={0,4102444800},inventoryLast={0,4102444800}
+    rushLast={0,4102444800},rushRetryUntil={0,4102444800},worldRetryUntil={0,4102444800},inventoryLast={0,4102444800}
 }
 local function valid(k,v)
     if enums[k] then return enums[k][v] == true end
@@ -567,6 +589,387 @@ end
 return Entry
 
 end
+factories["play.battle"]=function(require)
+local P=require("play.protocol")
+local B={}
+function B.returnPlan(s)
+    if s.battle=="paused" and s.returnAvailable==true then
+        return P.action("backToBattle",{},"battle resumed",function(x)
+            return x.battle~="paused" and x.battle~="none"
+        end,"Select Back to Battle")
+    end
+end
+function B.speedPlan(s,c)
+    if s.battle=="none" or s.battle=="paused" or s.speed==c.speed then return nil end
+    if s.canSpeed~=true or type(s.supportedSpeeds)~="table" or s.supportedSpeeds[c.speed]~=true then
+        return nil,"Requested speed is not confirmed supported"
+    end
+    return P.action("setSpeed",{speed=c.speed},"speed "..c.speed,function(x)
+        return x.speed==c.speed and x.battle==s.battle and (s.battleId==nil or x.battleId==s.battleId)
+    end,"Set battle speed to "..c.speed.."x")
+end
+return B
+
+end
+factories["play.boss_rush"]=function(require)
+local P=require("play.protocol")
+local R={}
+function R.plan(s)
+    local a=P.open(s)
+    if a then return a end
+    if s.screen=="play" then return P.action("openBossRush",{},"rush",P.screen("rush"),"Open Boss Rush") end
+    if s.screen=="rush" then return P.action("startBossRush",{},"bossRush",P.battle("bossRush"),"Start Boss Rush") end
+    return nil,"Return to the PLAY menu"
+end
+function R.ready(s,c,wall,retryAt)
+    if not c.bossRush or s.rushReady~=true then return false end
+    return wall>=(c.rushLast or 0)+c.rushMinutes*60 and wall>=(retryAt or 0)
+end
+return R
+
+end
+factories["play.controller"]=function(require)
+local P=require("play.protocol")
+local Raid=require("play.raid")
+local Story=require("play.story")
+local Infinity=require("play.infinity")
+local Rush=require("play.boss_rush")
+local World=require("play.world_boss")
+local Battle=require("play.battle")
+local C={}
+local TIMEOUT=12
+local SIDE_RETRY=300
+local function signature(s)
+    if not s then return "unknown" end
+    return table.concat({tostring(s.screen),tostring(s.battle),tostring(s.boss),tostring(s.difficulty),
+        tostring(s.world),tostring(s.stage),tostring(s.speed),tostring(s.canNavigate),
+        tostring(s.canSpeed),tostring(s.canReturnPlay),tostring(s.returnAvailable)},"|")
+end
+function C.new(host,nav,getConfig,save,log)
+    local self={status="Blocked",reason="No approved game bridge",battle="unknown",
+        task=nil,pending=nil,flow=nil,failedKey=nil,rushRetry=0,worldRetry=0,
+        worldAwaitNotReady=false,seenRush=nil,seenWorld=false,configKey=nil}
+    local function status(state,reason)
+        reason=reason or ""
+        if self.status~=state or self.reason~=reason then
+            self.status,self.reason=state,reason
+            log:add("Play",state,state=="Confirmed" and "success" or "info",reason)
+        end
+    end
+    local function release()
+        if self.pending then nav:release(self.pending.lease) end
+        self.pending=nil
+    end
+    local function clear()
+        release(); self.flow=nil; self.task=nil
+    end
+    local function deferSide(kind,now,reason)
+        if kind=="Boss Rush" then
+            self.rushRetry=now+SIDE_RETRY
+            save("rushRetryUntil",host.wall()+SIDE_RETRY)
+        elseif kind=="World Boss" then
+            self.worldRetry=now+SIDE_RETRY
+            save("worldRetryUntil",host.wall()+SIDE_RETRY)
+        end
+        clear()
+        status("Blocked",kind.." entry deferred: "..reason)
+    end
+    local function fail(kind,now,key,reason)
+        if kind=="Boss Rush" or kind=="World Boss" then deferSide(kind,now,reason)
+        else clear(); self.failedKey=key; status("Failed",reason) end
+    end
+    function self:pause()
+        if self.flow or self.pending then clear(); status("Blocked","Manual mode") end
+    end
+    function self:stop()
+        clear(); self.failedKey=nil; self.configKey=nil
+    end
+    function self:retry()
+        clear(); self.failedKey=nil
+        status("Requested","Manual retry requested")
+    end
+    local function observe()
+        if not host.play or type(host.play.observe)~="function" then return nil,"No approved game bridge" end
+        local ok,s=pcall(host.play.observe)
+        if not ok or not P.valid(s) then return nil,"Game state unverified" end
+        return s
+    end
+    local function plan(kind,s,c)
+        if kind=="Raid" then return Raid.plan(s,c)
+        elseif kind=="Story" then return Story.plan(s,c)
+        elseif kind=="Infinity" then return Infinity.plan(s)
+        elseif kind=="Boss Rush" then return Rush.plan(s)
+        elseif kind=="World Boss" then return World.plan(s)
+        elseif kind=="Back to Battle" then return Battle.returnPlan(s)
+        elseif kind=="Battle Speed" then return Battle.speedPlan(s,c) end
+    end
+    function self:step(now,paused)
+        if paused then
+            if self.flow or self.pending then clear(); status("Blocked","Manual mode") end
+            return
+        end
+        local c=getConfig()
+        local configKey=table.concat({c.main,c.boss,c.difficulty,c.storyWorld,c.storyStage,c.bossRush and 1 or 0,
+            c.worldBoss and 1 or 0,c.speed,c.rushMinutes},"|")
+        if self.configKey and self.configKey~=configKey then clear(); self.failedKey=nil end
+        self.configKey=configKey
+        local s,err=observe()
+        if not s then
+            if self.pending and now>=self.pending.deadline then
+                fail(self.flow,now,self.pending.key,"Observation timed out")
+            elseif not self.pending then clear(); status("Blocked",err) end
+            self.battle="unknown"
+            return
+        end
+        self.battle=s.battle
+        if s.battle=="bossRush" then
+            self.seenRush={id=s.battleId}
+        elseif self.seenRush then
+            local id=self.seenRush.id
+            if id~=nil and s.rushResultId==id and s.rushResult=="completed" then
+                save("rushLast",host.wall())
+                save("rushRetryUntil",0)
+                log:add("Boss Rush","completed","success","Game result confirmed")
+            else
+                self.rushRetry=now+SIDE_RETRY
+                save("rushRetryUntil",host.wall()+SIDE_RETRY)
+                log:add("Boss Rush","result","unconfirmed","Retry in 5 min",SIDE_RETRY)
+            end
+            self.seenRush=nil
+        end
+        if s.battle=="worldBoss" then self.seenWorld=true
+        elseif self.seenWorld then self.seenWorld=false; self.worldAwaitNotReady=true end
+        if s.worldReady==false then self.worldAwaitNotReady=false end
+        local key=configKey.."|"..signature(s)
+        if self.pending then
+            local p=self.pending
+            local ok,confirmed=pcall(p.action.check,s)
+            if ok and confirmed then
+                nav:confirm(p.lease,p.action.expected)
+                release()
+                status("Confirmed",p.action.name.." observed")
+                if s.battle~="none" and s.battle~="paused" then self.flow=nil; self.task=nil end
+            elseif s.battle~="none" and s.battle~="paused" and self.flow~="Battle Speed" then
+                fail(self.flow,now,p.key,"Battle observed without matching target evidence")
+                return
+            elseif now>=p.deadline then
+                fail(self.flow,now,p.key,p.action.name.." unconfirmed")
+                return
+            else return end
+        end
+        -- Never leave an active battle to start a different mode.
+        local fighting=s.battle~="none" and s.battle~="paused"
+        if fighting then
+            clear()
+            self.flow="Battle Speed"
+            local action,why=Battle.speedPlan(s,c)
+            if not action then
+                self.flow=nil; self.task=nil
+                if why then status("Blocked",why)
+                elseif s.battle=="raid" and c.main=="Raid" and (s.battleBoss~=c.boss
+                    or (c.difficulty~="KEEP" and s.battleDifficulty~=c.difficulty)) then
+                    status("Blocked","Raid active; selected boss or difficulty unverified")
+                elseif s.battle=="story" and c.main=="Story" and (s.battleWorld~=c.storyWorld or s.battleStage~=c.storyStage) then
+                    status("Blocked","Story active; selected stage unverified")
+                else status("Confirmed",s.battle.." battle observed") end
+                return
+            end
+        elseif s.battle=="paused" and s.returnAvailable==true then
+            self.flow="Back to Battle"
+        elseif not self.flow then
+            local wall=host.wall()
+            if P.canRequest(s) and Rush.ready(s,c,wall,0) and now>=self.rushRetry and host.wall()>=(c.rushRetryUntil or 0) then
+                self.flow="Boss Rush"
+            elseif P.canRequest(s) and not self.worldAwaitNotReady and World.ready(s,c,self.worldRetry,now) and host.wall()>=(c.worldRetryUntil or 0) then
+                self.flow="World Boss"
+            elseif c.main~="OFF" and s.battle=="none" then self.flow=c.main end
+        end
+        local kind=self.flow
+        self.task=kind
+        if not kind then
+            status("Blocked",s.battle=="paused" and "Battle paused; return unavailable" or "No main mode selected")
+            return
+        end
+        if self.failedKey==key.."|"..kind then return end
+        local action,why=plan(kind,s,c)
+        if not action and s.canReturnPlay==true and s.screen~="play" and s.battle=="none" and kind~="Battle Speed" and kind~="Back to Battle" then
+            action=P.action("returnPlay",{},"play",P.screen("play"),"Return to PLAY")
+        end
+        if not action then
+            if kind=="Boss Rush" or kind=="World Boss" then deferSide(kind,now,why or "No supported step")
+            else status("Blocked",why or "No supported step") end
+            return
+        end
+        local can=P.canRequest(s) or (kind=="Back to Battle" and s.battle=="paused" and s.returnAvailable==true and s.canNavigate==true)
+            or (kind=="Battle Speed" and s.canSpeed==true and fighting)
+        if not can then
+            if kind=="Boss Rush" or kind=="World Boss" then deferSide(kind,now,"Navigation unavailable")
+            else status("Blocked","Game input unavailable: "..action.hint) end
+            return
+        end
+        local lease=nav:acquire("Play/"..kind,action.expected)
+        if not lease then status("Blocked","Navigation owned by another module"); return end
+        local requested=false
+        if host.play and type(host.play.request)=="function" then
+            local ok,result=pcall(host.play.request,action.name,action.args,s)
+            requested=ok and result=="requested"
+        end
+        if not requested then
+            nav:release(lease)
+            if kind=="Boss Rush" or kind=="World Boss" then deferSide(kind,now,"Manual confirmation required")
+            else
+                self.failedKey=key.."|"..kind
+                status("Blocked","Manual confirmation: "..action.hint)
+            end
+            return
+        end
+        self.pending={lease=lease,action=action,deadline=now+TIMEOUT,key=key.."|"..kind}
+        status("Requested",action.name.." awaiting "..action.expected)
+    end
+    function self:model(now)
+        local c=getConfig()
+        local wall=host.wall()
+        return {battle=self.battle,task=self.task or "none",status=self.status,reason=self.reason,
+            rushCooldown=c.rushLast>0 and math.max(0,c.rushLast+c.rushMinutes*60-wall) or 0,
+            rushRetry=math.max(0,math.ceil(self.rushRetry-now),(c.rushRetryUntil or 0)-wall),
+            worldCooldown=math.max(0,math.ceil(self.worldRetry-now),(c.worldRetryUntil or 0)-wall)}
+    end
+    return self
+end
+return C
+
+end
+factories["play.infinity"]=function(require)
+local P=require("play.protocol")
+local I={}
+function I.plan(s)
+    local a=P.open(s)
+    if a then return a end
+    if s.screen=="play" then return P.action("openInfinity",{},"infinity",P.screen("infinity"),"Open Infinity") end
+    if s.screen=="infinity" then return P.action("startInfinity",{},"infinity battle",P.battle("infinity"),"Start Infinity") end
+    return nil,"Return to the PLAY menu"
+end
+return I
+
+end
+factories["play.protocol"]=function(require)
+-- The bridge is supplied by the game integration. Screens and results must be
+-- observed from the game; a successful request is never evidence of entry.
+local P={}
+local screens={closed=true,play=true,raids=true,bosses=true,raidDetail=true,difficulty=true,
+    solo=true,raidConfirm=true,storyWorlds=true,storyStages=true,storyDetail=true,
+    infinity=true,rush=true,worldBoss=true}
+local battles={none=true,raid=true,story=true,infinity=true,bossRush=true,worldBoss=true,paused=true}
+function P.valid(s)
+    return type(s)=="table" and screens[s.screen]==true and battles[s.battle]==true
+end
+function P.action(name,args,expected,check,hint)
+    return {name=name,args=args or {},expected=expected,check=check,hint=hint or name}
+end
+function P.screen(name) return function(s) return s.screen==name end end
+function P.battle(name) return function(s) return s.battle==name end end
+function P.open(s)
+    if s.screen=="closed" then
+        return P.action("openPlay",{},"play",P.screen("play"),"Open PLAY in the game")
+    end
+end
+function P.canRequest(s)
+    return P.valid(s) and s.canNavigate==true and s.battle=="none"
+end
+return P
+
+end
+factories["play.raid"]=function(require)
+local P=require("play.protocol")
+local R={}
+function R.plan(s,c)
+    local a=P.open(s)
+    if a then return a end
+    if s.screen=="play" then return P.action("openRaids",{},"raids",P.screen("raids"),"Select Raids") end
+    if s.screen=="raids" then return P.action("viewBosses",{},"bosses",P.screen("bosses"),"Select View Bosses") end
+    if s.screen=="bosses" then
+        return P.action("selectRaidBoss",{boss=c.boss},"raidDetail",function(x)
+            return x.screen=="raidDetail" and x.boss==c.boss
+        end,"Select "..c.boss)
+    end
+    if s.screen=="raidDetail" then
+        if s.boss~=c.boss then
+            return P.action("viewBosses",{},"bosses",P.screen("bosses"),"Return to View Bosses")
+        end
+        if c.difficulty~="KEEP" and s.difficulty~=c.difficulty then
+            return P.action("openDifficulty",{},"difficulty",P.screen("difficulty"),"Open Difficulty")
+        end
+        return P.action("playSolo",{},"solo",function(x)
+            return x.screen=="solo" or x.screen=="raidConfirm" or x.battle=="raid"
+        end,"Select Play Solo")
+    end
+    if s.screen=="difficulty" then
+        if c.difficulty=="KEEP" then return P.action("backToRaid",{},"raidDetail",P.screen("raidDetail"),"Return to raid details") end
+        return P.action("selectDifficulty",{difficulty=c.difficulty},"raidDetail",function(x)
+            return x.screen=="raidDetail" and x.difficulty==c.difficulty
+        end,"Select "..c.difficulty)
+    end
+    if s.screen=="solo" or s.screen=="raidConfirm" then
+        if s.boss~=c.boss then return nil,"Selected raid boss unverified or differs" end
+        if c.difficulty~="KEEP" and s.difficulty~=c.difficulty then return nil,"Raid difficulty unverified" end
+        return P.action("startRaid",{},"raid",function(x)
+            return x.battle=="raid" and x.battleBoss==c.boss
+                and (c.difficulty=="KEEP" or x.battleDifficulty==c.difficulty)
+        end,"Select Start Raid")
+    end
+    return nil,"Return to the PLAY menu"
+end
+return R
+
+end
+factories["play.story"]=function(require)
+local P=require("play.protocol")
+local S={}
+function S.plan(s,c)
+    local a=P.open(s)
+    if a then return a end
+    if s.screen=="play" then return P.action("openStory",{},"storyWorlds",P.screen("storyWorlds"),"Open Story") end
+    if s.screen=="storyWorlds" then
+        return P.action("selectWorld",{world=c.storyWorld},"storyStages",function(x)
+            return x.screen=="storyStages" and x.world==c.storyWorld
+        end,"Select World "..c.storyWorld)
+    end
+    if s.screen=="storyStages" then
+        if s.world~=c.storyWorld then return P.action("openStory",{},"storyWorlds",P.screen("storyWorlds"),"Return to Story worlds") end
+        if c.storyStage=="" then return nil,"Choose a Story stage in Settings" end
+        return P.action("selectStage",{stage=c.storyStage},"storyDetail",function(x)
+            return x.screen=="storyDetail" and x.world==c.storyWorld and x.stage==c.storyStage
+        end,"Select stage "..c.storyStage)
+    end
+    if s.screen=="storyDetail" then
+        if s.world~=c.storyWorld or s.stage~=c.storyStage then
+            return P.action("openStory",{},"storyWorlds",P.screen("storyWorlds"),"Return to Story worlds")
+        end
+        return P.action("startStory",{},"story",function(x)
+            return x.battle=="story" and x.battleWorld==c.storyWorld and x.battleStage==c.storyStage
+        end,"Start Story")
+    end
+    return nil,"Return to the PLAY menu"
+end
+return S
+
+end
+factories["play.world_boss"]=function(require)
+local P=require("play.protocol")
+local W={}
+function W.plan(s)
+    local a=P.open(s)
+    if a then return a end
+    if s.screen=="play" then return P.action("openWorldBoss",{},"worldBoss",P.screen("worldBoss"),"Open World Boss") end
+    if s.screen=="worldBoss" then return P.action("startWorldBoss",{},"worldBoss battle",P.battle("worldBoss"),"Start World Boss") end
+    return nil,"Return to the PLAY menu"
+end
+function W.ready(s,c,retryAt,now)
+    return c.worldBoss and s.worldReady==true and now>=(retryAt or 0)
+end
+return W
+
+end
 factories["ui.roblox_view"]=function(require)
 local V={}
 function V.new(parent,callbacks,input)
@@ -606,7 +1009,7 @@ function V.new(parent,callbacks,input)
     local root=make("Frame","Root",gui,12,70,480,330)
     root.BackgroundColor3=bg
     local title=make("TextLabel","Title",root,8,4,300,28)
-    title.Text="APL V8.0 · Core development"
+    title.Text="APL V8.0 · Play development"
     title.BackgroundTransparency=1
     local manual=button(root,"Manual","MANUAL MODE",8,36,155,26,callbacks.extend)
     manual.BackgroundColor3=Color3.fromRGB(130,99,21)
@@ -616,12 +1019,41 @@ function V.new(parent,callbacks,input)
     local pages={}
     for i,name in ipairs({"PLAY","SUMMON","REWARDS","FOOD","GUILD","EVENTS","SETTINGS","LOG"}) do
         local id=name
-        pages[id]=button(side,id,id,2,2+(i-1)*31,98,28,function() callbacks.page(id=="LOG" and "Log" or "Settings",id) end)
+        pages[id]=button(side,id,id,2,2+(i-1)*31,98,28,function() callbacks.page(id=="LOG" and "Log" or (id=="PLAY" and "Play" or "Settings"),id) end)
     end
     local body=make("Frame","Content",root,116,70,356,252)
     local settings=make("ScrollingFrame","Settings",body,0,0,356,252)
     settings.CanvasSize=UDim2.fromOffset(0,380)
     settings.ScrollBarThickness=5
+    local play=make("ScrollingFrame","Play",body,0,0,356,252)
+    play.CanvasSize=UDim2.fromOffset(0,500)
+    play.ScrollBarThickness=5
+    local playHeading=make("TextLabel","Heading",play,8,4,340,26)
+    playHeading.Text="PLAY · Controllers"
+    local controls={}
+    local function cycle(key,values,label,y)
+        controls[key]={button=button(play,key,label,8,y,340,32,function()
+            local value=callbacks.getSetting(key)
+            local nextValue=values[1]
+            for i,v in ipairs(values) do if v==value then nextValue=values[i%#values+1]; break end end
+            callbacks.setting(key,nextValue)
+        end),label=label}
+    end
+    cycle("main",{"OFF","Raid","Story","Infinity"},"Main Mode",36)
+    cycle("boss",{"Arsenal Horror","Siege Golem","Twin Devils"},"Raid Boss",72)
+    cycle("difficulty",{"KEEP","NORMAL","NIGHTMARE","ABYSS"},"Difficulty",108)
+    cycle("storyWorld",{1,2},"Story World",144)
+    local stage=make("TextBox","StoryStage",play,8,180,340,32)
+    stage.PlaceholderText="Story stage, e.g. 2-5"
+    stage.ClearTextOnFocus=false
+    connect(stage.FocusLost,function() callbacks.setting("storyStage",stage.Text) end)
+    cycle("bossRush",{true,false},"Boss Rush",216)
+    cycle("worldBoss",{true,false},"World Boss",252)
+    cycle("speed",{2,3},"Battle Speed",288)
+    button(play,"Retry","Retry main navigation",8,324,340,32,callbacks.retryPlay)
+    local playStatus=make("TextLabel","PlayStatus",play,8,360,340,132)
+    playStatus.TextWrapped=true
+    playStatus.TextYAlignment=Enum.TextYAlignment.Top
     local log=make("Frame","Log",body,0,0,356,252)
     local heading=make("TextLabel","Heading",settings,8,4,340,24)
     heading.Text="Settings · Core Foundation"
@@ -671,7 +1103,15 @@ function V.new(parent,callbacks,input)
     function self:render(model)
         root.Visible=not model.minimized
         mini.Visible=model.minimized
-        settings.Visible=model.page~="Log"
+        settings.Visible=model.page=="Settings"
+        play.Visible=model.page=="Play"
+        for key,item in pairs(controls) do
+            local value=model.settings[key]
+            item.button.Text=item.label..": "..(type(value)=="boolean" and (value and "ON" or "OFF") or tostring(value))
+        end
+        if not stage:IsFocused() then stage.Text=model.settings.storyStage end
+        playStatus.Text="Battle: "..model.play.battle.."\nTask: "..model.play.task.." · "..model.play.status..
+            "\nRush cooldown: "..model.play.rushCooldown.."s · Retry: "..model.play.rushRetry.."s\nWorld retry: "..model.play.worldCooldown.."s\n"..model.play.reason
         log.Visible=model.page=="Log"
         manual.Text=model.manualText
         miniManual.Text=model.manualText
@@ -683,7 +1123,7 @@ function V.new(parent,callbacks,input)
         status.Text=model.status
         if not logBox:IsFocused() then logBox.Text=model.log end
         for name,b in pairs(pages) do
-            b.BackgroundColor3=(name==(model.page=="Log" and "LOG" or "SETTINGS")) and accent or panel
+            b.BackgroundColor3=(name==(model.page=="Log" and "LOG" or (model.page=="Play" and "PLAY" or "SETTINGS"))) and accent or panel
         end
     end
     function self:destroy()

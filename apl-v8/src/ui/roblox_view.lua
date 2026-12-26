@@ -36,7 +36,7 @@ function V.new(parent,callbacks,input)
     local root=make("Frame","Root",gui,12,70,480,330)
     root.BackgroundColor3=bg
     local title=make("TextLabel","Title",root,8,4,300,28)
-    title.Text="APL V8.0 · Core development"
+    title.Text="APL V8.0 · Play development"
     title.BackgroundTransparency=1
     local manual=button(root,"Manual","MANUAL MODE",8,36,155,26,callbacks.extend)
     manual.BackgroundColor3=Color3.fromRGB(130,99,21)
@@ -46,12 +46,41 @@ function V.new(parent,callbacks,input)
     local pages={}
     for i,name in ipairs({"PLAY","SUMMON","REWARDS","FOOD","GUILD","EVENTS","SETTINGS","LOG"}) do
         local id=name
-        pages[id]=button(side,id,id,2,2+(i-1)*31,98,28,function() callbacks.page(id=="LOG" and "Log" or "Settings",id) end)
+        pages[id]=button(side,id,id,2,2+(i-1)*31,98,28,function() callbacks.page(id=="LOG" and "Log" or (id=="PLAY" and "Play" or "Settings"),id) end)
     end
     local body=make("Frame","Content",root,116,70,356,252)
     local settings=make("ScrollingFrame","Settings",body,0,0,356,252)
     settings.CanvasSize=UDim2.fromOffset(0,380)
     settings.ScrollBarThickness=5
+    local play=make("ScrollingFrame","Play",body,0,0,356,252)
+    play.CanvasSize=UDim2.fromOffset(0,500)
+    play.ScrollBarThickness=5
+    local playHeading=make("TextLabel","Heading",play,8,4,340,26)
+    playHeading.Text="PLAY · Controllers"
+    local controls={}
+    local function cycle(key,values,label,y)
+        controls[key]={button=button(play,key,label,8,y,340,32,function()
+            local value=callbacks.getSetting(key)
+            local nextValue=values[1]
+            for i,v in ipairs(values) do if v==value then nextValue=values[i%#values+1]; break end end
+            callbacks.setting(key,nextValue)
+        end),label=label}
+    end
+    cycle("main",{"OFF","Raid","Story","Infinity"},"Main Mode",36)
+    cycle("boss",{"Arsenal Horror","Siege Golem","Twin Devils"},"Raid Boss",72)
+    cycle("difficulty",{"KEEP","NORMAL","NIGHTMARE","ABYSS"},"Difficulty",108)
+    cycle("storyWorld",{1,2},"Story World",144)
+    local stage=make("TextBox","StoryStage",play,8,180,340,32)
+    stage.PlaceholderText="Story stage, e.g. 2-5"
+    stage.ClearTextOnFocus=false
+    connect(stage.FocusLost,function() callbacks.setting("storyStage",stage.Text) end)
+    cycle("bossRush",{true,false},"Boss Rush",216)
+    cycle("worldBoss",{true,false},"World Boss",252)
+    cycle("speed",{2,3},"Battle Speed",288)
+    button(play,"Retry","Retry main navigation",8,324,340,32,callbacks.retryPlay)
+    local playStatus=make("TextLabel","PlayStatus",play,8,360,340,132)
+    playStatus.TextWrapped=true
+    playStatus.TextYAlignment=Enum.TextYAlignment.Top
     local log=make("Frame","Log",body,0,0,356,252)
     local heading=make("TextLabel","Heading",settings,8,4,340,24)
     heading.Text="Settings · Core Foundation"
@@ -101,7 +130,15 @@ function V.new(parent,callbacks,input)
     function self:render(model)
         root.Visible=not model.minimized
         mini.Visible=model.minimized
-        settings.Visible=model.page~="Log"
+        settings.Visible=model.page=="Settings"
+        play.Visible=model.page=="Play"
+        for key,item in pairs(controls) do
+            local value=model.settings[key]
+            item.button.Text=item.label..": "..(type(value)=="boolean" and (value and "ON" or "OFF") or tostring(value))
+        end
+        if not stage:IsFocused() then stage.Text=model.settings.storyStage end
+        playStatus.Text="Battle: "..model.play.battle.."\nTask: "..model.play.task.." · "..model.play.status..
+            "\nRush cooldown: "..model.play.rushCooldown.."s · Retry: "..model.play.rushRetry.."s\nWorld retry: "..model.play.worldCooldown.."s\n"..model.play.reason
         log.Visible=model.page=="Log"
         manual.Text=model.manualText
         miniManual.Text=model.manualText
@@ -113,7 +150,7 @@ function V.new(parent,callbacks,input)
         status.Text=model.status
         if not logBox:IsFocused() then logBox.Text=model.log end
         for name,b in pairs(pages) do
-            b.BackgroundColor3=(name==(model.page=="Log" and "LOG" or "SETTINGS")) and accent or panel
+            b.BackgroundColor3=(name==(model.page=="Log" and "LOG" or (model.page=="Play" and "PLAY" or "SETTINGS"))) and accent or panel
         end
     end
     function self:destroy()
