@@ -29,3 +29,7 @@ The central scheduler drives Play at 0.5-second intervals using the existing fra
 ## Files
 
 `src/core/` contains shared foundation modules. `src/play/` contains protocol, Raid, Story, Infinity, Boss Rush, World Boss, battle controls and the controller. `src/ui/` contains the dark view. `src/adapters/` contains the explicit host adapter. See [PHASE-2.md](PHASE-2.md) for verification and limitations.
+
+## Runtime validation
+
+Phase 2.1 provides a separate Studio-only validation panel and manual game worksheet under [validation/PLAYTEST.md](validation/PLAYTEST.md). See [validation/BRIDGE-AUDIT.md](validation/BRIDGE-AUDIT.md) for the bridge findings and runtime limitations. The panel does not issue game commands or turn mock results into runtime passes.
