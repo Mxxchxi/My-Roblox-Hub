@@ -1,10 +1,10 @@
-# APL V8.0 development — Core, Play and Summon
+# APL V8.0 development — Core and supporting systems
 
-Phase 3 adds the isolated Summon controller to Core and Play. Production entry, Loader, Firebase and Dashboard remain untouched. Food, Rewards, Guild and Firebase implementations remain out of scope.
+Phase 4 adds Rewards, Food, Guild Quests/Board and Pixelmas Claim to Core, Play and Summon. Production entry, Loader, Firebase and Dashboard remain untouched. Data and Dashboard integration remain out of scope.
 
 ## Build and test
 
-From this directory, run `python tools/build.py` and `python tools/test.py`. Python 3 and Lua 5.4 or Linux liblua 5.4 are required. `python tools/metrics.py` reports lexical source metrics. The generated development bundle retains the filename `dist/AnimePixelLegendsCore.dev.lua` and now exports Core, Play and Summon. It returns a factory; it does not start automatically.
+From this directory, run `python tools/build.py` and `python tools/test.py`. Python 3 and Lua 5.4 or Linux liblua 5.4 are required. `python tools/metrics.py` reports lexical source metrics. The generated development bundle retains the filename `dist/AnimePixelLegendsCore.dev.lua` and now exports Core, Play, Summon and supporting systems. It returns a factory; it does not start automatically.
 
 ## Integration
 
@@ -36,9 +36,24 @@ The request receives `id`, `banner`, `size`, `currency`, `cost` and `stateId`. T
 
 Automatic requests additionally require a development-only store implementing atomic `compareAndSwap(key, expectedTextOrNil, newText)` returning true only on success. The journal is read back before submission. Ordinary read/write storage alone is insufficient. The journal survives restarts and prevents duplicate submissions across sessions sharing the store. An unresolved journal cannot be cleared from the UI. The integration owner must reconcile it against authoritative game records. Auto Summon defaults OFF. Auto Resume only arms it on a verified settings load when both options are enabled. The central scheduler drives the controller; no additional frame connection is created.
 
+## Supporting systems bridge
+
+Supply an approved game-owner `supportBridge` with `approved=true`, synchronous bounded `observe(group)` and `request(action)`. The integration must enforce permissions, current state, free-only actions, stock limits, material costs and idempotency at the game boundary. No game endpoints or input mechanisms are bundled. Without an approved bridge or atomic development store, requests are blocked.
+
+Groups are `rewards`, `craft`, `eat`, `guild` and `pixelmas`. Each observation must be a fresh table with `ready=true`, `safe=true`, `complete=true` and a stable, game-derived `stateId` string. IDs must use letters, digits, underscores, dots, colons or hyphens. Unknown or incomplete state blocks actions. `safe` must establish that the game allows the operation now without interrupting a battle or a user-owned menu. During an active battle, `nonNavigating=true` is additionally required. Such requests release navigation ownership immediately after submission.
+
+- Rewards and Guild use `offers` arrays. Each offer has a unique claim-instance `id`, `category`, `available=true`, `free=true`, and `requiresConfirmation=false`. Reward categories are daily, quest, achievement and vip. Guild categories are quest and board, with board `hours` of 24, 8, 4 or 1. IDs must identify a specific availability instance, not a reusable button.
+- Pixelmas uses `available=true` and claim offers with `category="claim"`. An authoritative `ended=true` and state ID stops polling for the session. No raid or quest actions exist.
+- Craft uses `food`, integer `stock`, `ingredients` quantities and a `recipe` with `allowed=true`, `requiresConfirmation=false`, `currency="Materials"`, positive `output`, `maxBatch` and a nonempty `ingredients` map of per-batch quantities. The controller caps batches by both stock and materials. A stock limit of zero blocks crafting.
+- Eat uses `food`, integer `stock`, `maxEat`, `eatAllowed=true` and `requiresConfirmation=false`. It requires the configured quantity to be available.
+
+A request contains `id`, `group`, `name`, `target`, `quantity` and `beforeState`. Return `"requested"` on submission. A later observation must contain `result` with matching id, name, target and quantity, `paid=false`, and status completed with a changed state ID, or rejected with `applied=0`. Unknown outcomes remain in the development journal until verified. Confirmed claim instances are suppressed while still listed. The bridge must enforce idempotency across sessions. No paid purchases are supported.
+
+The existing scheduler drives the controller. Main Play and manual mode take priority. Guild failures defer five minutes, successful empty checks use 120 minutes by default, and Board priority is 24h, 8h, 4h, 1h. Food craft and eat have separate persisted due times using the configured 290-minute default. Rewards default to 300 minutes and Pixelmas checks to 15 minutes. Settings are isolated to V8. See [PHASE-4.md](PHASE-4.md).
+
 ## Files
 
-`src/core/` contains shared foundation modules. `src/play/` contains protocol, Raid, Story, Infinity, Boss Rush, World Boss, battle controls and the controller. `src/ui/` contains the dark view. `src/adapters/` contains the explicit host adapter. See [PHASE-2.md](PHASE-2.md) and [PHASE-3.md](PHASE-3.md) for verification and limitations.
+`src/core/` contains shared foundation modules. `src/play/` contains protocol, Raid, Story, Infinity, Boss Rush, World Boss, battle controls and the controller. `src/ui/` contains the dark view. `src/adapters/` contains the explicit host adapter. See [PHASE-2.md](PHASE-2.md), [PHASE-3.md](PHASE-3.md) and [PHASE-4.md](PHASE-4.md) for verification and limitations.
 
 ## Runtime validation
 

@@ -36,7 +36,7 @@ function V.new(parent,callbacks,input)
     local root=make("Frame","Root",gui,12,70,480,330)
     root.BackgroundColor3=bg
     local title=make("TextLabel","Title",root,8,4,300,28)
-    title.Text="APL V8.0 · Play development"
+    title.Text="APL V8.0 · Development"
     title.BackgroundTransparency=1
     local manual=button(root,"Manual","MANUAL MODE",8,36,155,26,callbacks.extend)
     manual.BackgroundColor3=Color3.fromRGB(130,99,21)
@@ -46,7 +46,8 @@ function V.new(parent,callbacks,input)
     local pages={}
     for i,name in ipairs({"PLAY","SUMMON","REWARDS","FOOD","GUILD","EVENTS","SETTINGS","LOG"}) do
         local id=name
-        pages[id]=button(side,id,id,2,2+(i-1)*31,98,28,function() callbacks.page(id=="LOG" and "Log" or (id=="PLAY" and "Play" or (id=="SUMMON" and "Summon" or "Settings")),id) end)
+        pages[id]=button(side,id,id,2,2+(i-1)*31,98,28,function() local names={PLAY="Play",SUMMON="Summon",REWARDS="Rewards",FOOD="Food",GUILD="Guild",EVENTS="Events",SETTINGS="Settings",LOG="Log"}
+            callbacks.page(names[id],id) end)
     end
     local body=make("Frame","Content",root,116,70,356,252)
     local settings=make("ScrollingFrame","Settings",body,0,0,356,252)
@@ -103,6 +104,58 @@ function V.new(parent,callbacks,input)
     local summonStatus=make("TextLabel","Status",summon,8,180,340,60)
     summonStatus.TextWrapped=true
     summonStatus.TextYAlignment=Enum.TextYAlignment.Top
+    local supportPages={}
+    local foodNames={"TAIYAKI","ONIGIRI","DANGO","RAMEN","MEAT ON BONE","DELUXE SUSHI","FIRE CURRY","CELESTIAL SHAVED ICE","DRAGON BUN","COSMIC PARFAIT"}
+    local function supportPage(name,items,groups)
+        local frame=make("ScrollingFrame",name,body,0,0,356,252)
+        frame.CanvasSize=UDim2.fromOffset(0,42+#items*38+45+#groups*48)
+        frame.ScrollBarThickness=5
+        local heading=make("TextLabel","Heading",frame,8,4,340,26)
+        heading.Text=name:upper()
+        local rows={}
+        for i,item in ipairs(items) do
+            local key,label,values=item[1],item[2],item[3]
+            local y=32+(i-1)*38
+            if values then
+                rows[key]={label=label,button=button(frame,key,label,8,y,340,32,function()
+                    local current=callbacks.getSetting(key)
+                    local nextValue=values[1]
+                    for j,v in ipairs(values) do if v==current then nextValue=values[j%#values+1]; break end end
+                    callbacks.setting(key,nextValue)
+                end)}
+            else
+                local text=make("TextLabel",key.."Label",frame,8,y,208,32)
+                text.Text=label
+                text.TextXAlignment=Enum.TextXAlignment.Left
+                local box=make("TextBox",key,frame,222,y,120,32)
+                box.ClearTextOnFocus=false
+                rows[key]={box=box}
+                connect(box.FocusLost,function()
+                    local n=tonumber(box.Text)
+                    if n then callbacks.setting(key,n) end
+                end)
+            end
+        end
+        local statuses={}
+        local y=36+#items*38
+        for _,group in ipairs(groups) do
+            local status=make("TextLabel",group,frame,8,y,340,44)
+            status.TextWrapped=true
+            status.TextXAlignment=Enum.TextXAlignment.Left
+            statuses[group]=status
+            y=y+48
+        end
+        button(frame,"Check","Recheck status",8,y,340,30,callbacks.checkSupport)
+        supportPages[name]={frame=frame,rows=rows,statuses=statuses}
+    end
+    supportPage("Rewards",{{"rewards","Auto Rewards",{false,true}},{"vip","Auto VIP EXP",{false,true}},
+        {"rewardMinutes","Check minutes"}},{"rewards"})
+    supportPage("Food",{{"craft","Auto Craft",{false,true}},{"eat","Auto Eat",{false,true}},
+        {"food","Food",foodNames},{"foodLimit","Stock limit"},{"foodAmount","Eat amount"},
+        {"foodMinutes","Cooldown minutes"}},{"craft","eat"})
+    supportPage("Guild",{{"guildQuests","Guild Quests",{false,true}},{"guildBoard","Guild Board",{false,true}},
+        {"guildMinutes","Check minutes"}},{"guild"})
+    supportPage("Events",{{"pixelmasClaim","Pixelmas Claim",{false,true}}},{"pixelmas"})
     local log=make("Frame","Log",body,0,0,356,252)
     local heading=make("TextLabel","Heading",settings,8,4,340,24)
     heading.Text="Settings · Core Foundation"
@@ -155,6 +208,19 @@ function V.new(parent,callbacks,input)
         settings.Visible=model.page=="Settings"
         play.Visible=model.page=="Play"
         summon.Visible=model.page=="Summon"
+        for name,page in pairs(supportPages) do
+            page.frame.Visible=model.page==name
+            for key,row in pairs(page.rows) do
+                local value=model.settings[key]
+                if row.button then
+                    row.button.Text=row.label..": "..(type(value)=="boolean" and (value and "ON" or "OFF") or tostring(value))
+                elseif not row.box:IsFocused() then row.box.Text=tostring(value) end
+            end
+            for group,label in pairs(page.statuses) do
+                local state=model.support[group]
+                label.Text=group.." · "..state.status.." · "..state.reason
+            end
+        end
         summonButtons.banner.Text="Banner: "..model.settings.banner
         summonButtons.summonSize.Text="Count: x"..model.settings.summonSize
         summonButtons.summonEnabled.Text="Auto Summon: "..(model.settings.summonEnabled and "ON" or "OFF")
@@ -177,7 +243,7 @@ function V.new(parent,callbacks,input)
         status.Text=model.status
         if not logBox:IsFocused() then logBox.Text=model.log end
         for name,b in pairs(pages) do
-            b.BackgroundColor3=(name==(model.page=="Log" and "LOG" or (model.page=="Play" and "PLAY" or (model.page=="Summon" and "SUMMON" or "SETTINGS")))) and accent or panel
+            b.BackgroundColor3=name==string.upper(model.page) and accent or panel
         end
     end
     function self:destroy()

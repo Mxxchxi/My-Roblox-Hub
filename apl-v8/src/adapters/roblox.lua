@@ -1,5 +1,6 @@
 local View=require("ui.roblox_view")
 local SummonAdapter=require("adapters.summon")
+local SupportAdapter=require("adapters.support")
 local R={}
 -- Explicit integration only. No executor globals, game input injection or network access.
 function R.new(options)
@@ -8,7 +9,7 @@ function R.new(options)
     local input=game:GetService("UserInputService")
     local http=game:GetService("HttpService")
     local gui=game:GetService("GuiService")
-    local host={clock=os.clock,wall=os.time,store=options.store,play=options.playBridge,summon=SummonAdapter.bind(options.summonBridge)}
+    local host={clock=os.clock,wall=os.time,store=options.store,play=options.playBridge,summon=SummonAdapter.bind(options.summonBridge),support=SupportAdapter.bind(options.supportBridge)}
     host.connectFrame=function(fn)
         local c=run.Heartbeat:Connect(fn)
         return function() c:Disconnect() end

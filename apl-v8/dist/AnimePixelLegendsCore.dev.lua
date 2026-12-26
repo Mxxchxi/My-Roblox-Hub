@@ -3,6 +3,7 @@ local factories={}
 factories["adapters.roblox"]=function(require)
 local View=require("ui.roblox_view")
 local SummonAdapter=require("adapters.summon")
+local SupportAdapter=require("adapters.support")
 local R={}
 -- Explicit integration only. No executor globals, game input injection or network access.
 function R.new(options)
@@ -11,7 +12,7 @@ function R.new(options)
     local input=game:GetService("UserInputService")
     local http=game:GetService("HttpService")
     local gui=game:GetService("GuiService")
-    local host={clock=os.clock,wall=os.time,store=options.store,play=options.playBridge,summon=SummonAdapter.bind(options.summonBridge)}
+    local host={clock=os.clock,wall=os.time,store=options.store,play=options.playBridge,summon=SummonAdapter.bind(options.summonBridge),support=SupportAdapter.bind(options.supportBridge)}
     host.connectFrame=function(fn)
         local c=run.Heartbeat:Connect(fn)
         return function() c:Disconnect() end
@@ -51,6 +52,17 @@ end
 return A
 
 end
+factories["adapters.support"]=function(require)
+-- The game owner must provide an approved, bounded, synchronous integration.
+local A={}
+function A.bind(bridge)
+    if type(bridge)~="table" or bridge.approved~=true or type(bridge.observe)~="function"
+        or type(bridge.request)~="function" then return nil end
+    return {observe=bridge.observe,request=bridge.request}
+end
+return A
+
+end
 factories["app"]=function(require)
 local Settings=require("core.settings")
 local Lifecycle=require("core.lifecycle")
@@ -61,7 +73,8 @@ local Log=require("core.log")
 local Graphics=require("core.graphics")
 local Play=require("play.controller")
 local Summon=require("summon.controller")
-local A={version="8.0.0-phase3"}
+local Support=require("support.controller")
+local A={version="8.0.0-phase4"}
 function A.new(host,userId)
     assert(host and host.clock and host.wall and host.connectFrame,"host required")
     local log=Log.new(host.wall,A.version,200)
@@ -99,6 +112,11 @@ function A.new(host,userId)
     self.play=play
     local summon=Summon.new(host,nav,function() return settings.data end,userId,log)
     self.summon=summon
+    local support=Support.new(host,nav,function() return settings.data end,function(k,v)
+        local ok=settings:set(k,v)
+        return ok and save() or false
+    end,userId,log)
+    self.support=support
     local function applyGraphics()
         graphics=Graphics.apply(host,settings.data.graphics,settings.data.fps)
         log:add("Graphics","apply","info",graphics.graphics.."/"..graphics.fps)
@@ -108,7 +126,7 @@ function A.new(host,userId)
         local text=phase=="manual" and ("MANUAL "..string.format("%02d:%02d",math.floor(left/60),left%60))
             or (phase=="auto" and "AUTO MODE" or (phase=="idle" and "IDLE "..left.."s" or "WAITING FOR MENU"))
         return {settings=settings.data,page=settings.data.page,minimized=settings.data.minimized,
-            play=play:model(host.clock()),summon=summon:model(),
+            play=play:model(host.clock()),summon=summon:model(),support=support:model(),
             manualText=text,resumeText=phase=="auto" and "MANUAL / PAUSE" or "MANUAL / RESUME",
             status="Graphics: "..(graphics and graphics.graphics or "unsupported").." · FPS: "..(graphics and graphics.fps or "unsupported"),
             log=settings.data.page=="Log" and log:format() or ""}
@@ -121,6 +139,16 @@ function A.new(host,userId)
             tostring(m.settings.syncMinutes),tostring(m.settings.autoResume),
             tostring(m.settings.banner),tostring(m.settings.summonSize),tostring(m.settings.summonEnabled),
             m.summon.status,m.summon.reason,tostring(m.summon.armed),
+            tostring(m.settings.rewards),tostring(m.settings.vip),tostring(m.settings.rewardMinutes),
+            tostring(m.settings.craft),tostring(m.settings.eat),m.settings.food,tostring(m.settings.foodLimit),
+            tostring(m.settings.foodAmount),tostring(m.settings.foodMinutes),
+            tostring(m.settings.guildQuests),tostring(m.settings.guildBoard),tostring(m.settings.guildMinutes),
+            tostring(m.settings.pixelmasClaim),
+            m.support.rewards.status or "",m.support.rewards.reason or "",
+            m.support.craft.status or "",m.support.craft.reason or "",
+            m.support.eat.status or "",m.support.eat.reason or "",
+            m.support.guild.status or "",m.support.guild.reason or "",
+            m.support.pixelmas.status or "",m.support.pixelmas.reason or "",
             m.page=="Play" and m.play.battle or "",m.page=="Play" and m.play.task or "",
             m.page=="Play" and m.play.status or "",m.page=="Play" and m.play.reason or "",
             m.page=="Play" and tostring(m.play.rushCooldown) or "",m.page=="Play" and tostring(m.play.rushRetry) or "",
@@ -144,12 +172,12 @@ function A.new(host,userId)
     end
     function self:toggleManual()
         if manual:state(host.clock())=="manual" then manual:resume()
-        else manual:pause(host.clock()); play:pause(); summon:pause(); nav:cancel() end
+        else manual:pause(host.clock()); play:pause(); summon:pause(); support:pause(); nav:cancel() end
         log:add("Manual","toggle","info",manual:state(host.clock()))
         render()
     end
     function self:extend()
-        manual:extend(host.clock()); play:pause(); summon:pause(); nav:cancel()
+        manual:extend(host.clock()); play:pause(); summon:pause(); support:pause(); nav:cancel()
         log:add("Manual","extend","info")
         render()
     end
@@ -166,7 +194,7 @@ function A.new(host,userId)
             toggleManual=function() self:toggleManual() end,
             minimize=function() self:set("minimized",not settings.data.minimized) end,
             page=function(page,id)
-                if id=="SETTINGS" or id=="LOG" or id=="PLAY" or id=="SUMMON" then self:set("page",page)
+                if id=="SETTINGS" or id=="LOG" or id=="PLAY" or id=="SUMMON" or id=="REWARDS" or id=="FOOD" or id=="GUILD" or id=="EVENTS" then self:set("page",page)
                 else log:add(id,"phase 2+","unavailable","module not implemented"); render() end
             end,
             setting=function(k,v) self:set(k,v) end,
@@ -181,6 +209,7 @@ function A.new(host,userId)
                 if not ok then log:add("Summon","acknowledge","failure",err) end
                 render()
             end,
+            checkSupport=function() support:check(); render() end,
             retryPlay=function() play:retry(); render() end,
             getSetting=function(k) return settings.data[k] end,
             autoResume=function() self:set("autoResume",not settings.data.autoResume) end
@@ -214,6 +243,17 @@ function A.new(host,userId)
                 render()
             end,true)
             scope:own(function() scheduler:remove("summon"); summon:stop() end)
+            support:begin()
+            scheduler:add("support",1,function(now)
+                local fighting=play.battle=="raid" or play.battle=="story" or play.battle=="infinity"
+                    or play.battle=="bossRush" or play.battle=="worldBoss"
+                local mainFree=not play.pending and not play.flow and
+                    (play.battle=="none" or fighting or (settings.data.main=="OFF" and play.battle=="unknown"))
+                support:step(now,manual:blocked(now),mainFree and not summon.lease and (not nav.lease or nav.lease==support.lease),
+                    settingsVerified and not settings.dirty and not settings.writeBlocked,fighting)
+                render()
+            end,true)
+            scope:own(function() scheduler:remove("support"); support:stop() end)
             local disconnect=host.connectFrame(scope:guard(function()
                 local now=host.clock()
                 scheduler:step(now,manual:blocked(now))
@@ -246,11 +286,11 @@ C.defaults = {
     boss="Arsenal Horror", difficulty="KEEP", storyWorld=1, storyStage="",
     bossRush=true, rushMinutes=65, rushRetryMinutes=5, worldBoss=true,
     banner="Standard", summonSize=10, summonEnabled=false, autoResume=false,
-    rewards=true, vip=true, craft=true, eat=true, food="TAIYAKI",
-    foodLimit=0, foodAmount=5, foodMinutes=290, guildQuests=true,
+    rewards=true, vip=true, rewardMinutes=300, craft=true, eat=true, food="TAIYAKI",
+    foodLimit=200, foodAmount=5, foodMinutes=290, guildQuests=true,
     guildBoard=true, pixelmasClaim=true, inventoryMinutes=15, syncMinutes=15,
     guildMinutes=120, manualMinutes=5, idleSeconds=3,
-    foodDue=0, rewardDue=0, rushLast=0, rushRetryUntil=0, worldRetryUntil=0, inventoryLast=0,
+    foodDue=0, eatDue=0, rewardDue=0, guildDue=0, guildRetryUntil=0, pixelmasDue=0, rushLast=0, rushRetryUntil=0, worldRetryUntil=0, inventoryLast=0,
     foodCaps={0,0,0,0,0,0,0,0,0,0}, page="Settings", minimized=false
 }
 local enums = {
@@ -261,14 +301,15 @@ local enums = {
     food={TAIYAKI=true,ONIGIRI=true,DANGO=true,RAMEN=true,["MEAT ON BONE"]=true,
         ["DELUXE SUSHI"]=true,["FIRE CURRY"]=true,["CELESTIAL SHAVED ICE"]=true,
         ["DRAGON BUN"]=true,["COSMIC PARFAIT"]=true},
-    page={Play=true,Summon=true,Settings=true,Log=true}
+    page={Play=true,Summon=true,Rewards=true,Food=true,Guild=true,Events=true,Settings=true,Log=true}
 }
 local ranges = {
     graphics={1,10},fps={1,2147483647},speed={2,3},storyWorld={1,2},
     rushMinutes={1,1440},rushRetryMinutes={1,1440},foodLimit={0,999999},
-    foodAmount={1,5},foodMinutes={1,1440},inventoryMinutes={0,1440},
+    foodAmount={1,5},foodMinutes={1,1440},rewardMinutes={1,1440},inventoryMinutes={0,1440},
     syncMinutes={1,1440},guildMinutes={1,1440},manualMinutes={1,60},
-    idleSeconds={1,60},foodDue={0,4102444800},rewardDue={0,4102444800},
+    idleSeconds={1,60},foodDue={0,4102444800},eatDue={0,4102444800},rewardDue={0,4102444800},
+    guildDue={0,4102444800},guildRetryUntil={0,4102444800},pixelmasDue={0,4102444800},
     rushLast={0,4102444800},rushRetryUntil={0,4102444800},worldRetryUntil={0,4102444800},inventoryLast={0,4102444800}
 }
 local function valid(k,v)
@@ -1218,6 +1259,387 @@ end
 return P
 
 end
+factories["support.controller"]=function(require)
+local P=require("support.protocol")
+local Journal=require("support.journal")
+local Rewards=require("support.rewards")
+local Food=require("support.food")
+local Guild=require("support.guild")
+local Events=require("support.events")
+local C={}
+local groups={"rewards","craft","eat","guild","pixelmas"}
+local label={rewards="Rewards",craft="Food Craft",eat="Food Eat",guild="Guild",pixelmas="Pixelmas"}
+function C.new(host,nav,getConfig,save,userId,log)
+    local journal=Journal.new(host.store,host.encode,host.decode,userId)
+    local self={states={},next={},ended=false,lease=nil,leaseUntil=0,reconcile=false}
+    local function report(group,state,reason)
+        local old=self.states[group]
+        if not old or old.status~=state or old.reason~=reason then
+            self.states[group]={status=state,reason=reason}
+            log:add(label[group],state,state=="Confirmed" and "success" or "info",reason)
+        end
+    end
+    local function release()
+        if self.lease then nav:release(self.lease); self.lease=nil end
+    end
+    local function observe(group)
+        if not host.support then return nil end
+        local ok,s=pcall(host.support.observe,group)
+        if ok and type(s)=="table" then return s end
+    end
+    local function enabled(g,c)
+        if g=="rewards" then return c.rewards or c.vip end
+        if g=="craft" then return c.craft end
+        if g=="eat" then return c.eat end
+        if g=="guild" then return c.guildQuests or c.guildBoard end
+        return c.pixelmasClaim
+    end
+    local function dueKey(g)
+        return ({rewards="rewardDue",craft="foodDue",eat="eatDue",guild="guildDue",pixelmas="pixelmasDue"})[g]
+    end
+    local function minutes(g,c)
+        if g=="rewards" then return c.rewardMinutes end
+        if g=="craft" or g=="eat" then return c.foodMinutes end
+        if g=="guild" then return c.guildMinutes end
+        return 15
+    end
+    local function setDue(g,wall,delay)
+        local key=dueKey(g)
+        return save(key,math.min(4102444800,wall+delay))
+    end
+    local function failed(g,now,wall,reason)
+        local delay=g=="guild" and 300 or 60
+        self.next[g]=now+delay
+        if g=="guild" then save("guildRetryUntil",math.min(4102444800,wall+delay)) end
+        report(g,"Blocked",reason)
+    end
+    local function plan(g,s,c)
+        if g=="rewards" then return Rewards.plan(s,c)
+        elseif g=="craft" then return Food.craft(s,c)
+        elseif g=="eat" then return Food.eat(s,c)
+        elseif g=="guild" then return Guild.plan(s,c)
+        else return Events.plan(s) end
+    end
+    function self:begin()
+        self.ended=false
+        local r,_,err=journal:load()
+        self.reconcile=r and r.status=="pending" or false
+        if not r then report("rewards","Blocked",err or "Journal unavailable") end
+    end
+    function self:pause() release() end
+    function self:stop() release() end
+    function self:model()
+        local out={}
+        for _,g in ipairs(groups) do
+            out[g]=self.states[g] or {status="Waiting",reason="Not checked"}
+        end
+        return out
+    end
+    function self:check()
+        self.next={}; self.ended=false
+    end
+    function self:step(now,paused,allowWork,settingsReady,fighting)
+        if paused then release(); return end
+        if self.lease and now>=self.leaseUntil then release() end
+        local wall=host.wall()
+        if self.reconcile then
+            if not allowWork then release() end
+            local r,raw,err=journal:load()
+            if not r then release(); report("rewards","Blocked",err or "Journal unavailable"); return end
+            if r.status~="pending" then self.reconcile=false; release(); return end
+            local result=P.receipt(observe(r.group),r)
+            if not result then report(r.group,"Blocked","Result unconfirmed; request retained"); return end
+            release()
+            if result=="completed" then
+                if r.group=="craft" or r.group=="eat" then
+                    if not setDue(r.group,r.createdAt,minutes(r.group,getConfig())*60) then
+                        report(r.group,"Blocked","Cooldown save failed"); return
+                    end
+                end
+                report(r.group,"Confirmed","Matching game receipt verified")
+            else
+                failed(r.group,now,wall,"Game rejected request")
+                -- Persist a cooldown before clearing a verified rejection.
+                if not setDue(r.group,wall,r.group=="guild" and 300 or 60) then return end
+            end
+            local done={}
+            for _,v in ipairs(r.done) do done[#done+1]=v end
+            if result=="completed" and r.group~="craft" and r.group~="eat" then
+                if #done>=512 then report(r.group,"Blocked","Claim journal capacity reached"); return end
+                done[#done+1]={group=r.group,target=r.target}
+            end
+            local ok,why=journal:replace(raw,{schema=1,status="idle",sequence=r.sequence,done=done})
+            if not ok then report(r.group,"Blocked",why); return end
+            self.reconcile=false
+            self.next[r.group]=now+1
+            return
+        end
+        if not allowWork then return end
+        local c=getConfig()
+        if settingsReady==false then
+            for _,g in ipairs(groups) do
+                if enabled(g,c) then report(g,"Blocked","Settings persistence unverified") end
+            end
+            return
+        end
+        for _,g in ipairs(groups) do
+            if enabled(g,c) and not (g=="pixelmas" and self.ended)
+                and now>=(self.next[g] or 0) and wall>=(c[dueKey(g)] or 0)
+                and (g~="guild" or wall>=c.guildRetryUntil) then
+                if not host.support then
+                    report(g,"Blocked","No approved game bridge")
+                else
+                    local s=observe(g)
+                    if g=="pixelmas" and type(s)=="table" and s.ended==true and P.text(s.stateId) then
+                        self.ended=true; report(g,"Unavailable","Pixelmas ended")
+                    elseif not P.ready(s) then failed(g,now,wall,"Game state or list unverified")
+                    elseif fighting and s.nonNavigating~=true then
+                        self.next[g]=now+5
+                        report(g,"Waiting","Battle active; non-navigation capability unverified")
+                    else
+                        -- Suppress already confirmed claim instances while the game still lists them.
+                        local record,raw,jerr
+                        local originalOffers=s.offers
+                        if g=="rewards" or g=="guild" or g=="pixelmas" then
+                            record,raw,jerr=journal:load()
+                            if not record then report(g,"Blocked",jerr or "Journal unavailable"); return end
+                            if record.status=="pending" then self.reconcile=true; return end
+                            if type(s.offers)=="table" then
+                                local seen,filtered={},{}
+                                for _,v in ipairs(record.done) do
+                                    if v.group==g then seen[v.target]=true end
+                                end
+                                for _,o in ipairs(s.offers) do
+                                    if type(o)=="table" and not seen[o.id] then filtered[#filtered+1]=o end
+                                end
+                                local copy={}
+                                for k,v in pairs(s) do copy[k]=v end
+                                copy.offers=filtered
+                                s=copy
+                            end
+                        end
+                        local action,why,done,ended=plan(g,s,c)
+                        if ended then self.ended=true; report(g,"Unavailable",why)
+                        elseif not action then
+                            if done then
+                                if setDue(g,wall,minutes(g,c)*60) then
+                                    self.next[g]=now+minutes(g,c)*60
+                                    report(g,"Waiting",why)
+                                else failed(g,now,wall,"Cooldown save failed") end
+                            else failed(g,now,wall,why or "Action unverified") end
+                        else
+                            local r,err=record,nil
+                            if not r then r,raw,err=journal:load() end
+                            if not r then report(g,"Blocked",err or "Journal unavailable"); return end
+                            if r.status=="pending" then self.reconcile=true; return end
+                            local lease=nav:acquire("Support/"..g,action.name)
+                            if not lease then report(g,"Blocked","Navigation owned by another module"); return end
+                            local done={}
+                            -- Remove claim IDs only when a complete current list no longer contains them.
+                            local present={}
+                            if type(originalOffers)=="table" then
+                                for _,o in ipairs(originalOffers) do if type(o)=="table" and o.id then present[o.id]=true end end
+                            end
+                            for _,v in ipairs(r.done) do
+                                if v.group~=g or present[v.target] then done[#done+1]=v end
+                            end
+                            if #done>=512 then nav:release(lease); report(g,"Blocked","Claim journal capacity reached"); return end
+                            local seq=r.sequence+1
+                            local pending={schema=1,status="pending",sequence=seq,done=done,id=userId..":support:"..seq,
+                                group=g,name=action.name,target=action.target,quantity=action.quantity,
+                                beforeState=s.stateId,createdAt=wall}
+                            local ok,whyWrite=journal:replace(raw,pending)
+                            if not ok then nav:release(lease); report(g,"Blocked",whyWrite); return end
+                            self.reconcile=true
+                            self.lease,self.leaseUntil=lease,now+12
+                            local sent,result=pcall(host.support.request,{id=pending.id,group=g,name=pending.name,
+                                target=pending.target,quantity=pending.quantity,beforeState=pending.beforeState})
+                            if sent and result=="requested" then
+                                if s.nonNavigating==true then release() end
+                                report(g,"Requested","Awaiting game receipt")
+                            else release(); report(g,"Blocked","Submission unconfirmed; request retained") end
+                            return
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return self
+end
+return C
+
+end
+factories["support.events"]=function(require)
+local P=require("support.protocol")
+local E={}
+function E.plan(s)
+    if s.ended==true then return nil,"Pixelmas unavailable",true,true end
+    if s.available~=true or type(s.offers)~="table" then return nil,"Pixelmas availability unverified" end
+    for _,o in ipairs(s.offers) do
+        if P.freeOffer(o) and o.category=="claim" then return P.action("claimPixelmas",o.id) end
+    end
+    return nil,"No verified free Pixelmas claims",true
+end
+return E
+
+end
+factories["support.food"]=function(require)
+local P=require("support.protocol")
+local F={}
+function F.craft(s,c)
+    if s.food~=c.food or not P.int(s.stock) then return nil,"Food stock unverified" end
+    if c.foodLimit<=0 then return nil,"Set a positive stock limit",true end
+    if s.stock>=c.foodLimit then return nil,"Stock limit reached",true end
+    local r=s.recipe
+    if type(r)~="table" or r.allowed~=true or r.requiresConfirmation~=false or r.currency~="Materials"
+        or not P.int(r.output) or r.output==0 or not P.int(r.maxBatch)
+        or type(r.ingredients)~="table" or type(s.ingredients)~="table" then
+        return nil,"Recipe or materials unverified"
+    end
+    local batch=math.min(r.maxBatch,math.floor((c.foodLimit-s.stock)/r.output))
+    local count=0
+    for name,needed in pairs(r.ingredients) do
+        if not P.text(name) or not P.int(needed) or needed==0 or not P.int(s.ingredients[name]) then
+            return nil,"Ingredient quantity unverified"
+        end
+        count=count+1
+        batch=math.min(batch,math.floor(s.ingredients[name]/needed))
+    end
+    if count==0 then return nil,"Recipe ingredients unverified" end
+    if batch<1 then return nil,"Insufficient materials or stock space",true end
+    return P.action("craftFood",c.food,batch)
+end
+function F.eat(s,c)
+    if s.food~=c.food or not P.int(s.stock) or not P.int(s.maxEat)
+        or s.eatAllowed~=true or s.requiresConfirmation~=false then return nil,"Eating unverified" end
+    if s.stock<c.foodAmount or s.maxEat<c.foodAmount then return nil,"Insufficient food or capacity",true end
+    return P.action("eatFood",c.food,c.foodAmount)
+end
+return F
+
+end
+factories["support.guild"]=function(require)
+local P=require("support.protocol")
+local G={}
+local priority={[24]=1,[8]=2,[4]=3,[1]=4}
+function G.plan(s,c)
+    if type(s.offers)~="table" then return nil,"Guild list unverified" end
+    local best,rank
+    for _,o in ipairs(s.offers) do
+        if P.freeOffer(o) then
+            local n
+            if o.category=="quest" and c.guildQuests then n=0
+            elseif o.category=="board" and c.guildBoard and priority[o.hours] then n=priority[o.hours] end
+            if n and (not rank or n<rank) then best,rank=o,n end
+        end
+    end
+    if best then return P.action(best.category=="quest" and "claimGuildQuest" or "guildBoard",best.id) end
+    return nil,"No verified free guild offers",true
+end
+return G
+
+end
+factories["support.journal"]=function(require)
+local P=require("support.protocol")
+local J={}
+local names={claimReward=true,craftFood=true,eatFood=true,claimGuildQuest=true,guildBoard=true,claimPixelmas=true}
+local groups={rewards=true,craft=true,eat=true,guild=true,pixelmas=true}
+local function valid(r)
+    if type(r)~="table" or r.schema~=1 or not P.int(r.sequence) then return false end
+    if type(r.done)~="table" or #r.done>512 then return false end
+    for _,v in ipairs(r.done) do
+        if type(v)~="table" or not groups[v.group] or not P.text(v.target) then return false end
+    end
+    if r.status=="idle" then return true end
+    return r.status=="pending" and groups[r.group] and names[r.name] and P.text(r.id)
+        and P.text(r.beforeState) and type(r.target)=="string" and #r.target>0 and #r.target<=100
+        and r.target:match("^[%w_%.:%- ]+$") and P.int(r.quantity) and r.quantity>0
+        and type(r.createdAt)=="number" and r.createdAt>=0 and r.createdAt<=4102444800
+        and r.createdAt==math.floor(r.createdAt)
+end
+function J.new(store,encode,decode,userId)
+    local key="APL_v8_dev_"..userId.."_support_journal_v1"
+    local function call(fn,...)
+        if type(fn)~="function" then return nil,"Storage capability unavailable" end
+        local ok,a,b=pcall(fn,...)
+        if not ok then return nil,"Storage operation failed" end
+        return a,b
+    end
+    local self={}
+    function self:load()
+        local raw,err=call(store and store.read,key)
+        if err then return nil,nil,err end
+        if raw==nil then return {schema=1,status="idle",sequence=0,done={}},nil end
+        if type(raw)~="string" then return nil,nil,"Invalid support journal" end
+        local r=call(decode,raw)
+        if not valid(r) then return nil,nil,"Invalid support journal" end
+        return r,raw
+    end
+    function self:replace(old,record)
+        if not valid(record) then return false,"Invalid support record" end
+        if not store or type(store.compareAndSwap)~="function" then return false,"Atomic storage unavailable" end
+        local raw=call(encode,record)
+        if type(raw)~="string" then return false,"Journal encoding failed" end
+        local ok=call(store.compareAndSwap,key,old,raw)
+        if ok~=true then return false,"Journal conflict or write failed" end
+        local check=call(store.read,key)
+        if check~=raw then return false,"Journal readback failed" end
+        return true
+    end
+    return self
+end
+return J
+
+end
+factories["support.protocol"]=function(require)
+local P={}
+function P.text(v)
+    return type(v)=="string" and #v>0 and #v<=100 and v:match("^[%w_%.:%-]+$")~=nil
+end
+function P.int(v)
+    return type(v)=="number" and v>=0 and v<=2147483647 and v==math.floor(v)
+end
+function P.ready(s)
+    return type(s)=="table" and s.ready==true and s.safe==true and s.complete==true and P.text(s.stateId)
+end
+function P.freeOffer(o)
+    return type(o)=="table" and P.text(o.id) and o.available==true and o.free==true
+        and o.requiresConfirmation==false
+end
+function P.action(name,target,quantity)
+    return {name=name,target=target,quantity=quantity or 1}
+end
+function P.receipt(s,r)
+    local x=type(s)=="table" and s.result
+    if type(x)~="table" or x.id~=r.id or x.name~=r.name or x.target~=r.target
+        or x.quantity~=r.quantity or x.paid~=false then return nil end
+    if x.status=="completed" and P.text(s.stateId) and s.stateId~=r.beforeState then return "completed" end
+    if x.status=="rejected" and x.applied==0 then return "rejected" end
+end
+return P
+
+end
+factories["support.rewards"]=function(require)
+local P=require("support.protocol")
+local R={}
+local order={daily=1,quest=2,achievement=3,vip=4}
+function R.plan(s,c)
+    if type(s.offers)~="table" then return nil,"Reward list unverified" end
+    local best,rank
+    for _,o in ipairs(s.offers) do
+        if P.freeOffer(o) and order[o.category] and
+            ((o.category=="vip" and c.vip) or (o.category~="vip" and c.rewards)) then
+            local n=order[o.category]
+            if not rank or n<rank then best,rank=o,n end
+        end
+    end
+    if best then return P.action("claimReward",best.id) end
+    return nil,"No verified free rewards",true
+end
+return R
+
+end
 factories["ui.roblox_view"]=function(require)
 local V={}
 function V.new(parent,callbacks,input)
@@ -1257,7 +1679,7 @@ function V.new(parent,callbacks,input)
     local root=make("Frame","Root",gui,12,70,480,330)
     root.BackgroundColor3=bg
     local title=make("TextLabel","Title",root,8,4,300,28)
-    title.Text="APL V8.0 · Play development"
+    title.Text="APL V8.0 · Development"
     title.BackgroundTransparency=1
     local manual=button(root,"Manual","MANUAL MODE",8,36,155,26,callbacks.extend)
     manual.BackgroundColor3=Color3.fromRGB(130,99,21)
@@ -1267,7 +1689,8 @@ function V.new(parent,callbacks,input)
     local pages={}
     for i,name in ipairs({"PLAY","SUMMON","REWARDS","FOOD","GUILD","EVENTS","SETTINGS","LOG"}) do
         local id=name
-        pages[id]=button(side,id,id,2,2+(i-1)*31,98,28,function() callbacks.page(id=="LOG" and "Log" or (id=="PLAY" and "Play" or (id=="SUMMON" and "Summon" or "Settings")),id) end)
+        pages[id]=button(side,id,id,2,2+(i-1)*31,98,28,function() local names={PLAY="Play",SUMMON="Summon",REWARDS="Rewards",FOOD="Food",GUILD="Guild",EVENTS="Events",SETTINGS="Settings",LOG="Log"}
+            callbacks.page(names[id],id) end)
     end
     local body=make("Frame","Content",root,116,70,356,252)
     local settings=make("ScrollingFrame","Settings",body,0,0,356,252)
@@ -1324,6 +1747,58 @@ function V.new(parent,callbacks,input)
     local summonStatus=make("TextLabel","Status",summon,8,180,340,60)
     summonStatus.TextWrapped=true
     summonStatus.TextYAlignment=Enum.TextYAlignment.Top
+    local supportPages={}
+    local foodNames={"TAIYAKI","ONIGIRI","DANGO","RAMEN","MEAT ON BONE","DELUXE SUSHI","FIRE CURRY","CELESTIAL SHAVED ICE","DRAGON BUN","COSMIC PARFAIT"}
+    local function supportPage(name,items,groups)
+        local frame=make("ScrollingFrame",name,body,0,0,356,252)
+        frame.CanvasSize=UDim2.fromOffset(0,42+#items*38+45+#groups*48)
+        frame.ScrollBarThickness=5
+        local heading=make("TextLabel","Heading",frame,8,4,340,26)
+        heading.Text=name:upper()
+        local rows={}
+        for i,item in ipairs(items) do
+            local key,label,values=item[1],item[2],item[3]
+            local y=32+(i-1)*38
+            if values then
+                rows[key]={label=label,button=button(frame,key,label,8,y,340,32,function()
+                    local current=callbacks.getSetting(key)
+                    local nextValue=values[1]
+                    for j,v in ipairs(values) do if v==current then nextValue=values[j%#values+1]; break end end
+                    callbacks.setting(key,nextValue)
+                end)}
+            else
+                local text=make("TextLabel",key.."Label",frame,8,y,208,32)
+                text.Text=label
+                text.TextXAlignment=Enum.TextXAlignment.Left
+                local box=make("TextBox",key,frame,222,y,120,32)
+                box.ClearTextOnFocus=false
+                rows[key]={box=box}
+                connect(box.FocusLost,function()
+                    local n=tonumber(box.Text)
+                    if n then callbacks.setting(key,n) end
+                end)
+            end
+        end
+        local statuses={}
+        local y=36+#items*38
+        for _,group in ipairs(groups) do
+            local status=make("TextLabel",group,frame,8,y,340,44)
+            status.TextWrapped=true
+            status.TextXAlignment=Enum.TextXAlignment.Left
+            statuses[group]=status
+            y=y+48
+        end
+        button(frame,"Check","Recheck status",8,y,340,30,callbacks.checkSupport)
+        supportPages[name]={frame=frame,rows=rows,statuses=statuses}
+    end
+    supportPage("Rewards",{{"rewards","Auto Rewards",{false,true}},{"vip","Auto VIP EXP",{false,true}},
+        {"rewardMinutes","Check minutes"}},{"rewards"})
+    supportPage("Food",{{"craft","Auto Craft",{false,true}},{"eat","Auto Eat",{false,true}},
+        {"food","Food",foodNames},{"foodLimit","Stock limit"},{"foodAmount","Eat amount"},
+        {"foodMinutes","Cooldown minutes"}},{"craft","eat"})
+    supportPage("Guild",{{"guildQuests","Guild Quests",{false,true}},{"guildBoard","Guild Board",{false,true}},
+        {"guildMinutes","Check minutes"}},{"guild"})
+    supportPage("Events",{{"pixelmasClaim","Pixelmas Claim",{false,true}}},{"pixelmas"})
     local log=make("Frame","Log",body,0,0,356,252)
     local heading=make("TextLabel","Heading",settings,8,4,340,24)
     heading.Text="Settings · Core Foundation"
@@ -1376,6 +1851,19 @@ function V.new(parent,callbacks,input)
         settings.Visible=model.page=="Settings"
         play.Visible=model.page=="Play"
         summon.Visible=model.page=="Summon"
+        for name,page in pairs(supportPages) do
+            page.frame.Visible=model.page==name
+            for key,row in pairs(page.rows) do
+                local value=model.settings[key]
+                if row.button then
+                    row.button.Text=row.label..": "..(type(value)=="boolean" and (value and "ON" or "OFF") or tostring(value))
+                elseif not row.box:IsFocused() then row.box.Text=tostring(value) end
+            end
+            for group,label in pairs(page.statuses) do
+                local state=model.support[group]
+                label.Text=group.." · "..state.status.." · "..state.reason
+            end
+        end
         summonButtons.banner.Text="Banner: "..model.settings.banner
         summonButtons.summonSize.Text="Count: x"..model.settings.summonSize
         summonButtons.summonEnabled.Text="Auto Summon: "..(model.settings.summonEnabled and "ON" or "OFF")
@@ -1398,7 +1886,7 @@ function V.new(parent,callbacks,input)
         status.Text=model.status
         if not logBox:IsFocused() then logBox.Text=model.log end
         for name,b in pairs(pages) do
-            b.BackgroundColor3=(name==(model.page=="Log" and "LOG" or (model.page=="Play" and "PLAY" or (model.page=="Summon" and "SUMMON" or "SETTINGS")))) and accent or panel
+            b.BackgroundColor3=name==string.upper(model.page) and accent or panel
         end
     end
     function self:destroy()

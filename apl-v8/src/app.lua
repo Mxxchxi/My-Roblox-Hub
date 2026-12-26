@@ -7,7 +7,8 @@ local Log=require("core.log")
 local Graphics=require("core.graphics")
 local Play=require("play.controller")
 local Summon=require("summon.controller")
-local A={version="8.0.0-phase3"}
+local Support=require("support.controller")
+local A={version="8.0.0-phase4"}
 function A.new(host,userId)
     assert(host and host.clock and host.wall and host.connectFrame,"host required")
     local log=Log.new(host.wall,A.version,200)
@@ -45,6 +46,11 @@ function A.new(host,userId)
     self.play=play
     local summon=Summon.new(host,nav,function() return settings.data end,userId,log)
     self.summon=summon
+    local support=Support.new(host,nav,function() return settings.data end,function(k,v)
+        local ok=settings:set(k,v)
+        return ok and save() or false
+    end,userId,log)
+    self.support=support
     local function applyGraphics()
         graphics=Graphics.apply(host,settings.data.graphics,settings.data.fps)
         log:add("Graphics","apply","info",graphics.graphics.."/"..graphics.fps)
@@ -54,7 +60,7 @@ function A.new(host,userId)
         local text=phase=="manual" and ("MANUAL "..string.format("%02d:%02d",math.floor(left/60),left%60))
             or (phase=="auto" and "AUTO MODE" or (phase=="idle" and "IDLE "..left.."s" or "WAITING FOR MENU"))
         return {settings=settings.data,page=settings.data.page,minimized=settings.data.minimized,
-            play=play:model(host.clock()),summon=summon:model(),
+            play=play:model(host.clock()),summon=summon:model(),support=support:model(),
             manualText=text,resumeText=phase=="auto" and "MANUAL / PAUSE" or "MANUAL / RESUME",
             status="Graphics: "..(graphics and graphics.graphics or "unsupported").." · FPS: "..(graphics and graphics.fps or "unsupported"),
             log=settings.data.page=="Log" and log:format() or ""}
@@ -67,6 +73,16 @@ function A.new(host,userId)
             tostring(m.settings.syncMinutes),tostring(m.settings.autoResume),
             tostring(m.settings.banner),tostring(m.settings.summonSize),tostring(m.settings.summonEnabled),
             m.summon.status,m.summon.reason,tostring(m.summon.armed),
+            tostring(m.settings.rewards),tostring(m.settings.vip),tostring(m.settings.rewardMinutes),
+            tostring(m.settings.craft),tostring(m.settings.eat),m.settings.food,tostring(m.settings.foodLimit),
+            tostring(m.settings.foodAmount),tostring(m.settings.foodMinutes),
+            tostring(m.settings.guildQuests),tostring(m.settings.guildBoard),tostring(m.settings.guildMinutes),
+            tostring(m.settings.pixelmasClaim),
+            m.support.rewards.status or "",m.support.rewards.reason or "",
+            m.support.craft.status or "",m.support.craft.reason or "",
+            m.support.eat.status or "",m.support.eat.reason or "",
+            m.support.guild.status or "",m.support.guild.reason or "",
+            m.support.pixelmas.status or "",m.support.pixelmas.reason or "",
             m.page=="Play" and m.play.battle or "",m.page=="Play" and m.play.task or "",
             m.page=="Play" and m.play.status or "",m.page=="Play" and m.play.reason or "",
             m.page=="Play" and tostring(m.play.rushCooldown) or "",m.page=="Play" and tostring(m.play.rushRetry) or "",
@@ -90,12 +106,12 @@ function A.new(host,userId)
     end
     function self:toggleManual()
         if manual:state(host.clock())=="manual" then manual:resume()
-        else manual:pause(host.clock()); play:pause(); summon:pause(); nav:cancel() end
+        else manual:pause(host.clock()); play:pause(); summon:pause(); support:pause(); nav:cancel() end
         log:add("Manual","toggle","info",manual:state(host.clock()))
         render()
     end
     function self:extend()
-        manual:extend(host.clock()); play:pause(); summon:pause(); nav:cancel()
+        manual:extend(host.clock()); play:pause(); summon:pause(); support:pause(); nav:cancel()
         log:add("Manual","extend","info")
         render()
     end
@@ -112,7 +128,7 @@ function A.new(host,userId)
             toggleManual=function() self:toggleManual() end,
             minimize=function() self:set("minimized",not settings.data.minimized) end,
             page=function(page,id)
-                if id=="SETTINGS" or id=="LOG" or id=="PLAY" or id=="SUMMON" then self:set("page",page)
+                if id=="SETTINGS" or id=="LOG" or id=="PLAY" or id=="SUMMON" or id=="REWARDS" or id=="FOOD" or id=="GUILD" or id=="EVENTS" then self:set("page",page)
                 else log:add(id,"phase 2+","unavailable","module not implemented"); render() end
             end,
             setting=function(k,v) self:set(k,v) end,
@@ -127,6 +143,7 @@ function A.new(host,userId)
                 if not ok then log:add("Summon","acknowledge","failure",err) end
                 render()
             end,
+            checkSupport=function() support:check(); render() end,
             retryPlay=function() play:retry(); render() end,
             getSetting=function(k) return settings.data[k] end,
             autoResume=function() self:set("autoResume",not settings.data.autoResume) end
@@ -160,6 +177,17 @@ function A.new(host,userId)
                 render()
             end,true)
             scope:own(function() scheduler:remove("summon"); summon:stop() end)
+            support:begin()
+            scheduler:add("support",1,function(now)
+                local fighting=play.battle=="raid" or play.battle=="story" or play.battle=="infinity"
+                    or play.battle=="bossRush" or play.battle=="worldBoss"
+                local mainFree=not play.pending and not play.flow and
+                    (play.battle=="none" or fighting or (settings.data.main=="OFF" and play.battle=="unknown"))
+                support:step(now,manual:blocked(now),mainFree and not summon.lease and (not nav.lease or nav.lease==support.lease),
+                    settingsVerified and not settings.dirty and not settings.writeBlocked,fighting)
+                render()
+            end,true)
+            scope:own(function() scheduler:remove("support"); support:stop() end)
             local disconnect=host.connectFrame(scope:guard(function()
                 local now=host.clock()
                 scheduler:step(now,manual:blocked(now))

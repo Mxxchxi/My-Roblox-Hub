@@ -14,11 +14,11 @@ C.defaults = {
     boss="Arsenal Horror", difficulty="KEEP", storyWorld=1, storyStage="",
     bossRush=true, rushMinutes=65, rushRetryMinutes=5, worldBoss=true,
     banner="Standard", summonSize=10, summonEnabled=false, autoResume=false,
-    rewards=true, vip=true, craft=true, eat=true, food="TAIYAKI",
-    foodLimit=0, foodAmount=5, foodMinutes=290, guildQuests=true,
+    rewards=true, vip=true, rewardMinutes=300, craft=true, eat=true, food="TAIYAKI",
+    foodLimit=200, foodAmount=5, foodMinutes=290, guildQuests=true,
     guildBoard=true, pixelmasClaim=true, inventoryMinutes=15, syncMinutes=15,
     guildMinutes=120, manualMinutes=5, idleSeconds=3,
-    foodDue=0, rewardDue=0, rushLast=0, rushRetryUntil=0, worldRetryUntil=0, inventoryLast=0,
+    foodDue=0, eatDue=0, rewardDue=0, guildDue=0, guildRetryUntil=0, pixelmasDue=0, rushLast=0, rushRetryUntil=0, worldRetryUntil=0, inventoryLast=0,
     foodCaps={0,0,0,0,0,0,0,0,0,0}, page="Settings", minimized=false
 }
 local enums = {
@@ -29,14 +29,15 @@ local enums = {
     food={TAIYAKI=true,ONIGIRI=true,DANGO=true,RAMEN=true,["MEAT ON BONE"]=true,
         ["DELUXE SUSHI"]=true,["FIRE CURRY"]=true,["CELESTIAL SHAVED ICE"]=true,
         ["DRAGON BUN"]=true,["COSMIC PARFAIT"]=true},
-    page={Play=true,Summon=true,Settings=true,Log=true}
+    page={Play=true,Summon=true,Rewards=true,Food=true,Guild=true,Events=true,Settings=true,Log=true}
 }
 local ranges = {
     graphics={1,10},fps={1,2147483647},speed={2,3},storyWorld={1,2},
     rushMinutes={1,1440},rushRetryMinutes={1,1440},foodLimit={0,999999},
-    foodAmount={1,5},foodMinutes={1,1440},inventoryMinutes={0,1440},
+    foodAmount={1,5},foodMinutes={1,1440},rewardMinutes={1,1440},inventoryMinutes={0,1440},
     syncMinutes={1,1440},guildMinutes={1,1440},manualMinutes={1,60},
-    idleSeconds={1,60},foodDue={0,4102444800},rewardDue={0,4102444800},
+    idleSeconds={1,60},foodDue={0,4102444800},eatDue={0,4102444800},rewardDue={0,4102444800},
+    guildDue={0,4102444800},guildRetryUntil={0,4102444800},pixelmasDue={0,4102444800},
     rushLast={0,4102444800},rushRetryUntil={0,4102444800},worldRetryUntil={0,4102444800},inventoryLast={0,4102444800}
 }
 local function valid(k,v)
